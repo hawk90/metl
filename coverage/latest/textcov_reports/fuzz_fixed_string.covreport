@@ -1,23 +1,23 @@
 LLVMFuzzerTestOneInput:
-   37|    202|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-   38|    202|  metl_fuzz::byte_reader in(data, size);
-   39|    202|  metl::fixed_string<kCapacity> str;
+   37|    201|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+   38|    201|  metl_fuzz::byte_reader in(data, size);
+   39|    201|  metl::fixed_string<kCapacity> str;
    40|       |
-   41|  4.33k|  while (!in.empty()) {
+   41|  4.35k|  while (!in.empty()) {
   ------------------
-  |  Branch (41:10): [True: 4.13k, False: 202]
+  |  Branch (41:10): [True: 4.15k, False: 201]
   ------------------
-   42|  4.13k|    switch (in.byte() % 8u) {
-   43|    560|      case 0: {  // try_push_back — never asserts (returns false when full)
+   42|  4.15k|    switch (in.byte() % 8u) {
+   43|    563|      case 0: {  // try_push_back — never asserts (returns false when full)
   ------------------
-  |  Branch (43:7): [True: 560, False: 3.57k]
+  |  Branch (43:7): [True: 563, False: 3.59k]
   ------------------
-   44|    560|        (void)str.try_push_back(static_cast<char>(in.byte()));
-   45|    560|        break;
+   44|    563|        (void)str.try_push_back(static_cast<char>(in.byte()));
+   45|    563|        break;
    46|      0|      }
    47|    390|      case 1: {  // pop_back behind an empty() check
   ------------------
-  |  Branch (47:7): [True: 390, False: 3.74k]
+  |  Branch (47:7): [True: 390, False: 3.76k]
   ------------------
    48|    390|        if (!str.empty()) {
   ------------------
@@ -27,57 +27,57 @@ LLVMFuzzerTestOneInput:
    50|    195|        }
    51|    390|        break;
    52|      0|      }
-   53|    660|      case 2: {  // try_assign from a bounded, NUL-terminated slice
+   53|    658|      case 2: {  // try_assign from a bounded, NUL-terminated slice
   ------------------
-  |  Branch (53:7): [True: 660, False: 3.47k]
+  |  Branch (53:7): [True: 658, False: 3.49k]
   ------------------
-   54|    660|        char buf[kCapacity + 1];
-   55|    660|        in.c_string(buf);
-   56|    660|        const bool ok = str.try_assign(buf);
-   57|    660|        if (ok) {
+   54|    658|        char buf[kCapacity + 1];
+   55|    658|        in.c_string(buf);
+   56|    658|        const bool ok = str.try_assign(buf);
+   57|    658|        if (ok) {
   ------------------
-  |  Branch (57:13): [True: 660, False: 0]
+  |  Branch (57:13): [True: 658, False: 0]
   ------------------
    58|       |          // On success the contents must equal the source exactly.
-   59|    660|          if (std::strcmp(str.c_str(), buf) != 0) {
+   59|    658|          if (std::strcmp(str.c_str(), buf) != 0) {
   ------------------
-  |  Branch (59:15): [True: 0, False: 660]
+  |  Branch (59:15): [True: 0, False: 658]
   ------------------
    60|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    61|      0|          }
-   62|    660|        }
-   63|    660|        break;
-   64|    660|      }
-   65|    851|      case 3: {  // try_append from a bounded, NUL-terminated slice
+   62|    658|        }
+   63|    658|        break;
+   64|    658|      }
+   65|    854|      case 3: {  // try_append from a bounded, NUL-terminated slice
   ------------------
-  |  Branch (65:7): [True: 851, False: 3.28k]
+  |  Branch (65:7): [True: 854, False: 3.29k]
   ------------------
-   66|    851|        char buf[kCapacity + 1];
-   67|    851|        in.c_string(buf);
+   66|    854|        char buf[kCapacity + 1];
+   67|    854|        in.c_string(buf);
    68|       |        // Reports overflow via bool; contents unchanged on false. The plain
    69|       |        // `append` asserts instead, so it is NOT contract-valid on fuzz input.
-   70|    851|        (void)str.try_append(buf);
-   71|    851|        break;
-   72|    660|      }
-   73|    664|      case 4: {  // try_append from a span (may contain embedded NUL, no termination needed)
+   70|    854|        (void)str.try_append(buf);
+   71|    854|        break;
+   72|    658|      }
+   73|    667|      case 4: {  // try_append from a span (may contain embedded NUL, no termination needed)
   ------------------
-  |  Branch (73:7): [True: 664, False: 3.47k]
+  |  Branch (73:7): [True: 667, False: 3.48k]
   ------------------
-   74|    664|        std::size_t len = 0;
-   75|    664|        const std::uint8_t* p = in.slice(&len);
-   76|    664|        (void)str.try_append(metl::span<const char>(reinterpret_cast<const char*>(p), len));
-   77|    664|        break;
-   78|    660|      }
-   79|    391|      case 5: {  // bounded index read (contract: index < size())
+   74|    667|        std::size_t len = 0;
+   75|    667|        const std::uint8_t* p = in.slice(&len);
+   76|    667|        (void)str.try_append(metl::span<const char>(reinterpret_cast<const char*>(p), len));
+   77|    667|        break;
+   78|    658|      }
+   79|    390|      case 5: {  // bounded index read (contract: index < size())
   ------------------
-  |  Branch (79:7): [True: 391, False: 3.74k]
+  |  Branch (79:7): [True: 390, False: 3.76k]
   ------------------
-   80|    391|        if (!str.empty()) {
+   80|    390|        if (!str.empty()) {
   ------------------
-  |  Branch (80:13): [True: 195, False: 196]
+  |  Branch (80:13): [True: 195, False: 195]
   ------------------
    81|    195|          const std::size_t idx = in.byte() % str.size();
    82|    195|          volatile char c = str[idx];
@@ -87,98 +87,98 @@ LLVMFuzzerTestOneInput:
    86|    195|          (void)f;
    87|    195|          (void)b;
    88|    195|        }
-   89|    391|        break;
-   90|    660|      }
-   91|    415|      case 6: {  // read the whole string via its span view
+   89|    390|        break;
+   90|    658|      }
+   91|    427|      case 6: {  // read the whole string via its span view
   ------------------
-  |  Branch (91:7): [True: 415, False: 3.71k]
+  |  Branch (91:7): [True: 427, False: 3.72k]
   ------------------
-   92|    415|        const metl::span<const char> view = str.as_span();
-   93|    415|        std::size_t acc = 0;
-   94|  1.06k|        for (std::size_t i = 0; i < view.size(); ++i) {
+   92|    427|        const metl::span<const char> view = str.as_span();
+   93|    427|        std::size_t acc = 0;
+   94|  1.15k|        for (std::size_t i = 0; i < view.size(); ++i) {
   ------------------
-  |  Branch (94:33): [True: 650, False: 415]
+  |  Branch (94:33): [True: 726, False: 427]
   ------------------
-   95|    650|          acc += static_cast<std::size_t>(view[i]);
-   96|    650|        }
-   97|    415|        (void)acc;
-   98|    415|        break;
-   99|    660|      }
-  100|    203|      default: {  // clear
+   95|    726|          acc += static_cast<std::size_t>(view[i]);
+   96|    726|        }
+   97|    427|        (void)acc;
+   98|    427|        break;
+   99|    658|      }
+  100|    204|      default: {  // clear
   ------------------
-  |  Branch (100:7): [True: 203, False: 3.93k]
+  |  Branch (100:7): [True: 204, False: 3.94k]
   ------------------
-  101|    203|        str.clear();
-  102|    203|        break;
-  103|    660|      }
-  104|  4.13k|    }
-  105|  4.13k|    check_null_terminated(str);
-  106|  4.13k|    if (str.size() > str.capacity()) {
+  101|    204|        str.clear();
+  102|    204|        break;
+  103|    658|      }
+  104|  4.15k|    }
+  105|  4.15k|    check_null_terminated(str);
+  106|  4.15k|    if (str.size() > str.capacity()) {
   ------------------
-  |  Branch (106:9): [True: 0, False: 4.13k]
+  |  Branch (106:9): [True: 0, False: 4.15k]
   ------------------
   107|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   108|      0|    }
-  109|  4.13k|  }
+  109|  4.15k|  }
   110|       |
-  111|    202|  return 0;
-  112|    202|}
+  111|    201|  return 0;
+  112|    201|}
 fuzz_fixed_string.cpp:_ZN12_GLOBAL__N_121check_null_terminatedERKN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EEE:
-   23|  4.13k|void check_null_terminated(const metl::fixed_string<kCapacity>& s) {
+   23|  4.15k|void check_null_terminated(const metl::fixed_string<kCapacity>& s) {
    24|       |  // c_str() must carry a readable NUL terminator exactly at size(). Note the
    25|       |  // buffer MAY contain embedded NULs (try_push_back accepts any char), so
    26|       |  // strlen() can be shorter than size() — it can never legitimately exceed it.
-   27|  4.13k|  if (s.c_str()[s.size()] != '\0') {
+   27|  4.15k|  if (s.c_str()[s.size()] != '\0') {
   ------------------
-  |  Branch (27:7): [True: 0, False: 4.13k]
+  |  Branch (27:7): [True: 0, False: 4.15k]
   ------------------
    28|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    29|      0|  }
-   30|  4.13k|  if (std::strlen(s.c_str()) > s.size()) {
+   30|  4.15k|  if (std::strlen(s.c_str()) > s.size()) {
   ------------------
-  |  Branch (30:7): [True: 0, False: 4.13k]
+  |  Branch (30:7): [True: 0, False: 4.15k]
   ------------------
    31|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    32|      0|  }
-   33|  4.13k|}
+   33|  4.15k|}
 
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    202|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    201|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZNK9metl_fuzz11byte_reader5emptyEv:
-   45|  4.33k|  bool empty() const noexcept { return remaining() == 0; }
+   45|  4.35k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  6.58k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  6.60k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 6.32k, False: 253]
+  |  Branch (44:51): [True: 6.34k, False: 252]
   ------------------
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|  17.0k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|  17.1k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 17.0k, False: 38]
+  |  Branch (48:41): [True: 17.1k, False: 38]
   ------------------
 _ZN9metl_fuzz11byte_reader5sliceEPm:
-  100|    664|  const std::uint8_t* slice(std::size_t* len) noexcept {
-  101|    664|    std::size_t want = byte();
-  102|    664|    if (want > remaining()) {
+  100|    667|  const std::uint8_t* slice(std::size_t* len) noexcept {
+  101|    667|    std::size_t want = byte();
+  102|    667|    if (want > remaining()) {
   ------------------
-  |  Branch (102:9): [True: 17, False: 647]
+  |  Branch (102:9): [True: 17, False: 650]
   ------------------
   103|     17|      want = remaining();
   104|     17|    }
-  105|    664|    const std::uint8_t* begin = data_ + pos_;
-  106|    664|    pos_ += want;
-  107|    664|    *len = want;
-  108|    664|    return begin;
-  109|    664|  }
+  105|    667|    const std::uint8_t* begin = data_ + pos_;
+  106|    667|    pos_ += want;
+  107|    667|    *len = want;
+  108|    667|    return begin;
+  109|    667|  }
 _ZN9metl_fuzz11byte_reader8c_stringILm65EEEmRAT__c:
    78|  1.51k|  std::size_t c_string(char (&out)[N]) noexcept {
    79|  1.51k|    static_assert(N > 0, "c_string needs room for at least the NUL terminator");
@@ -187,16 +187,16 @@ _ZN9metl_fuzz11byte_reader8c_stringILm65EEEmRAT__c:
    82|  1.51k|    std::size_t want = byte();
    83|  1.51k|    if (want > room) {
   ------------------
-  |  Branch (83:9): [True: 174, False: 1.33k]
+  |  Branch (83:9): [True: 175, False: 1.33k]
   ------------------
-   84|    174|      want = room;
-   85|    174|    }
+   84|    175|      want = room;
+   85|    175|    }
    86|  1.51k|    if (want > remaining()) {
   ------------------
-  |  Branch (86:9): [True: 52, False: 1.45k]
+  |  Branch (86:9): [True: 51, False: 1.46k]
   ------------------
-   87|     52|      want = remaining();
-   88|     52|    }
+   87|     51|      want = remaining();
+   88|     51|    }
    89|       |
    90|  1.51k|    std::size_t i = 0;
    91|  11.5k|    for (; i < want; ++i) {
@@ -210,31 +210,31 @@ _ZN9metl_fuzz11byte_reader8c_stringILm65EEEmRAT__c:
    96|  1.51k|  }
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EEC2Ev:
-   62|    202|  constexpr fixed_string() noexcept : storage_{}, size_(0) { storage_[0] = '\0'; }
+   62|    201|  constexpr fixed_string() noexcept : storage_{}, size_(0) { storage_[0] = '\0'; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE5emptyEv:
-   93|    976|  METL_NODISCARD constexpr bool empty() const noexcept { return size_ == 0; }
+   93|    975|  METL_NODISCARD constexpr bool empty() const noexcept { return size_ == 0; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE5c_strEv:
-   90|  8.92k|  METL_NODISCARD constexpr const_pointer c_str() const noexcept { return storage_; }
+   90|  8.96k|  METL_NODISCARD constexpr const_pointer c_str() const noexcept { return storage_; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE4sizeEv:
-   97|  12.5k|  METL_NODISCARD constexpr size_type size() const noexcept { return size_; }
+   97|  12.6k|  METL_NODISCARD constexpr size_type size() const noexcept { return size_; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE8capacityEv:
-  101|  4.13k|  METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+  101|  4.15k|  METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE13try_push_backEc:
-  169|    560|  METL_NODISCARD bool try_push_back(char ch) noexcept {
-  170|    560|    if (full()) {
+  169|    563|  METL_NODISCARD bool try_push_back(char ch) noexcept {
+  170|    563|    if (full()) {
   ------------------
-  |  Branch (170:9): [True: 258, False: 302]
+  |  Branch (170:9): [True: 258, False: 305]
   ------------------
   171|    258|      return false;
   172|    258|    }
   173|       |
-  174|    302|    storage_[size_] = ch;
-  175|    302|    ++size_;
-  176|    302|    storage_[size_] = '\0';
-  177|    302|    return true;
-  178|    560|  }
+  174|    305|    storage_[size_] = ch;
+  175|    305|    ++size_;
+  176|    305|    storage_[size_] = '\0';
+  177|    305|    return true;
+  178|    563|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE4fullEv:
-   95|    560|  METL_NODISCARD constexpr bool full() const noexcept { return size_ == Capacity; }
+   95|    563|  METL_NODISCARD constexpr bool full() const noexcept { return size_ == Capacity; }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE8pop_backEv:
   191|    195|  void pop_back() noexcept {
   192|    195|    const bool removed = try_remove_last();
@@ -278,15 +278,15 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE15try_remove_lastEv:
   350|    195|    return true;
   351|    195|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10try_assignEPKc:
-  200|    660|  METL_NODISCARD bool try_assign(const char* text) noexcept {
-  201|    660|    METL_HARDEN(text != nullptr);
+  200|    658|  METL_NODISCARD bool try_assign(const char* text) noexcept {
+  201|    658|    METL_HARDEN(text != nullptr);
   ------------------
-  |  |  149|    660|  do {                                                                           \
-  |  |  150|    660|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|    658|  do {                                                                           \
+  |  |  150|    658|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    660|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    658|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 660]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 658]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -299,57 +299,57 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10try_assignEPKc:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|    660|  } while (false)
+  |  |  154|    658|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 660]
+  |  |  |  Branch (154:12): [Folded, False: 658]
   |  |  ------------------
   ------------------
   202|       |
-  203|    660|    const size_type input_size = string_length(text);
-  204|    660|    if (input_size > Capacity) {
+  203|    658|    const size_type input_size = string_length(text);
+  204|    658|    if (input_size > Capacity) {
   ------------------
-  |  Branch (204:9): [True: 0, False: 660]
+  |  Branch (204:9): [True: 0, False: 658]
   ------------------
   205|      0|      return false;
   206|      0|    }
   207|       |
-  208|    660|    copy_in(0, text, input_size);
+  208|    658|    copy_in(0, text, input_size);
   209|       |
-  210|    660|    size_ = input_size;
-  211|    660|    storage_[size_] = '\0';
-  212|    660|    return true;
-  213|    660|  }
+  210|    658|    size_ = input_size;
+  211|    658|    storage_[size_] = '\0';
+  212|    658|    return true;
+  213|    658|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE13string_lengthEPKc:
   370|  1.51k|  static size_type string_length(const char* text) noexcept {
   371|  1.51k|    size_type length = 0;
-  372|  6.15k|    while (text[length] != '\0') {
+  372|  6.11k|    while (text[length] != '\0') {
   ------------------
-  |  Branch (372:12): [True: 4.64k, False: 1.51k]
+  |  Branch (372:12): [True: 4.60k, False: 1.51k]
   ------------------
-  373|  4.64k|      ++length;
-  374|  4.64k|    }
+  373|  4.60k|      ++length;
+  374|  4.60k|    }
   375|  1.51k|    return length;
   376|  1.51k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE7copy_inEmPKcm:
   387|  1.75k|  void copy_in(size_type offset, const char* source, size_type count) noexcept {
   388|  1.75k|    char* destination = storage_ + offset;
-  389|  6.09k|    for (size_type i = 0; i != count; ++i) {
+  389|  6.08k|    for (size_type i = 0; i != count; ++i) {
   ------------------
-  |  Branch (389:27): [True: 4.34k, False: 1.75k]
+  |  Branch (389:27): [True: 4.32k, False: 1.75k]
   ------------------
-  390|  4.34k|      destination[i] = source[i];
-  391|  4.34k|    }
+  390|  4.32k|      destination[i] = source[i];
+  391|  4.32k|    }
   392|  1.75k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10try_appendEPKc:
-  227|    851|  METL_NODISCARD bool try_append(const char* text) noexcept {
-  228|    851|    METL_HARDEN(text != nullptr);
+  227|    854|  METL_NODISCARD bool try_append(const char* text) noexcept {
+  228|    854|    METL_HARDEN(text != nullptr);
   ------------------
-  |  |  149|    851|  do {                                                                           \
-  |  |  150|    851|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|    854|  do {                                                                           \
+  |  |  150|    854|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    851|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    854|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 851]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 854]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -362,45 +362,45 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10try_appendEPKc:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|    851|  } while (false)
+  |  |  154|    854|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 851]
+  |  |  |  Branch (154:12): [Folded, False: 854]
   |  |  ------------------
   ------------------
   229|       |
-  230|    851|    const size_type input_size = string_length(text);
-  231|    851|    if (!can_append(input_size)) {
+  230|    854|    const size_type input_size = string_length(text);
+  231|    854|    if (!can_append(input_size)) {
   ------------------
-  |  Branch (231:9): [True: 227, False: 624]
+  |  Branch (231:9): [True: 227, False: 627]
   ------------------
   232|    227|      return false;
   233|    227|    }
   234|       |
-  235|    624|    copy_in(size_, text, input_size);
+  235|    627|    copy_in(size_, text, input_size);
   236|       |
-  237|    624|    size_ += input_size;
-  238|    624|    storage_[size_] = '\0';
-  239|    624|    return true;
-  240|    851|  }
+  237|    627|    size_ += input_size;
+  238|    627|    storage_[size_] = '\0';
+  239|    627|    return true;
+  240|    854|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10can_appendEm:
-  378|  1.51k|  METL_NODISCARD constexpr bool can_append(size_type count) const noexcept {
-  379|  1.51k|    return count <= (Capacity - size_);
-  380|  1.51k|  }
+  378|  1.52k|  METL_NODISCARD constexpr bool can_append(size_type count) const noexcept {
+  379|  1.52k|    return count <= (Capacity - size_);
+  380|  1.52k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE10try_appendENS1_4spanIKcLm18446744073709551615EEE:
-  244|    664|  METL_NODISCARD bool try_append(span<const char> text) noexcept {
-  245|    664|    if (!can_append(text.size())) {
+  244|    667|  METL_NODISCARD bool try_append(span<const char> text) noexcept {
+  245|    667|    if (!can_append(text.size())) {
   ------------------
-  |  Branch (245:9): [True: 194, False: 470]
+  |  Branch (245:9): [True: 194, False: 473]
   ------------------
   246|    194|      return false;
   247|    194|    }
   248|       |
-  249|    470|    copy_in(size_, text.data(), text.size());
+  249|    473|    copy_in(size_, text.data(), text.size());
   250|       |
-  251|    470|    size_ += text.size();
-  252|    470|    storage_[size_] = '\0';
-  253|    470|    return true;
-  254|    664|  }
+  251|    473|    size_ += text.size();
+  252|    473|    storage_[size_] = '\0';
+  253|    473|    return true;
+  254|    667|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EEixEm:
   107|    195|  METL_NODISCARD reference operator[](size_type index) noexcept {
   108|    195|    METL_ASSERT(index < size_);
@@ -489,24 +489,24 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE4backEv:
   137|    195|    return storage_[size_ - 1];
   138|    195|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE7as_spanEv:
-  275|    415|  METL_NODISCARD span<char> as_span() noexcept { return span<char>(storage_, size_); }
+  275|    427|  METL_NODISCARD span<char> as_span() noexcept { return span<char>(storage_, size_); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi012fixed_stringILm64EE5clearEv:
-  148|    203|  void clear() noexcept {
-  149|    203|    size_ = 0;
-  150|    203|    storage_[0] = '\0';
-  151|    203|  }
+  148|    204|  void clear() noexcept {
+  149|    204|    size_ = 0;
+  150|    204|    storage_[0] = '\0';
+  151|    204|  }
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEC2EPS3_m:
-  119|    664|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
-  120|    664|    METL_HARDEN(Extent == dynamic_extent || count == Extent);
+  119|    667|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
+  120|    667|    METL_HARDEN(Extent == dynamic_extent || count == Extent);
   ------------------
-  |  |  149|    664|  do {                                                                           \
-  |  |  150|    664|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|    667|  do {                                                                           \
+  |  |  150|    667|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    664|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    667|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [Folded, False: 664]
-  |  |  |  |  |  Branch (24:70): [True: 664, Folded]
+  |  |  |  |  |  Branch (24:34): [Folded, False: 667]
+  |  |  |  |  |  Branch (24:70): [True: 667, Folded]
   |  |  |  |  |  Branch (24:70): [True: 0, False: 0]
   |  |  |  |  ------------------
   |  |  ------------------
@@ -520,25 +520,25 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEC2EPS3_m:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|    664|  } while (false)
+  |  |  154|    667|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 664]
+  |  |  |  Branch (154:12): [Folded, False: 667]
   |  |  ------------------
   ------------------
-  121|    664|  }
+  121|    667|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail12span_storageIKcLm18446744073709551615EEC2EPS4_m:
-   79|  1.07k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
+   79|  1.09k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEC2IcLm18446744073709551615EvEERKNS2_IT_XT0_EEE:
-  183|    415|  constexpr span(const span<U, N>& other) noexcept : storage_(other.data(), other.size()) {
-  184|    415|    METL_HARDEN(Extent == dynamic_extent || other.size() == Extent);
+  183|    427|  constexpr span(const span<U, N>& other) noexcept : storage_(other.data(), other.size()) {
+  184|    427|    METL_HARDEN(Extent == dynamic_extent || other.size() == Extent);
   ------------------
-  |  |  149|    415|  do {                                                                           \
-  |  |  150|    415|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|    427|  do {                                                                           \
+  |  |  150|    427|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    415|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    427|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [Folded, False: 415]
-  |  |  |  |  |  Branch (24:70): [True: 415, Folded]
+  |  |  |  |  |  Branch (24:34): [Folded, False: 427]
+  |  |  |  |  |  Branch (24:70): [True: 427, Folded]
   |  |  |  |  |  Branch (24:70): [True: 0, False: 0]
   |  |  |  |  ------------------
   |  |  ------------------
@@ -552,28 +552,28 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEC2IcLm1844674
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|    415|  } while (false)
+  |  |  154|    427|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 415]
+  |  |  |  Branch (154:12): [Folded, False: 427]
   |  |  ------------------
   ------------------
-  185|    415|  }
+  185|    427|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIcLm18446744073709551615EE4dataEv:
-  227|    415|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
+  227|    427|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIcLm18446744073709551615EE4sizeEv:
-  229|    415|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
+  229|    427|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EE4sizeEv:
-  229|  3.31k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
+  229|  3.49k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEixEm:
-  221|    650|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
-  222|    650|    METL_ASSERT(index < size());
+  221|    726|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
+  222|    726|    METL_ASSERT(index < size());
   ------------------
-  |  |  113|    650|  do {                                                                           \
-  |  |  114|    650|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  113|    726|  do {                                                                           \
+  |  |  114|    726|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    650|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    726|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 650]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 726]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  115|      0|      ::metl::detail::assertion_failed(                                          \
@@ -586,26 +586,26 @@ _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EEixEm:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  117|      0|    }                                                                            \
-  |  |  118|    650|  } while (false)
+  |  |  118|    726|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (118:12): [Folded, False: 650]
+  |  |  |  Branch (118:12): [Folded, False: 726]
   |  |  ------------------
   ------------------
-  223|    650|    return storage_.data[index];
-  224|    650|  }
+  223|    726|    return storage_.data[index];
+  224|    726|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi04spanIKcLm18446744073709551615EE4dataEv:
-  227|    470|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
+  227|    473|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
 _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIcLm18446744073709551615EEC2EPcm:
-  119|    415|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
-  120|    415|    METL_HARDEN(Extent == dynamic_extent || count == Extent);
+  119|    427|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
+  120|    427|    METL_HARDEN(Extent == dynamic_extent || count == Extent);
   ------------------
-  |  |  149|    415|  do {                                                                           \
-  |  |  150|    415|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|    427|  do {                                                                           \
+  |  |  150|    427|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|    415|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|    427|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [Folded, False: 415]
-  |  |  |  |  |  Branch (24:70): [True: 415, Folded]
+  |  |  |  |  |  Branch (24:34): [Folded, False: 427]
+  |  |  |  |  |  Branch (24:70): [True: 427, Folded]
   |  |  |  |  |  Branch (24:70): [True: 0, False: 0]
   |  |  |  |  ------------------
   |  |  ------------------
@@ -619,12 +619,12 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi04spanIcLm18446744073709551615EEC2EPcm:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|    415|  } while (false)
+  |  |  154|    427|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 415]
+  |  |  |  Branch (154:12): [Folded, False: 427]
   |  |  ------------------
   ------------------
-  121|    415|  }
+  121|    427|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail12span_storageIcLm18446744073709551615EEC2EPcm:
-   79|    415|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
+   79|    427|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 
