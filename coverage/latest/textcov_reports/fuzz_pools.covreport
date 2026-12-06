@@ -1,292 +1,292 @@
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    204|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    213|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|  34.7k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|  40.4k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 34.4k, False: 295]
+  |  Branch (48:41): [True: 40.1k, False: 312]
   ------------------
 _ZNK9metl_fuzz11byte_reader5emptyEv:
-   45|  6.92k|  bool empty() const noexcept { return remaining() == 0; }
+   45|  8.08k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  6.92k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  8.08k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 6.72k, False: 204]
+  |  Branch (44:51): [True: 7.87k, False: 213]
   ------------------
 _ZN9metl_fuzz11byte_reader7integerIjEET_v:
-   52|  6.72k|  UInt integer() noexcept {
-   53|  6.72k|    UInt value = 0;
-   54|  33.6k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
+   52|  7.87k|  UInt integer() noexcept {
+   53|  7.87k|    UInt value = 0;
+   54|  39.3k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
   ------------------
-  |  Branch (54:29): [True: 26.9k, False: 6.72k]
+  |  Branch (54:29): [True: 31.4k, False: 7.87k]
   ------------------
-   55|  26.9k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
-   56|  26.9k|    }
-   57|  6.72k|    return value;
-   58|  6.72k|  }
+   55|  31.4k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
+   56|  31.4k|    }
+   57|  7.87k|    return value;
+   58|  7.87k|  }
 
 LLVMFuzzerTestOneInput:
-  230|    204|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  231|    204|  metl_fuzz::byte_reader in(data, size);
+  230|    213|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  231|    213|  metl_fuzz::byte_reader in(data, size);
   232|       |
-  233|    204|  if ((in.byte() & 1u) != 0u) {
+  233|    213|  if ((in.byte() & 1u) != 0u) {
   ------------------
-  |  Branch (233:7): [True: 134, False: 70]
+  |  Branch (233:7): [True: 143, False: 70]
   ------------------
-  234|    134|    drive_handle_pool(in);
-  235|    134|  } else {
+  234|    143|    drive_handle_pool(in);
+  235|    143|  } else {
   236|     70|    drive_object_pool(in);
   237|     70|  }
   238|       |
-  239|    204|  if (g_live != 0) {
+  239|    213|  if (g_live != 0) {
   ------------------
-  |  Branch (239:7): [True: 0, False: 204]
+  |  Branch (239:7): [True: 0, False: 213]
   ------------------
   240|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   241|      0|  }
-  242|    204|  return 0;
-  243|    204|}
+  242|    213|  return 0;
+  243|    213|}
 fuzz_pools.cpp:_ZN12_GLOBAL__N_117drive_handle_poolERN9metl_fuzz11byte_readerE:
-   62|    134|void drive_handle_pool(metl_fuzz::byte_reader& in) {
-   63|    134|  pool_type pool;
+   62|    143|void drive_handle_pool(metl_fuzz::byte_reader& in) {
+   63|    143|  pool_type pool;
    64|       |
    65|       |  // More slots than the pool has, so slots are reused many times over and stale
    66|       |  // handles pile up behind live ones.
-   67|    134|  constexpr std::size_t kTracked = 64;
-   68|    134|  record seen[kTracked];
-   69|    134|  std::size_t count = 0;
-   70|    134|  std::size_t live_count = 0;
+   67|    143|  constexpr std::size_t kTracked = 64;
+   68|    143|  record seen[kTracked];
+   69|    143|  std::size_t count = 0;
+   70|    143|  std::size_t live_count = 0;
    71|       |
-   72|    134|  auto recheck_all = [&]() {
-   73|    134|    for (std::size_t i = 0; i < count; ++i) {
-   74|    134|      const record& r = seen[i];
-   75|    134|      const payload* resolved = pool.get(r.handle);
-   76|    134|      if (r.live) {
+   72|    143|  auto recheck_all = [&]() {
+   73|    143|    for (std::size_t i = 0; i < count; ++i) {
+   74|    143|      const record& r = seen[i];
+   75|    143|      const payload* resolved = pool.get(r.handle);
+   76|    143|      if (r.live) {
    77|       |        // A live handle must resolve, and to ITS value -- not to whatever now
    78|       |        // occupies the slot.
-   79|    134|        if (resolved == nullptr || resolved->value != r.value) {
-   80|    134|          METL_FUZZ_TRAP();
-   81|    134|        }
-   82|    134|        if (!pool.contains(r.handle)) {
-   83|    134|          METL_FUZZ_TRAP();
-   84|    134|        }
-   85|    134|      } else {
+   79|    143|        if (resolved == nullptr || resolved->value != r.value) {
+   80|    143|          METL_FUZZ_TRAP();
+   81|    143|        }
+   82|    143|        if (!pool.contains(r.handle)) {
+   83|    143|          METL_FUZZ_TRAP();
+   84|    143|        }
+   85|    143|      } else {
    86|       |        // THE POINT OF THE TYPE. A destroyed handle must never resolve again,
    87|       |        // however many times its slot has been recycled since.
-   88|    134|        if (resolved != nullptr || pool.contains(r.handle)) {
-   89|    134|          METL_FUZZ_TRAP();
-   90|    134|        }
-   91|    134|      }
-   92|    134|    }
-   93|    134|    if (pool.size() != live_count) {
-   94|    134|      METL_FUZZ_TRAP();
-   95|    134|    }
-   96|    134|    if (g_live != static_cast<int>(live_count)) {
-   97|    134|      METL_FUZZ_TRAP();
-   98|    134|    }
-   99|    134|    if (pool.available() != kCapacity - live_count) {
-  100|    134|      METL_FUZZ_TRAP();
-  101|    134|    }
-  102|    134|  };
+   88|    143|        if (resolved != nullptr || pool.contains(r.handle)) {
+   89|    143|          METL_FUZZ_TRAP();
+   90|    143|        }
+   91|    143|      }
+   92|    143|    }
+   93|    143|    if (pool.size() != live_count) {
+   94|    143|      METL_FUZZ_TRAP();
+   95|    143|    }
+   96|    143|    if (g_live != static_cast<int>(live_count)) {
+   97|    143|      METL_FUZZ_TRAP();
+   98|    143|    }
+   99|    143|    if (pool.available() != kCapacity - live_count) {
+  100|    143|      METL_FUZZ_TRAP();
+  101|    143|    }
+  102|    143|  };
   103|       |
-  104|  4.39k|  while (!in.empty()) {
+  104|  5.54k|  while (!in.empty()) {
   ------------------
-  |  Branch (104:10): [True: 4.25k, False: 134]
+  |  Branch (104:10): [True: 5.40k, False: 143]
   ------------------
-  105|  4.25k|    const std::uint32_t value = in.integer<std::uint32_t>();
-  106|  4.25k|    switch (in.byte() % 4u) {
-  107|  2.05k|      case 0: {  // acquire
+  105|  5.40k|    const std::uint32_t value = in.integer<std::uint32_t>();
+  106|  5.40k|    switch (in.byte() % 4u) {
+  107|  2.76k|      case 0: {  // acquire
   ------------------
-  |  Branch (107:7): [True: 2.05k, False: 2.20k]
+  |  Branch (107:7): [True: 2.76k, False: 2.64k]
   ------------------
-  108|  2.05k|        const handle_type handle = pool.try_emplace(payload{value});
-  109|  2.05k|        if (handle.valid()) {
+  108|  2.76k|        const handle_type handle = pool.try_emplace(payload{value});
+  109|  2.76k|        if (handle.valid()) {
   ------------------
-  |  Branch (109:13): [True: 1.75k, False: 300]
+  |  Branch (109:13): [True: 2.42k, False: 333]
   ------------------
-  110|  1.75k|          if (live_count >= kCapacity) {
+  110|  2.42k|          if (live_count >= kCapacity) {
   ------------------
-  |  Branch (110:15): [True: 0, False: 1.75k]
+  |  Branch (110:15): [True: 0, False: 2.42k]
   ------------------
   111|      0|            METL_FUZZ_TRAP();  // handed out a slot it did not have
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   112|      0|          }
-  113|  1.75k|          ++live_count;
-  114|  1.75k|          if (count < kTracked) {
+  113|  2.42k|          ++live_count;
+  114|  2.42k|          if (count < kTracked) {
   ------------------
-  |  Branch (114:15): [True: 1.30k, False: 453]
+  |  Branch (114:15): [True: 1.68k, False: 741]
   ------------------
-  115|  1.30k|            seen[count++] = record{handle, value, true};
-  116|  1.30k|          }
-  117|  1.75k|        } else if (live_count != kCapacity) {
+  115|  1.68k|            seen[count++] = record{handle, value, true};
+  116|  1.68k|          }
+  117|  2.42k|        } else if (live_count != kCapacity) {
   ------------------
-  |  Branch (117:20): [True: 0, False: 300]
+  |  Branch (117:20): [True: 0, False: 333]
   ------------------
   118|      0|          METL_FUZZ_TRAP();  // refused while it had room
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   119|      0|        }
-  120|  2.05k|        break;
-  121|  2.05k|      }
-  122|  2.05k|      case 1: {  // release one we believe is live
+  120|  2.76k|        break;
+  121|  2.76k|      }
+  122|  2.76k|      case 1: {  // release one we believe is live
   ------------------
-  |  Branch (122:7): [True: 473, False: 3.78k]
+  |  Branch (122:7): [True: 484, False: 4.92k]
   ------------------
-  123|    473|        if (count == 0) {
+  123|    484|        if (count == 0) {
   ------------------
-  |  Branch (123:13): [True: 198, False: 275]
+  |  Branch (123:13): [True: 199, False: 285]
   ------------------
-  124|    198|          break;
-  125|    198|        }
-  126|    275|        const std::size_t pick = in.byte() % count;
-  127|    275|        record& r = seen[pick];
-  128|    275|        const bool destroyed = pool.destroy(r.handle);
-  129|    275|        if (destroyed != r.live) {
+  124|    199|          break;
+  125|    199|        }
+  126|    285|        const std::size_t pick = in.byte() % count;
+  127|    285|        record& r = seen[pick];
+  128|    285|        const bool destroyed = pool.destroy(r.handle);
+  129|    285|        if (destroyed != r.live) {
   ------------------
-  |  Branch (129:13): [True: 0, False: 275]
+  |  Branch (129:13): [True: 0, False: 285]
   ------------------
   130|      0|          METL_FUZZ_TRAP();  // destroy() must answer "was this a live slot"
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   131|      0|        }
-  132|    275|        if (destroyed) {
+  132|    285|        if (destroyed) {
   ------------------
-  |  Branch (132:13): [True: 77, False: 198]
+  |  Branch (132:13): [True: 77, False: 208]
   ------------------
   133|     77|          r.live = false;
   134|     77|          --live_count;
   135|     77|        }
-  136|    275|        break;
-  137|    275|      }
-  138|    598|      case 2: {  // release something we already released -- double free
+  136|    285|        break;
+  137|    285|      }
+  138|    615|      case 2: {  // release something we already released -- double free
   ------------------
-  |  Branch (138:7): [True: 598, False: 3.65k]
+  |  Branch (138:7): [True: 615, False: 4.79k]
   ------------------
-  139|    598|        if (count == 0) {
+  139|    615|        if (count == 0) {
   ------------------
-  |  Branch (139:13): [True: 199, False: 399]
+  |  Branch (139:13): [True: 199, False: 416]
   ------------------
   140|    199|          break;
   141|    199|        }
-  142|    399|        const std::size_t pick = in.byte() % count;
-  143|    399|        if (!seen[pick].live && pool.destroy(seen[pick].handle)) {
+  142|    416|        const std::size_t pick = in.byte() % count;
+  143|    416|        if (!seen[pick].live && pool.destroy(seen[pick].handle)) {
   ------------------
-  |  Branch (143:13): [True: 197, False: 202]
-  |  Branch (143:33): [True: 0, False: 197]
+  |  Branch (143:13): [True: 213, False: 203]
+  |  Branch (143:33): [True: 0, False: 213]
   ------------------
   144|      0|          METL_FUZZ_TRAP();  // a second destroy must be refused, not repeated
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   145|      0|        }
-  146|    399|        break;
-  147|    399|      }
-  148|  1.13k|      default: {
+  146|    416|        break;
+  147|    416|      }
+  148|  1.54k|      default: {
   ------------------
-  |  Branch (148:7): [True: 1.13k, False: 3.12k]
+  |  Branch (148:7): [True: 1.54k, False: 3.86k]
   ------------------
-  149|  1.13k|        pool.clear();
-  150|  12.0k|        for (std::size_t i = 0; i < count; ++i) {
+  149|  1.54k|        pool.clear();
+  150|  26.3k|        for (std::size_t i = 0; i < count; ++i) {
   ------------------
-  |  Branch (150:33): [True: 10.9k, False: 1.13k]
+  |  Branch (150:33): [True: 24.8k, False: 1.54k]
   ------------------
-  151|  10.9k|          seen[i].live = false;
-  152|  10.9k|        }
-  153|  1.13k|        live_count = 0;
-  154|  1.13k|        break;
-  155|    399|      }
-  156|  4.25k|    }
-  157|  4.25k|    recheck_all();
-  158|  4.25k|  }
-  159|    134|}
+  151|  24.8k|          seen[i].live = false;
+  152|  24.8k|        }
+  153|  1.54k|        live_count = 0;
+  154|  1.54k|        break;
+  155|    416|      }
+  156|  5.40k|    }
+  157|  5.40k|    recheck_all();
+  158|  5.40k|  }
+  159|    143|}
 fuzz_pools.cpp:_ZN12_GLOBAL__N_17payloadC2EOS0_:
-   46|  2.62k|  payload(payload&& other) noexcept : value(other.value) { ++g_live; }
+   46|  3.30k|  payload(payload&& other) noexcept : value(other.value) { ++g_live; }
 fuzz_pools.cpp:_ZN12_GLOBAL__N_17payloadC2Ej:
-   44|  3.41k|  explicit payload(std::uint32_t v) noexcept : value(v) { ++g_live; }
+   44|  4.12k|  explicit payload(std::uint32_t v) noexcept : value(v) { ++g_live; }
 fuzz_pools.cpp:_ZN12_GLOBAL__N_17payloadD2Ev:
-   49|  6.04k|  ~payload() { --g_live; }
+   49|  7.42k|  ~payload() { --g_live; }
 fuzz_pools.cpp:_ZZN12_GLOBAL__N_117drive_handle_poolERN9metl_fuzz11byte_readerEENK3$_0clEv:
-   72|  4.25k|  auto recheck_all = [&]() {
-   73|  80.6k|    for (std::size_t i = 0; i < count; ++i) {
+   72|  5.40k|  auto recheck_all = [&]() {
+   73|   128k|    for (std::size_t i = 0; i < count; ++i) {
   ------------------
-  |  Branch (73:29): [True: 76.4k, False: 4.25k]
+  |  Branch (73:29): [True: 123k, False: 5.40k]
   ------------------
-   74|  76.4k|      const record& r = seen[i];
-   75|  76.4k|      const payload* resolved = pool.get(r.handle);
-   76|  76.4k|      if (r.live) {
+   74|   123k|      const record& r = seen[i];
+   75|   123k|      const payload* resolved = pool.get(r.handle);
+   76|   123k|      if (r.live) {
   ------------------
-  |  Branch (76:11): [True: 8.13k, False: 68.3k]
+  |  Branch (76:11): [True: 9.97k, False: 113k]
   ------------------
    77|       |        // A live handle must resolve, and to ITS value -- not to whatever now
    78|       |        // occupies the slot.
-   79|  8.13k|        if (resolved == nullptr || resolved->value != r.value) {
+   79|  9.97k|        if (resolved == nullptr || resolved->value != r.value) {
   ------------------
-  |  Branch (79:13): [True: 0, False: 8.13k]
-  |  Branch (79:36): [True: 0, False: 8.13k]
+  |  Branch (79:13): [True: 0, False: 9.97k]
+  |  Branch (79:36): [True: 0, False: 9.97k]
   ------------------
    80|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    81|      0|        }
-   82|  8.13k|        if (!pool.contains(r.handle)) {
+   82|  9.97k|        if (!pool.contains(r.handle)) {
   ------------------
-  |  Branch (82:13): [True: 0, False: 8.13k]
+  |  Branch (82:13): [True: 0, False: 9.97k]
   ------------------
    83|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    84|      0|        }
-   85|  68.3k|      } else {
+   85|   113k|      } else {
    86|       |        // THE POINT OF THE TYPE. A destroyed handle must never resolve again,
    87|       |        // however many times its slot has been recycled since.
-   88|  68.3k|        if (resolved != nullptr || pool.contains(r.handle)) {
+   88|   113k|        if (resolved != nullptr || pool.contains(r.handle)) {
   ------------------
-  |  Branch (88:13): [True: 0, False: 68.3k]
-  |  Branch (88:36): [True: 0, False: 68.3k]
+  |  Branch (88:13): [True: 0, False: 113k]
+  |  Branch (88:36): [True: 0, False: 113k]
   ------------------
    89|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    90|      0|        }
-   91|  68.3k|      }
-   92|  76.4k|    }
-   93|  4.25k|    if (pool.size() != live_count) {
+   91|   113k|      }
+   92|   123k|    }
+   93|  5.40k|    if (pool.size() != live_count) {
   ------------------
-  |  Branch (93:9): [True: 0, False: 4.25k]
+  |  Branch (93:9): [True: 0, False: 5.40k]
   ------------------
    94|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    95|      0|    }
-   96|  4.25k|    if (g_live != static_cast<int>(live_count)) {
+   96|  5.40k|    if (g_live != static_cast<int>(live_count)) {
   ------------------
-  |  Branch (96:9): [True: 0, False: 4.25k]
+  |  Branch (96:9): [True: 0, False: 5.40k]
   ------------------
    97|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    98|      0|    }
-   99|  4.25k|    if (pool.available() != kCapacity - live_count) {
+   99|  5.40k|    if (pool.available() != kCapacity - live_count) {
   ------------------
-  |  Branch (99:9): [True: 0, False: 4.25k]
+  |  Branch (99:9): [True: 0, False: 5.40k]
   ------------------
   100|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   101|      0|    }
-  102|  4.25k|  };
+  102|  5.40k|  };
 fuzz_pools.cpp:_ZN12_GLOBAL__N_117drive_object_poolERN9metl_fuzz11byte_readerE:
   161|     70|void drive_object_pool(metl_fuzz::byte_reader& in) {
   162|     70|  metl::object_pool<payload, kCapacity> pool;
@@ -540,59 +540,59 @@ fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail22zero_for_constant_ini
    84|     70|}
 
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi011handle_poolIN12_GLOBAL__N_17payloadELm8EtEC2Ev:
-  494|    134|  handle_pool() noexcept = default;
+  494|    143|  handle_pool() noexcept = default;
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail25handle_pool_destroy_layerIN12_GLOBAL__N_17payloadELm8EtLb0EEC2Ev:
-  392|    134|  handle_pool_destroy_layer() noexcept = default;
+  392|    143|  handle_pool_destroy_layer() noexcept = default;
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtEC2Ev:
-   55|    134|  handle_pool_core() noexcept : free_head_(0), size_(0) {
-   56|  1.20k|    for (size_type i = 0; i < Capacity; ++i) {
+   55|    143|  handle_pool_core() noexcept : free_head_(0), size_(0) {
+   56|  1.28k|    for (size_type i = 0; i < Capacity; ++i) {
   ------------------
-  |  Branch (56:27): [True: 1.07k, False: 134]
+  |  Branch (56:27): [True: 1.14k, False: 143]
   ------------------
-   57|  1.07k|      set_link(i, i + 1);                   // last one points at `Capacity` == end
-   58|  1.07k|      generation_[i] = generation_type{0};  // even: free (see generation_)
-   59|  1.07k|    }
-   60|    134|  }
+   57|  1.14k|      set_link(i, i + 1);                   // last one points at `Capacity` == end
+   58|  1.14k|      generation_[i] = generation_type{0};  // even: free (see generation_)
+   59|  1.14k|    }
+   60|    143|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE8set_linkEmm:
-  214|  4.41k|  void set_link(size_type index, size_type next) noexcept {
-  215|  4.41k|    const auto value = static_cast<index_type>(next);
-  216|  4.41k|    std::memcpy(&storage_[index].bytes[0], &value, sizeof value);
-  217|  4.41k|  }
+  214|  5.75k|  void set_link(size_type index, size_type next) noexcept {
+  215|  5.75k|    const auto value = static_cast<index_type>(next);
+  216|  5.75k|    std::memcpy(&storage_[index].bytes[0], &value, sizeof value);
+  217|  5.75k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE11try_emplaceIJS5_EEENS1_16versioned_handleINS1_11handle_poolIS5_Lm8EtEEttEEDpOT_:
-  112|  2.05k|  METL_NODISCARD handle_type try_emplace(Args&&... args) {
-  113|  2.05k|    if (free_head_ >= Capacity) {
+  112|  2.76k|  METL_NODISCARD handle_type try_emplace(Args&&... args) {
+  113|  2.76k|    if (free_head_ >= Capacity) {
   ------------------
-  |  Branch (113:9): [True: 300, False: 1.75k]
+  |  Branch (113:9): [True: 333, False: 2.42k]
   ------------------
-  114|    300|      return handle_type{};
-  115|    300|    }
+  114|    333|      return handle_type{};
+  115|    333|    }
   116|       |
-  117|  1.75k|    const size_type index = free_head_;
-  118|  1.75k|    free_head_ = link(index);
-  119|  1.75k|    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});  // odd: live
-  120|  1.75k|    ++size_;
-  121|  1.75k|    return_on_unwind claim{this, index};
-  122|  1.75k|    ::new (storage_[index].addr()) T(std::forward<Args>(args)...);
-  123|  1.75k|    claim.dismiss();
-  124|  1.75k|    return handle_type{detail::issued_handle, static_cast<index_type>(index), generation_[index]};
-  125|  2.05k|  }
+  117|  2.42k|    const size_type index = free_head_;
+  118|  2.42k|    free_head_ = link(index);
+  119|  2.42k|    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});  // odd: live
+  120|  2.42k|    ++size_;
+  121|  2.42k|    return_on_unwind claim{this, index};
+  122|  2.42k|    ::new (storage_[index].addr()) T(std::forward<Args>(args)...);
+  123|  2.42k|    claim.dismiss();
+  124|  2.42k|    return handle_type{detail::issued_handle, static_cast<index_type>(index), generation_[index]};
+  125|  2.76k|  }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE4linkEm:
-  209|  1.75k|  size_type link(size_type index) const noexcept {
-  210|  1.75k|    index_type next = 0;
-  211|  1.75k|    std::memcpy(&next, &storage_[index].bytes[0], sizeof next);
-  212|  1.75k|    return next;
-  213|  1.75k|  }
+  209|  2.42k|  size_type link(size_type index) const noexcept {
+  210|  2.42k|    index_type next = 0;
+  211|  2.42k|    std::memcpy(&next, &storage_[index].bytes[0], sizeof next);
+  212|  2.42k|    return next;
+  213|  2.42k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE16return_on_unwindC2EPS6_m:
-  277|  1.75k|    return_on_unwind(handle_pool_core* pool, size_type index) noexcept : pool_(pool), index_(index) {}
+  277|  2.42k|    return_on_unwind(handle_pool_core* pool, size_type index) noexcept : pool_(pool), index_(index) {}
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE12storage_type4addrEv:
-  204|  1.75k|    void* addr() noexcept { return &bytes[0]; }
+  204|  2.42k|    void* addr() noexcept { return &bytes[0]; }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE16return_on_unwind7dismissEv:
-  296|  1.75k|    void dismiss() noexcept { pool_ = nullptr; }
+  296|  2.42k|    void dismiss() noexcept { pool_ = nullptr; }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE16return_on_unwindD2Ev:
-  282|  1.75k|    ~return_on_unwind() {
-  283|  1.75k|      if (pool_ != nullptr) {
+  282|  2.42k|    ~return_on_unwind() {
+  283|  2.42k|      if (pool_ != nullptr) {
   ------------------
-  |  Branch (283:11): [True: 0, False: 1.75k]
+  |  Branch (283:11): [True: 0, False: 2.42k]
   ------------------
   284|       |        // Back to the even generation it had: no handle was issued at the odd one.
   285|      0|        pool_->generation_[index_] =
@@ -608,101 +608,101 @@ fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_
   292|      0|        pool_->set_link(index_, pool_->free_head_);
   293|      0|        pool_->free_head_ = index_;
   294|      0|      }
-  295|  1.75k|    }
+  295|  2.42k|    }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE7destroyENS1_16versioned_handleINS1_11handle_poolIS5_Lm8EtEEttEE:
-  157|    472|  bool destroy(handle_type handle) noexcept {
-  158|    472|    const size_type index = live_index(handle);
-  159|    472|    if (index >= Capacity) {
+  157|    498|  bool destroy(handle_type handle) noexcept {
+  158|    498|    const size_type index = live_index(handle);
+  159|    498|    if (index >= Capacity) {
   ------------------
-  |  Branch (159:9): [True: 395, False: 77]
+  |  Branch (159:9): [True: 421, False: 77]
   ------------------
-  160|    395|      return false;
-  161|    395|    }
+  160|    421|      return false;
+  161|    421|    }
   162|       |
   163|     77|    release(index);
   164|     77|    return true;
-  165|    472|  }
+  165|    498|  }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE10live_indexENS1_16versioned_handleINS1_11handle_poolIS5_Lm8EtEEttEE:
-  225|   153k|  size_type live_index(handle_type handle) const noexcept {
+  225|   247k|  size_type live_index(handle_type handle) const noexcept {
   226|       |    // An issued handle's generation is odd. The test also rejects the null
   227|       |    // handle, whose generation is 0, and a handle forged with an even
   228|       |    // generation, which would otherwise match a free slot.
-  229|   153k|    if ((handle.generation() & generation_type{1}) == 0) {
+  229|   247k|    if ((handle.generation() & generation_type{1}) == 0) {
   ------------------
-  |  Branch (229:9): [True: 0, False: 153k]
+  |  Branch (229:9): [True: 0, False: 247k]
   ------------------
   230|      0|      return Capacity;
   231|      0|    }
   232|       |
-  233|   153k|    const size_type index = handle.index();
-  234|   153k|    if (index >= Capacity || generation_[index] != handle.generation()) {
+  233|   247k|    const size_type index = handle.index();
+  234|   247k|    if (index >= Capacity || generation_[index] != handle.generation()) {
   ------------------
-  |  Branch (234:9): [True: 0, False: 153k]
-  |  Branch (234:30): [True: 136k, False: 16.3k]
+  |  Branch (234:9): [True: 0, False: 247k]
+  |  Branch (234:30): [True: 227k, False: 20.0k]
   ------------------
-  235|   136k|      return Capacity;
-  236|   136k|    }
+  235|   227k|      return Capacity;
+  236|   227k|    }
   237|       |
-  238|  16.3k|    return index;
-  239|   153k|  }
+  238|  20.0k|    return index;
+  239|   247k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE7releaseEm:
-  248|  1.75k|  void release(size_type index) noexcept {
+  248|  2.42k|  void release(size_type index) noexcept {
   249|       |    // Odd to even: the slot stops being live and every handle to it goes
   250|       |    // stale. An even generation is never issued, so wrapping to 0 is harmless.
-  251|  1.75k|    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});
-  252|  1.75k|    --size_;
+  251|  2.42k|    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});
+  252|  2.42k|    --size_;
   253|       |
-  254|  1.75k|    slot_ptr(index)->~T();
+  254|  2.42k|    slot_ptr(index)->~T();
   255|       |
-  256|  1.75k|    append_free(index);
-  257|  1.75k|  }
+  256|  2.42k|    append_free(index);
+  257|  2.42k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE8slot_ptrEm:
-  219|  9.89k|  pointer slot_ptr(size_type index) noexcept { return storage_[index].ptr(); }
+  219|  12.4k|  pointer slot_ptr(size_type index) noexcept { return storage_[index].ptr(); }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE12storage_type3ptrEv:
-  202|  9.89k|    T* ptr() noexcept { return std::launder(reinterpret_cast<T*>(&bytes[0])); }
+  202|  12.4k|    T* ptr() noexcept { return std::launder(reinterpret_cast<T*>(&bytes[0])); }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE11append_freeEm:
-  263|  1.75k|  void append_free(size_type index) noexcept {
-  264|  1.75k|    set_link(index, Capacity);
-  265|  1.75k|    if (free_head_ >= Capacity) {
+  263|  2.42k|  void append_free(size_type index) noexcept {
+  264|  2.42k|    set_link(index, Capacity);
+  265|  2.42k|    if (free_head_ >= Capacity) {
   ------------------
-  |  Branch (265:9): [True: 167, False: 1.58k]
+  |  Branch (265:9): [True: 243, False: 2.18k]
   ------------------
-  266|    167|      free_head_ = index;
-  267|  1.58k|    } else {
-  268|  1.58k|      set_link(free_tail_, index);
-  269|  1.58k|    }
-  270|  1.75k|    free_tail_ = index;
-  271|  1.75k|  }
+  266|    243|      free_head_ = index;
+  267|  2.18k|    } else {
+  268|  2.18k|      set_link(free_tail_, index);
+  269|  2.18k|    }
+  270|  2.42k|    free_tail_ = index;
+  271|  2.42k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE5clearEv:
-  169|  1.26k|  void clear() noexcept {
-  170|  11.3k|    for (size_type i = 0; i < Capacity; ++i) {
+  169|  1.68k|  void clear() noexcept {
+  170|  15.1k|    for (size_type i = 0; i < Capacity; ++i) {
   ------------------
-  |  Branch (170:27): [True: 10.1k, False: 1.26k]
+  |  Branch (170:27): [True: 13.5k, False: 1.68k]
   ------------------
-  171|  10.1k|      if ((generation_[i] & generation_type{1}) != 0) {
+  171|  13.5k|      if ((generation_[i] & generation_type{1}) != 0) {
   ------------------
-  |  Branch (171:11): [True: 1.67k, False: 8.44k]
+  |  Branch (171:11): [True: 2.35k, False: 11.1k]
   ------------------
-  172|  1.67k|        release(i);
-  173|  1.67k|      }
-  174|  10.1k|    }
-  175|  1.26k|  }
+  172|  2.35k|        release(i);
+  173|  2.35k|      }
+  174|  13.5k|    }
+  175|  1.68k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE3getENS1_16versioned_handleINS1_11handle_poolIS5_Lm8EtEEttEE:
-  140|  76.4k|  METL_NODISCARD pointer get(handle_type handle) noexcept {
-  141|  76.4k|    const size_type index = live_index(handle);
-  142|  76.4k|    return index < Capacity ? slot_ptr(index) : nullptr;
+  140|   123k|  METL_NODISCARD pointer get(handle_type handle) noexcept {
+  141|   123k|    const size_type index = live_index(handle);
+  142|   123k|    return index < Capacity ? slot_ptr(index) : nullptr;
   ------------------
-  |  Branch (142:12): [True: 8.13k, False: 68.3k]
+  |  Branch (142:12): [True: 9.97k, False: 113k]
   ------------------
-  143|  76.4k|  }
+  143|   123k|  }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE8containsENS1_16versioned_handleINS1_11handle_poolIS5_Lm8EtEEttEE:
-  152|  76.4k|  METL_NODISCARD bool contains(handle_type handle) const noexcept { return live_index(handle) < Capacity; }
+  152|   123k|  METL_NODISCARD bool contains(handle_type handle) const noexcept { return live_index(handle) < Capacity; }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE4sizeEv:
-  182|  4.25k|  METL_NODISCARD size_type size() const noexcept { return size_; }
+  182|  5.40k|  METL_NODISCARD size_type size() const noexcept { return size_; }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail16handle_pool_coreIN12_GLOBAL__N_17payloadELm8EtE9availableEv:
-  186|  4.25k|  METL_NODISCARD size_type available() const noexcept { return Capacity - size_; }
+  186|  5.40k|  METL_NODISCARD size_type available() const noexcept { return Capacity - size_; }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail25handle_pool_destroy_layerIN12_GLOBAL__N_17payloadELm8EtLb0EED2Ev:
-  393|    134|  ~handle_pool_destroy_layer() { this->clear(); }
+  393|    143|  ~handle_pool_destroy_layer() { this->clear(); }
 
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi011object_poolIN12_GLOBAL__N_17payloadELm8EEC2Ev:
   326|     70|  constexpr object_pool() noexcept = default;
@@ -854,30 +854,30 @@ fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi06detail25object_pool_destroy_l
   292|     70|  ~object_pool_destroy_layer() { this->clear(); }
 
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttEC2Ev:
-  123|  8.87k|  constexpr versioned_handle() noexcept : value_(0) {}
+  123|  9.48k|  constexpr versioned_handle() noexcept : value_(0) {}
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttEC2ENS1_6detail15issued_handle_tEtt:
-  138|  1.75k|      : value_(pack(index, generation)) {
-  139|  1.75k|    METL_DASSERT(generation != 0);
+  138|  2.42k|      : value_(pack(index, generation)) {
+  139|  2.42k|    METL_DASSERT(generation != 0);
   ------------------
-  |  |  174|  1.75k|#define METL_DASSERT(expr) (false ? static_cast<void>(!(expr)) : static_cast<void>(0))
+  |  |  174|  2.42k|#define METL_DASSERT(expr) (false ? static_cast<void>(!(expr)) : static_cast<void>(0))
   |  |  ------------------
-  |  |  |  Branch (174:29): [Folded, False: 1.75k]
+  |  |  |  Branch (174:29): [Folded, False: 2.42k]
   |  |  ------------------
   ------------------
-  140|  1.75k|  }
+  140|  2.42k|  }
 fuzz_pools.cpp:_ZN4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttE4packEtt:
-  184|  1.75k|  static constexpr packed_type pack(index_type index, generation_type generation) noexcept {
-  185|  1.75k|    return static_cast<packed_type>(static_cast<packed_type>(index) |
-  186|  1.75k|                                    (static_cast<packed_type>(generation) << index_bits));
-  187|  1.75k|  }
+  184|  2.42k|  static constexpr packed_type pack(index_type index, generation_type generation) noexcept {
+  185|  2.42k|    return static_cast<packed_type>(static_cast<packed_type>(index) |
+  186|  2.42k|                                    (static_cast<packed_type>(generation) << index_bits));
+  187|  2.42k|  }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttE5validEv:
-  167|  2.05k|  METL_NODISCARD constexpr bool valid() const noexcept { return generation() != 0; }
+  167|  2.76k|  METL_NODISCARD constexpr bool valid() const noexcept { return generation() != 0; }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttE10generationEv:
-  161|   308k|  METL_NODISCARD constexpr generation_type generation() const noexcept {
-  162|   308k|    return static_cast<generation_type>(value_ >> index_bits);
-  163|   308k|  }
+  161|   498k|  METL_NODISCARD constexpr generation_type generation() const noexcept {
+  162|   498k|    return static_cast<generation_type>(value_ >> index_bits);
+  163|   498k|  }
 fuzz_pools.cpp:_ZNK4metl2v222alpha3_h1_noexc0_tabi016versioned_handleINS1_11handle_poolIN12_GLOBAL__N_17payloadELm8EtEEttE5indexEv:
-  156|   153k|  METL_NODISCARD constexpr index_type index() const noexcept {
-  157|   153k|    return static_cast<index_type>(value_ & static_cast<packed_type>(max_index));
-  158|   153k|  }
+  156|   247k|  METL_NODISCARD constexpr index_type index() const noexcept {
+  157|   247k|    return static_cast<index_type>(value_ & static_cast<packed_type>(max_index));
+  158|   247k|  }
 
