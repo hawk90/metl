@@ -1,16 +1,16 @@
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    289|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    292|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZNK9metl_fuzz11byte_reader5emptyEv:
    45|  11.9k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
    44|  11.9k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 11.6k, False: 289]
+  |  Branch (44:51): [True: 11.6k, False: 292]
   ------------------
 _ZN9metl_fuzz11byte_reader4byteEv:
    48|  35.0k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 34.8k, False: 240]
+  |  Branch (48:41): [True: 34.7k, False: 233]
   ------------------
 _ZN9metl_fuzz11byte_reader7integerItEET_v:
    52|  11.6k|  UInt integer() noexcept {
@@ -25,13 +25,13 @@ _ZN9metl_fuzz11byte_reader7integerItEET_v:
    58|  11.6k|  }
 
 LLVMFuzzerTestOneInput:
-   57|    289|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-   58|    289|  metl_fuzz::byte_reader in(data, size);
-   59|    289|  set_type set;
+   57|    292|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+   58|    292|  metl_fuzz::byte_reader in(data, size);
+   59|    292|  set_type set;
    60|       |
    61|  11.9k|  while (!in.empty()) {
   ------------------
-  |  Branch (61:10): [True: 11.6k, False: 289]
+  |  Branch (61:10): [True: 11.6k, False: 292]
   ------------------
    62|       |    // A small key space on purpose: collisions and repeated keys are what
    63|       |    // exercise probing and tombstones, and a full 16-bit key space would make
@@ -39,127 +39,127 @@ LLVMFuzzerTestOneInput:
    65|  11.6k|    const auto key = static_cast<std::uint16_t>(in.integer<std::uint16_t>() % 64u);
    66|       |
    67|  11.6k|    switch (in.byte() % 5u) {
-   68|  4.39k|      case 0: {  // try_emplace
+   68|  4.13k|      case 0: {  // try_emplace
   ------------------
-  |  Branch (68:7): [True: 4.39k, False: 7.29k]
+  |  Branch (68:7): [True: 4.13k, False: 7.53k]
   ------------------
-   69|  4.39k|        const bool present_before = set.contains(key);
-   70|  4.39k|        const std::size_t size_before = set.size();
-   71|  4.39k|        const bool inserted = set.try_emplace(std::uint16_t{key}).second;
-   72|  4.39k|        if (inserted) {
+   69|  4.13k|        const bool present_before = set.contains(key);
+   70|  4.13k|        const std::size_t size_before = set.size();
+   71|  4.13k|        const bool inserted = set.try_emplace(std::uint16_t{key}).second;
+   72|  4.13k|        if (inserted) {
   ------------------
-  |  Branch (72:13): [True: 2.80k, False: 1.59k]
+  |  Branch (72:13): [True: 2.18k, False: 1.95k]
   ------------------
-   73|  2.80k|          if (present_before) {
+   73|  2.18k|          if (present_before) {
   ------------------
-  |  Branch (73:15): [True: 0, False: 2.80k]
+  |  Branch (73:15): [True: 0, False: 2.18k]
   ------------------
    74|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    75|      0|          }
-   76|  2.80k|          if (set.size() != size_before + 1 || !set.contains(key)) {
+   76|  2.18k|          if (set.size() != size_before + 1 || !set.contains(key)) {
   ------------------
-  |  Branch (76:15): [True: 0, False: 2.80k]
-  |  Branch (76:48): [True: 0, False: 2.80k]
+  |  Branch (76:15): [True: 0, False: 2.18k]
+  |  Branch (76:48): [True: 0, False: 2.18k]
   ------------------
    77|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    78|      0|          }
-   79|  2.80k|        } else {
+   79|  2.18k|        } else {
    80|       |          // Refused: either a duplicate, or the table is full. Either way the
    81|       |          // set must be unchanged.
-   82|  1.59k|          if (set.size() != size_before) {
+   82|  1.95k|          if (set.size() != size_before) {
   ------------------
-  |  Branch (82:15): [True: 0, False: 1.59k]
+  |  Branch (82:15): [True: 0, False: 1.95k]
   ------------------
    83|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    84|      0|          }
-   85|  1.59k|          if (!present_before && set.size() < kCapacity) {
+   85|  1.95k|          if (!present_before && set.size() < kCapacity) {
   ------------------
-  |  Branch (85:15): [True: 513, False: 1.08k]
-  |  Branch (85:34): [True: 0, False: 513]
+  |  Branch (85:15): [True: 547, False: 1.40k]
+  |  Branch (85:34): [True: 0, False: 547]
   ------------------
    86|      0|            METL_FUZZ_TRAP();  // refused a new key while there was room
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    87|      0|          }
-   88|  1.59k|        }
-   89|  4.39k|        break;
-   90|  4.39k|      }
-   91|  4.39k|      case 1: {  // erase -- the operation that can break a probe chain
+   88|  1.95k|        }
+   89|  4.13k|        break;
+   90|  4.13k|      }
+   91|  4.13k|      case 1: {  // erase -- the operation that can break a probe chain
   ------------------
-  |  Branch (91:7): [True: 1.92k, False: 9.76k]
+  |  Branch (91:7): [True: 2.44k, False: 9.22k]
   ------------------
-   92|  1.92k|        const bool present_before = set.contains(key);
-   93|  1.92k|        const std::size_t size_before = set.size();
-   94|  1.92k|        const bool erased = set.erase(key);
-   95|  1.92k|        if (erased != present_before) {
+   92|  2.44k|        const bool present_before = set.contains(key);
+   93|  2.44k|        const std::size_t size_before = set.size();
+   94|  2.44k|        const bool erased = set.erase(key);
+   95|  2.44k|        if (erased != present_before) {
   ------------------
-  |  Branch (95:13): [True: 0, False: 1.92k]
+  |  Branch (95:13): [True: 0, False: 2.44k]
   ------------------
    96|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    97|      0|        }
-   98|  1.92k|        if (set.size() != size_before - (erased ? 1u : 0u)) {
+   98|  2.44k|        if (set.size() != size_before - (erased ? 1u : 0u)) {
   ------------------
-  |  Branch (98:13): [True: 0, False: 1.92k]
-  |  Branch (98:42): [True: 708, False: 1.21k]
+  |  Branch (98:13): [True: 0, False: 2.44k]
+  |  Branch (98:42): [True: 857, False: 1.58k]
   ------------------
    99|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   100|      0|        }
-  101|  1.92k|        if (set.contains(key)) {
+  101|  2.44k|        if (set.contains(key)) {
   ------------------
-  |  Branch (101:13): [True: 0, False: 1.92k]
+  |  Branch (101:13): [True: 0, False: 2.44k]
   ------------------
   102|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   103|      0|        }
-  104|  1.92k|        break;
-  105|  1.92k|      }
-  106|  1.92k|      case 2: {  // find / contains must agree
+  104|  2.44k|        break;
+  105|  2.44k|      }
+  106|  2.44k|      case 2: {  // find / contains must agree
   ------------------
-  |  Branch (106:7): [True: 712, False: 10.9k]
+  |  Branch (106:7): [True: 701, False: 10.9k]
   ------------------
-  107|    712|        if ((set.contains(key)) != set.contains(key)) {
+  107|    701|        if ((set.contains(key)) != set.contains(key)) {
   ------------------
-  |  Branch (107:13): [True: 0, False: 712]
+  |  Branch (107:13): [True: 0, False: 701]
   ------------------
   108|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   109|      0|        }
-  110|    712|        break;
-  111|    712|      }
-  112|  3.22k|      case 3: {  // fill to the brim, then drain -- the tombstone-heavy path
+  110|    701|        break;
+  111|    701|      }
+  112|  3.23k|      case 3: {  // fill to the brim, then drain -- the tombstone-heavy path
   ------------------
-  |  Branch (112:7): [True: 3.22k, False: 8.46k]
+  |  Branch (112:7): [True: 3.23k, False: 8.43k]
   ------------------
-  113|  48.9k|        for (std::uint16_t k = 0; k < 64 && set.size() < kCapacity; ++k) {
+  113|  48.7k|        for (std::uint16_t k = 0; k < 64 && set.size() < kCapacity; ++k) {
   ------------------
-  |  Branch (113:35): [True: 48.9k, False: 0]
-  |  Branch (113:45): [True: 45.7k, False: 3.22k]
+  |  Branch (113:35): [True: 48.7k, False: 0]
+  |  Branch (113:45): [True: 45.5k, False: 3.23k]
   ------------------
-  114|  45.7k|          (void)set.try_emplace(std::uint16_t{k});
-  115|  45.7k|        }
-  116|  3.22k|        if (set.size() != kCapacity) {
+  114|  45.5k|          (void)set.try_emplace(std::uint16_t{k});
+  115|  45.5k|        }
+  116|  3.23k|        if (set.size() != kCapacity) {
   ------------------
-  |  Branch (116:13): [True: 0, False: 3.22k]
+  |  Branch (116:13): [True: 0, False: 3.23k]
   ------------------
   117|      0|          METL_FUZZ_TRAP();  // could not fill a table that reports room
   ------------------
@@ -168,93 +168,93 @@ LLVMFuzzerTestOneInput:
   118|      0|        }
   119|   106k|        for (std::uint16_t k = 0; k < 64; k += 2) {
   ------------------
-  |  Branch (119:35): [True: 103k, False: 3.22k]
+  |  Branch (119:35): [True: 103k, False: 3.23k]
   ------------------
   120|   103k|          (void)set.erase(k);
   121|   103k|        }
   122|       |        // Everything still present must still be reachable after that many
   123|       |        // tombstones -- this is the reclaim path's actual job.
-  124|  3.22k|        check_invariants(set);
-  125|  3.22k|        break;
-  126|  3.22k|      }
-  127|  1.42k|      default: {
+  124|  3.23k|        check_invariants(set);
+  125|  3.23k|        break;
+  126|  3.23k|      }
+  127|  1.16k|      default: {
   ------------------
-  |  Branch (127:7): [True: 1.42k, False: 10.2k]
+  |  Branch (127:7): [True: 1.16k, False: 10.5k]
   ------------------
-  128|  1.42k|        set.clear();
-  129|  1.42k|        if (!set.empty() || set.size() != 0) {
+  128|  1.16k|        set.clear();
+  129|  1.16k|        if (!set.empty() || set.size() != 0) {
   ------------------
-  |  Branch (129:13): [True: 0, False: 1.42k]
-  |  Branch (129:29): [True: 0, False: 1.42k]
+  |  Branch (129:13): [True: 0, False: 1.16k]
+  |  Branch (129:29): [True: 0, False: 1.16k]
   ------------------
   130|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   131|      0|        }
-  132|  1.42k|        break;
-  133|  1.42k|      }
+  132|  1.16k|        break;
+  133|  1.16k|      }
   134|  11.6k|    }
   135|  11.6k|    check_invariants(set);
   136|  11.6k|  }
   137|       |
-  138|    289|  return 0;
-  139|    289|}
+  138|    292|  return 0;
+  139|    292|}
 fuzz_unordered_set.cpp:_ZN12_GLOBAL__N_116check_invariantsERKN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS4_8equal_toItEEEE:
-   39|  14.9k|void check_invariants(const set_type& set) {
-   40|  14.9k|  if (set.size() > kCapacity) {
+   39|  14.8k|void check_invariants(const set_type& set) {
+   40|  14.8k|  if (set.size() > kCapacity) {
   ------------------
-  |  Branch (40:7): [True: 0, False: 14.9k]
+  |  Branch (40:7): [True: 0, False: 14.8k]
   ------------------
    41|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    42|      0|  }
-   43|  14.9k|  std::size_t seen = 0;
-   44|  97.5k|  for (const auto& key : set) {
+   43|  14.8k|  std::size_t seen = 0;
+   44|   108k|  for (const auto& key : set) {
   ------------------
-  |  Branch (44:24): [True: 97.5k, False: 14.9k]
+  |  Branch (44:24): [True: 108k, False: 14.8k]
   ------------------
-   45|  97.5k|    if (!set.contains(key)) {
+   45|   108k|    if (!set.contains(key)) {
   ------------------
-  |  Branch (45:9): [True: 0, False: 97.5k]
+  |  Branch (45:9): [True: 0, False: 108k]
   ------------------
    46|      0|      METL_FUZZ_TRAP();  // present in storage, unreachable by lookup
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    47|      0|    }
-   48|  97.5k|    ++seen;
-   49|  97.5k|  }
-   50|  14.9k|  if (seen != set.size()) {
+   48|   108k|    ++seen;
+   49|   108k|  }
+   50|  14.8k|  if (seen != set.size()) {
   ------------------
-  |  Branch (50:7): [True: 0, False: 14.9k]
+  |  Branch (50:7): [True: 0, False: 14.8k]
   ------------------
    51|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    52|      0|  }
-   53|  14.9k|}
+   53|  14.8k|}
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi011countr_zeroIjTnNSt3__19enable_ifIXaaaasr3stdE13is_integral_vIT_Esr3stdE13is_unsigned_vIS5_ElestS5_Lm8EEiE4typeELi0EEEiS5_:
-  174|  97.5k|METL_NODISCARD constexpr int countr_zero(T value) noexcept {
+  174|   108k|METL_NODISCARD constexpr int countr_zero(T value) noexcept {
   175|       |  // `__builtin_ctz*` / `_BitScanForward*` are undefined/invalid for 0, so the
   176|       |  // zero case must be handled before any intrinsic is reached.
-  177|  97.5k|  if (value == 0) {
+  177|   108k|  if (value == 0) {
   ------------------
-  |  Branch (177:7): [True: 0, False: 97.5k]
+  |  Branch (177:7): [True: 0, False: 108k]
   ------------------
   178|      0|    return detail::bit_width_v<T>;
   179|      0|  }
   180|       |
-  181|  97.5k|#if METL_COMPILER_GCC || (METL_HAS_BUILTIN(__builtin_ctz) && METL_HAS_BUILTIN(__builtin_ctzll))
+  181|   108k|#if METL_COMPILER_GCC || (METL_HAS_BUILTIN(__builtin_ctz) && METL_HAS_BUILTIN(__builtin_ctzll))
   182|       |  // Trailing-zero count is width-independent: zero-extending a narrower operand
   183|       |  // adds only high zero bits and never changes the low-bit run. Both builtins
   184|       |  // are constexpr-usable on GCC/Clang.
-  185|  97.5k|  if constexpr (detail::bit_width_v<T> <= 32) {
-  186|  97.5k|    return __builtin_ctz(static_cast<unsigned int>(value));
+  185|   108k|  if constexpr (detail::bit_width_v<T> <= 32) {
+  186|   108k|    return __builtin_ctz(static_cast<unsigned int>(value));
   187|       |  } else {
   188|       |    return __builtin_ctzll(static_cast<unsigned long long>(value));
   189|       |  }
@@ -275,10 +275,10 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi011countr_zeroIjTnNSt3__19enable_ifIXaaaasr3st
   204|       |#else
   205|       |  return detail::countr_zero_impl(value);
   206|       |#endif
-  207|  97.5k|}
+  207|   108k|}
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EEC2Ev:
-   33|    578|  constexpr bitset() noexcept = default;
+   33|    584|  constexpr bitset() noexcept = default;
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE5resetEv:
    52|  3.56k|  constexpr void reset() noexcept {
    53|  7.13k|    for (size_type k = 0; k < word_count; ++k) {
@@ -289,41 +289,41 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE5resetEv:
    55|  3.56k|    }
    56|  3.56k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE13find_next_setEm:
-   89|   112k|  METL_NODISCARD constexpr size_type find_next_set(size_type from) const noexcept {
-   90|   112k|    if (from >= N) {
+   89|   123k|  METL_NODISCARD constexpr size_type find_next_set(size_type from) const noexcept {
+   90|   123k|    if (from >= N) {
   ------------------
-  |  Branch (90:9): [True: 2.15k, False: 110k]
+  |  Branch (90:9): [True: 2.54k, False: 120k]
   ------------------
-   91|  2.15k|      return N;
-   92|  2.15k|    }
-   93|   110k|    size_type k = from / word_bits;
-   94|   110k|    auto word = static_cast<word_type>(words_[k] & (~word_type{0} << (from % word_bits)));
-   95|   110k|    for (;;) {
-   96|   110k|      if (word != 0) {
+   91|  2.54k|      return N;
+   92|  2.54k|    }
+   93|   120k|    size_type k = from / word_bits;
+   94|   120k|    auto word = static_cast<word_type>(words_[k] & (~word_type{0} << (from % word_bits)));
+   95|   120k|    for (;;) {
+   96|   120k|      if (word != 0) {
   ------------------
-  |  Branch (96:11): [True: 97.5k, False: 12.7k]
+  |  Branch (96:11): [True: 108k, False: 12.3k]
   ------------------
-   97|  97.5k|        return (k * word_bits) + static_cast<size_type>(metl::countr_zero(word));
-   98|  97.5k|      }
-   99|  12.7k|      if (++k == word_count) {
+   97|   108k|        return (k * word_bits) + static_cast<size_type>(metl::countr_zero(word));
+   98|   108k|      }
+   99|  12.3k|      if (++k == word_count) {
   ------------------
-  |  Branch (99:11): [True: 12.7k, False: 0]
+  |  Branch (99:11): [True: 12.3k, False: 0]
   ------------------
-  100|  12.7k|        return N;
-  101|  12.7k|      }
+  100|  12.3k|        return N;
+  101|  12.3k|      }
   102|      0|      word = words_[k];
   103|      0|    }
-  104|   110k|  }
+  104|   120k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE4testEm:
-   37|  1.21M|  METL_NODISCARD constexpr bool test(size_type index) const noexcept {
-   38|  1.21M|    METL_HARDEN(index < N);
+   37|  1.23M|  METL_NODISCARD constexpr bool test(size_type index) const noexcept {
+   38|  1.23M|    METL_HARDEN(index < N);
   ------------------
-  |  |  149|  1.21M|  do {                                                                           \
-  |  |  150|  1.21M|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|  1.23M|  do {                                                                           \
+  |  |  150|  1.23M|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|  1.21M|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  1.23M|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 1.21M]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 1.23M]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -336,23 +336,23 @@ _ZNK4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE4testEm:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|  1.21M|  } while (false)
+  |  |  154|  1.23M|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 1.21M]
+  |  |  |  Branch (154:12): [Folded, False: 1.23M]
   |  |  ------------------
   ------------------
-   39|  1.21M|    return ((words_[index / word_bits] >> (index % word_bits)) & 1U) != 0U;
-   40|  1.21M|  }
+   39|  1.23M|    return ((words_[index / word_bits] >> (index % word_bits)) & 1U) != 0U;
+   40|  1.23M|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE5resetEm:
-   47|   189k|  constexpr void reset(size_type index) noexcept {
-   48|   189k|    METL_HARDEN(index < N);
+   47|   171k|  constexpr void reset(size_type index) noexcept {
+   48|   171k|    METL_HARDEN(index < N);
   ------------------
-  |  |  149|   189k|  do {                                                                           \
-  |  |  150|   189k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|   171k|  do {                                                                           \
+  |  |  150|   171k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|   189k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|   171k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 189k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 171k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -365,25 +365,25 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE5resetEm:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|   189k|  } while (false)
+  |  |  154|   171k|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 189k]
+  |  |  |  Branch (154:12): [Folded, False: 171k]
   |  |  ------------------
   ------------------
-   49|   189k|    words_[index / word_bits] &= ~bit(index);
-   50|   189k|  }
+   49|   171k|    words_[index / word_bits] &= ~bit(index);
+   50|   171k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE3bitEm:
-  175|   268k|  static constexpr word_type bit(size_type index) noexcept { return word_type{1} << (index % word_bits); }
+  175|   250k|  static constexpr word_type bit(size_type index) noexcept { return word_type{1} << (index % word_bits); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE3setEm:
-   42|  79.3k|  constexpr void set(size_type index) noexcept {
-   43|  79.3k|    METL_HARDEN(index < N);
+   42|  78.6k|  constexpr void set(size_type index) noexcept {
+   43|  78.6k|    METL_HARDEN(index < N);
   ------------------
-  |  |  149|  79.3k|  do {                                                                           \
-  |  |  150|  79.3k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|  78.6k|  do {                                                                           \
+  |  |  150|  78.6k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|  79.3k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  78.6k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 79.3k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 78.6k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -396,34 +396,34 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi06detail6bitsetILm32EE3setEm:
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|  79.3k|  } while (false)
+  |  |  154|  78.6k|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 79.3k]
+  |  |  |  Branch (154:12): [Folded, False: 78.6k]
   |  |  ------------------
   ------------------
-   44|  79.3k|    words_[index / word_bits] |= bit(index);
-   45|  79.3k|  }
+   44|  78.6k|    words_[index / word_bits] |= bit(index);
+   45|  78.6k|  }
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__18equal_toItEEmLb1EEC2IJmEEENS2_27value_initialized_functor_tEDpOT_:
-   64|    289|      : F(), value(std::forward<VArgs>(args)...) {}
+   64|    292|      : F(), value(std::forward<VArgs>(args)...) {}
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__14hashItEEmLb1EEC2IJmEEENS2_27value_initialized_functor_tEDpOT_:
-   64|    289|      : F(), value(std::forward<VArgs>(args)...) {}
+   64|    292|      : F(), value(std::forward<VArgs>(args)...) {}
 _ZNK4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__14hashItEEmLb1EE7functorEv:
-   67|   293k|  constexpr const F& functor() const noexcept { return *this; }
+   67|   304k|  constexpr const F& functor() const noexcept { return *this; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__18equal_toItEEmLb1EE7functorEv:
-   67|   222k|  constexpr const F& functor() const noexcept { return *this; }
+   67|   236k|  constexpr const F& functor() const noexcept { return *this; }
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail8hash_mixEm:
-  114|   293k|METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
-  115|   293k|  x ^= x >> active_hash_mix::s1;
-  116|   293k|  x *= active_hash_mix::m1;
-  117|   293k|  x ^= x >> active_hash_mix::s2;
-  118|   293k|  x *= active_hash_mix::m2;
-  119|   293k|  x ^= x >> active_hash_mix::s3;
-  120|   293k|  return x;
-  121|   293k|}
+  114|   304k|METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
+  115|   304k|  x ^= x >> active_hash_mix::s1;
+  116|   304k|  x *= active_hash_mix::m1;
+  117|   304k|  x ^= x >> active_hash_mix::s2;
+  118|   304k|  x *= active_hash_mix::m2;
+  119|   304k|  x ^= x >> active_hash_mix::s3;
+  120|   304k|  return x;
+  121|   304k|}
 _ZN4metl2v222alpha3_h1_noexc0_tabi06detail8hash_keyINSt3__14hashItEEtEEmRKT_RKT0_:
-  134|   293k|                                              const K& key) noexcept(noexcept(hasher(key))) {
+  134|   304k|                                              const K& key) noexcept(noexcept(hasher(key))) {
   135|       |  if constexpr (std::is_same_v<Hash, std::hash<K>> && std::is_integral_v<K> &&
   136|       |                (sizeof(K) > sizeof(std::size_t))) {
   137|       |    using wide = std::make_unsigned_t<K>;
@@ -436,134 +436,134 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi06detail8hash_keyINSt3__14hashItEEtEEmRKT_RKT0
   144|       |      value = static_cast<wide>(value >> (8U * sizeof(std::size_t)));
   145|       |    }
   146|       |    return folded;
-  147|   293k|  } else {
-  148|   293k|    return hasher(key);
-  149|   293k|  }
-  150|   293k|}
+  147|   304k|  } else {
+  148|   304k|    return hasher(key);
+  149|   304k|  }
+  150|   304k|}
 
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEEC2Ev:
-  289|    289|      : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
-  290|    289|        hash_tombstones_(detail::value_initialized_functor_t{}, size_type{0}) {
-  291|    289|    if (detail::in_constant_evaluation()) {
+  289|    292|      : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
+  290|    292|        hash_tombstones_(detail::value_initialized_functor_t{}, size_type{0}) {
+  291|    292|    if (detail::in_constant_evaluation()) {
   ------------------
-  |  Branch (291:9): [Folded, False: 289]
+  |  Branch (291:9): [Folded, False: 292]
   ------------------
   292|      0|      detail::zero_for_constant_init(storage_);
   293|      0|    }
-  294|    289|    initialize_states();
-  295|    289|  }
+  294|    292|    initialize_states();
+  295|    292|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE17initialize_statesEv:
-  670|    289|  constexpr void initialize_states() noexcept {
-  671|    289|    occupied_.reset();
-  672|    289|    tombstone_.reset();
-  673|    289|    hash_tombstones_.value = 0;
-  674|    289|  }
+  670|    292|  constexpr void initialize_states() noexcept {
+  671|    292|    occupied_.reset();
+  672|    292|    tombstone_.reset();
+  673|    292|    hash_tombstones_.value = 0;
+  674|    292|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE5beginEv:
-  396|  14.9k|  METL_NODISCARD const_iterator begin() const noexcept { return const_iterator(this, 0); }
+  396|  14.8k|  METL_NODISCARD const_iterator begin() const noexcept { return const_iterator(this, 0); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratorC2EPKS8_m:
-  262|  14.9k|    const_iterator(const static_unordered_set* set, size_type index) noexcept : set_(set), index_(index) {
-  263|  14.9k|      skip_to_occupied();
-  264|  14.9k|    }
+  262|  14.8k|    const_iterator(const static_unordered_set* set, size_type index) noexcept : set_(set), index_(index) {
+  263|  14.8k|      skip_to_occupied();
+  264|  14.8k|    }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iterator16skip_to_occupiedEv:
-  269|   112k|    void skip_to_occupied() noexcept {
-  270|   112k|      if (set_ == nullptr) {
+  269|   123k|    void skip_to_occupied() noexcept {
+  270|   123k|      if (set_ == nullptr) {
   ------------------
-  |  Branch (270:11): [True: 0, False: 112k]
+  |  Branch (270:11): [True: 0, False: 123k]
   ------------------
   271|      0|        return;
   272|      0|      }
   273|       |
-  274|   112k|      index_ = set_->occupied_.find_next_set(index_);
-  275|   112k|    }
+  274|   123k|      index_ = set_->occupied_.find_next_set(index_);
+  275|   123k|    }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE3endEv:
-  401|  14.9k|  METL_NODISCARD const_iterator end() const noexcept {
-  402|  14.9k|    return const_iterator(this, bucket_count, detail::at_slot);
-  403|  14.9k|  }
+  401|  14.8k|  METL_NODISCARD const_iterator end() const noexcept {
+  402|  14.8k|    return const_iterator(this, bucket_count, detail::at_slot);
+  403|  14.8k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratorC2EPKS8_mNS1_6detail9at_slot_tE:
-  267|  14.9k|        : set_(set), index_(index) {}
+  267|  14.8k|        : set_(set), index_(index) {}
 _ZN4metl2v222alpha3_h1_noexc0_tabi0neERKNS1_20static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratorESB_:
-  255|   112k|    friend bool operator!=(const const_iterator& lhs, const const_iterator& rhs) noexcept {
-  256|   112k|      return !(lhs == rhs);
-  257|   112k|    }
+  255|   123k|    friend bool operator!=(const const_iterator& lhs, const const_iterator& rhs) noexcept {
+  256|   123k|      return !(lhs == rhs);
+  257|   123k|    }
 _ZN4metl2v222alpha3_h1_noexc0_tabi0eqERKNS1_20static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratorESB_:
-  251|   112k|    friend bool operator==(const const_iterator& lhs, const const_iterator& rhs) noexcept {
-  252|   112k|      return lhs.set_ == rhs.set_ && lhs.index_ == rhs.index_;
+  251|   123k|    friend bool operator==(const const_iterator& lhs, const const_iterator& rhs) noexcept {
+  252|   123k|      return lhs.set_ == rhs.set_ && lhs.index_ == rhs.index_;
   ------------------
-  |  Branch (252:14): [True: 112k, False: 0]
-  |  Branch (252:38): [True: 14.9k, False: 97.5k]
+  |  Branch (252:14): [True: 123k, False: 0]
+  |  Branch (252:38): [True: 14.8k, False: 108k]
   ------------------
-  253|   112k|    }
+  253|   123k|    }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratordeEv:
-  236|  97.5k|    reference operator*() const noexcept { return *set_->slot_value(index_); }
+  236|   108k|    reference operator*() const noexcept { return *set_->slot_value(index_); }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE10slot_valueEm:
-  696|   320k|  const value_type* slot_value(size_type index) const noexcept { return storage_.items[index].ptr(); }
+  696|   344k|  const value_type* slot_value(size_type index) const noexcept { return storage_.items[index].ptr(); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE14const_iteratorppEv:
-  239|  97.5k|    const_iterator& operator++() noexcept {
-  240|  97.5k|      ++index_;
-  241|  97.5k|      skip_to_occupied();
-  242|  97.5k|      return *this;
-  243|  97.5k|    }
+  239|   108k|    const_iterator& operator++() noexcept {
+  240|   108k|      ++index_;
+  241|   108k|      skip_to_occupied();
+  242|   108k|      return *this;
+  243|   108k|    }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE4sizeEv:
   413|  96.6k|  METL_NODISCARD size_type size() const noexcept { return key_equal_size_.value; }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE8containsERKt:
-  418|   110k|  METL_NODISCARD bool contains(const key_type& key) const noexcept(lookup_cannot_throw<key_type>) {
-  419|   110k|    return find_existing_index(key) != npos;
-  420|   110k|  }
+  418|   120k|  METL_NODISCARD bool contains(const key_type& key) const noexcept(lookup_cannot_throw<key_type>) {
+  419|   120k|    return find_existing_index(key) != npos;
+  420|   120k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE19find_existing_indexItEEmRKT_:
-  707|   215k|  size_type find_existing_index(const K& key) const noexcept(lookup_cannot_throw<K>) {
-  708|   215k|    if (Capacity == 0) {
+  707|   226k|  size_type find_existing_index(const K& key) const noexcept(lookup_cannot_throw<K>) {
+  708|   226k|    if (Capacity == 0) {
   ------------------
-  |  Branch (708:9): [Folded, False: 215k]
+  |  Branch (708:9): [Folded, False: 226k]
   ------------------
   709|      0|      return npos;
   710|      0|    }
   711|       |
-  712|   215k|    const size_type start = bucket_index(key);
-  713|   295k|    for (size_type probe = 0; probe < bucket_count; ++probe) {
+  712|   226k|    const size_type start = bucket_index(key);
+  713|   312k|    for (size_type probe = 0; probe < bucket_count; ++probe) {
   ------------------
-  |  Branch (713:31): [True: 295k, False: 0]
+  |  Branch (713:31): [True: 312k, False: 0]
   ------------------
-  714|   295k|      const size_type index = (start + probe) & (bucket_count - 1);
-  715|   295k|      if (state(index) == slot_state::empty) {
+  714|   312k|      const size_type index = (start + probe) & (bucket_count - 1);
+  715|   312k|      if (state(index) == slot_state::empty) {
   ------------------
-  |  Branch (715:11): [True: 87.4k, False: 208k]
+  |  Branch (715:11): [True: 88.2k, False: 224k]
   ------------------
-  716|  87.4k|        return npos;
-  717|  87.4k|      }
-  718|   208k|      if (state(index) == slot_state::occupied && key_equal_size_.functor()(*slot_value(index), key)) {
+  716|  88.2k|        return npos;
+  717|  88.2k|      }
+  718|   224k|      if (state(index) == slot_state::occupied && key_equal_size_.functor()(*slot_value(index), key)) {
   ------------------
-  |  Branch (718:11): [True: 189k, False: 18.1k]
-  |  Branch (718:51): [True: 127k, False: 62.2k]
+  |  Branch (718:11): [True: 203k, False: 21.0k]
+  |  Branch (718:51): [True: 138k, False: 64.9k]
   ------------------
-  719|   127k|        return index;
-  720|   127k|      }
-  721|   208k|    }
+  719|   138k|        return index;
+  720|   138k|      }
+  721|   224k|    }
   722|      0|    return npos;
-  723|   215k|  }
+  723|   226k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE12bucket_indexItEEmRKT_:
-  699|   293k|  size_type bucket_index(const K& key) const noexcept(lookup_cannot_throw<K>) {
+  699|   304k|  size_type bucket_index(const K& key) const noexcept(lookup_cannot_throw<K>) {
   700|       |    // Finalize/avalanche the hash so high-entropy bits reach the low bits that the mask keeps.
   701|       |    // insert and lookup both route through here, so they always agree on the bucket.
-  702|   293k|    return static_cast<size_type>(detail::hash_mix(detail::hash_key(hash_tombstones_.functor(), key))) &
-  703|   293k|           (bucket_count - 1);
-  704|   293k|  }
+  702|   304k|    return static_cast<size_type>(detail::hash_mix(detail::hash_key(hash_tombstones_.functor(), key))) &
+  703|   304k|           (bucket_count - 1);
+  704|   304k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE5stateEm:
-  676|   793k|  slot_state state(size_type index) const noexcept {
-  677|   793k|    if (occupied_.test(index)) {
+  676|   818k|  slot_state state(size_type index) const noexcept {
+  677|   818k|    if (occupied_.test(index)) {
   ------------------
-  |  Branch (677:9): [True: 471k, False: 322k]
+  |  Branch (677:9): [True: 498k, False: 319k]
   ------------------
-  678|   471k|      return slot_state::occupied;
-  679|   471k|    }
-  680|   322k|    return tombstone_.test(index) ? slot_state::tombstone : slot_state::empty;
+  678|   498k|      return slot_state::occupied;
+  679|   498k|    }
+  680|   319k|    return tombstone_.test(index) ? slot_state::tombstone : slot_state::empty;
   ------------------
-  |  Branch (680:12): [True: 52.4k, False: 269k]
+  |  Branch (680:12): [True: 59.2k, False: 260k]
   ------------------
-  681|   793k|  }
+  681|   818k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEED2Ev:
-  346|    289|  ~static_unordered_set() { clear(); }
+  346|    292|  ~static_unordered_set() { clear(); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE11try_emplaceItEENS3_4pairINS8_8iteratorEbEEOT_:
-  478|  50.1k|  METL_NODISCARD std::pair<iterator, bool> try_emplace(K&& key) {
+  478|  49.6k|  METL_NODISCARD std::pair<iterator, bool> try_emplace(K&& key) {
   479|       |    if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
   480|       |      // Convert first, so the position, the duplicate check and the stored
   481|       |      // key all come from the same value; a narrowing conversion would
@@ -572,83 +572,83 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   484|       |      // warning a narrowing key deserves.
   485|       |      key_type converted(std::forward<K>(key));
   486|       |      return try_emplace(static_cast<key_type&&>(converted));
-  487|  50.1k|    } else {
+  487|  49.6k|    } else {
   488|       |      // locate_insert_index stops at the key when it is present, so one probe
   489|       |      // sequence answers "present", "where it goes" and, when it finds neither, "full".
-  490|  50.1k|      size_type index = npos;
-  491|  50.1k|      if (!locate_insert_index(key, &index)) {
+  490|  49.6k|      size_type index = npos;
+  491|  49.6k|      if (!locate_insert_index(key, &index)) {
   ------------------
-  |  Branch (491:11): [True: 0, False: 50.1k]
+  |  Branch (491:11): [True: 0, False: 49.6k]
   ------------------
   492|      0|        return {end(), false};
   493|      0|      }
-  494|  50.1k|      if (state(index) == slot_state::occupied) {
+  494|  49.6k|      if (state(index) == slot_state::occupied) {
   ------------------
-  |  Branch (494:11): [True: 20.3k, False: 29.8k]
+  |  Branch (494:11): [True: 20.5k, False: 29.1k]
   ------------------
-  495|  20.3k|        return {iterator(this, index, detail::at_slot), false};
-  496|  20.3k|      }
+  495|  20.5k|        return {iterator(this, index, detail::at_slot), false};
+  496|  20.5k|      }
   497|       |      // Capacity is the element ceiling; bucket_count is the (larger) table size.
   498|       |      // Refuse a new key past Capacity even when a free slot is left.
-  499|  29.8k|      if (key_equal_size_.value >= Capacity) {
+  499|  29.1k|      if (key_equal_size_.value >= Capacity) {
   ------------------
-  |  Branch (499:11): [True: 513, False: 29.2k]
+  |  Branch (499:11): [True: 547, False: 28.6k]
   ------------------
-  500|    513|        return {end(), false};
-  501|    513|      }
+  500|    547|        return {end(), false};
+  501|    547|      }
   502|       |      // construct_at returns the slot the key ended up in, which a rebuild can move.
-  503|  29.2k|      index = construct_at(index, std::forward<K>(key));
-  504|  29.2k|      return {iterator(this, index, detail::at_slot), true};
-  505|  29.8k|    }
-  506|  50.1k|  }
+  503|  28.6k|      index = construct_at(index, std::forward<K>(key));
+  504|  28.6k|      return {iterator(this, index, detail::at_slot), true};
+  505|  29.1k|    }
+  506|  49.6k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE19locate_insert_indexItEEbRKT_Pm:
-  727|  53.1k|      noexcept(lookup_cannot_throw<K>) {
-  728|  53.1k|    if (Capacity == 0) {
+  727|  52.6k|      noexcept(lookup_cannot_throw<K>) {
+  728|  52.6k|    if (Capacity == 0) {
   ------------------
-  |  Branch (728:9): [Folded, False: 53.1k]
+  |  Branch (728:9): [Folded, False: 52.6k]
   ------------------
   729|      0|      return false;
   730|      0|    }
   731|       |
-  732|  53.1k|    size_type first_tombstone = npos;
-  733|  53.1k|    const size_type start = bucket_index(key);
-  734|  70.2k|    for (size_type probe = 0; probe < bucket_count; ++probe) {
+  732|  52.6k|    size_type first_tombstone = npos;
+  733|  52.6k|    const size_type start = bucket_index(key);
+  734|  70.1k|    for (size_type probe = 0; probe < bucket_count; ++probe) {
   ------------------
-  |  Branch (734:31): [True: 70.2k, False: 0]
+  |  Branch (734:31): [True: 70.1k, False: 0]
   ------------------
-  735|  70.2k|      const size_type index = (start + probe) & (bucket_count - 1);
-  736|  70.2k|      if (state(index) == slot_state::empty) {
+  735|  70.1k|      const size_type index = (start + probe) & (bucket_count - 1);
+  736|  70.1k|      if (state(index) == slot_state::empty) {
   ------------------
-  |  Branch (736:11): [True: 32.7k, False: 37.4k]
+  |  Branch (736:11): [True: 32.1k, False: 38.0k]
   ------------------
-  737|  32.7k|        *index_out = first_tombstone != npos ? first_tombstone : index;
+  737|  32.1k|        *index_out = first_tombstone != npos ? first_tombstone : index;
   ------------------
-  |  Branch (737:22): [True: 4.12k, False: 28.6k]
+  |  Branch (737:22): [True: 4.29k, False: 27.8k]
   ------------------
-  738|  32.7k|        return true;
-  739|  32.7k|      }
+  738|  32.1k|        return true;
+  739|  32.1k|      }
   740|       |
-  741|  37.4k|      if (state(index) == slot_state::tombstone) {
+  741|  38.0k|      if (state(index) == slot_state::tombstone) {
   ------------------
-  |  Branch (741:11): [True: 4.51k, False: 32.9k]
+  |  Branch (741:11): [True: 4.84k, False: 33.2k]
   ------------------
-  742|  4.51k|        if (first_tombstone == npos) {
+  742|  4.84k|        if (first_tombstone == npos) {
   ------------------
-  |  Branch (742:13): [True: 4.13k, False: 382]
+  |  Branch (742:13): [True: 4.30k, False: 538]
   ------------------
-  743|  4.13k|          first_tombstone = index;
-  744|  4.13k|        }
-  745|  4.51k|        continue;
-  746|  4.51k|      }
+  743|  4.30k|          first_tombstone = index;
+  744|  4.30k|        }
+  745|  4.84k|        continue;
+  746|  4.84k|      }
   747|       |
-  748|  32.9k|      if (key_equal_size_.functor()(*slot_value(index), key)) {
+  748|  33.2k|      if (key_equal_size_.functor()(*slot_value(index), key)) {
   ------------------
-  |  Branch (748:11): [True: 20.3k, False: 12.6k]
+  |  Branch (748:11): [True: 20.5k, False: 12.6k]
   ------------------
-  749|  20.3k|        *index_out = index;
-  750|  20.3k|        return true;
-  751|  20.3k|      }
-  752|  32.9k|    }
+  749|  20.5k|        *index_out = index;
+  750|  20.5k|        return true;
+  751|  20.5k|      }
+  752|  33.2k|    }
   753|       |
   754|      0|    if (first_tombstone != npos) {
   ------------------
@@ -661,17 +661,17 @@ _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItE
   759|      0|    return false;
   760|      0|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE3endEv:
-  400|    513|  METL_NODISCARD iterator end() noexcept { return iterator(this, bucket_count, detail::at_slot); }
+  400|    547|  METL_NODISCARD iterator end() noexcept { return iterator(this, bucket_count, detail::at_slot); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE8iteratorC2EPS8_mNS1_6detail9at_slot_tE:
-  210|  50.1k|        : set_(set), index_(index) {}
+  210|  49.6k|        : set_(set), index_(index) {}
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE12construct_atItEEmmOT_:
-  766|  29.2k|  METL_NODISCARD size_type construct_at(size_type index, K&& key) {
+  766|  28.6k|  METL_NODISCARD size_type construct_at(size_type index, K&& key) {
   767|       |    // Tombstones past ~1/8 of the table: rebuild before placing the new key, so
   768|       |    // negative lookups keep stopping early at an empty slot.
-  769|  29.2k|    if (rebuild_cannot_throw && hash_tombstones_.value > bucket_count / 8) {
+  769|  28.6k|    if (rebuild_cannot_throw && hash_tombstones_.value > bucket_count / 8) {
   ------------------
-  |  Branch (769:9): [True: 29.2k, Folded]
-  |  Branch (769:33): [True: 2.98k, False: 26.3k]
+  |  Branch (769:9): [True: 28.6k, Folded]
+  |  Branch (769:33): [True: 2.98k, False: 25.6k]
   ------------------
   770|  2.98k|      value_type entry(std::forward<K>(key));
   771|  2.98k|      rehash_in_place();
@@ -714,9 +714,9 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   784|  2.98k|      ++key_equal_size_.value;
   785|  2.98k|      return index;
   786|  2.98k|    }
-  787|  26.3k|    place_at(index, std::forward<K>(key));
-  788|  26.3k|    return index;
-  789|  29.2k|  }
+  787|  25.6k|    place_at(index, std::forward<K>(key));
+  788|  25.6k|    return index;
+  789|  28.6k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE15rehash_in_placeEv:
   834|  2.98k|  void rehash_in_place() noexcept(hash_cannot_throw) {
   835|  2.98k|    if (Capacity == 0) {
@@ -739,16 +739,16 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   849|       |    // test per slot beats find_next_set. Each step knows the slot's state, so it
   850|       |    // writes only the bit that changes instead of going through set_state.
   851|  2.98k|    storage_for<value_type> carry;
-  852|  98.6k|    for (size_type i = 0; i < bucket_count; ++i) {
+  852|  98.4k|    for (size_type i = 0; i < bucket_count; ++i) {
   ------------------
-  |  Branch (852:27): [True: 95.6k, False: 2.98k]
+  |  Branch (852:27): [True: 95.4k, False: 2.98k]
   ------------------
-  853|  95.6k|      if (!tombstone_.test(i)) {
+  853|  95.4k|      if (!tombstone_.test(i)) {
   ------------------
-  |  Branch (853:11): [True: 71.2k, False: 24.4k]
+  |  Branch (853:11): [True: 71.0k, False: 24.4k]
   ------------------
-  854|  71.2k|        continue;
-  855|  71.2k|      }
+  854|  71.0k|        continue;
+  855|  71.0k|      }
   856|  24.4k|      ::new (carry.addr()) value_type(static_cast<value_type&&>(*slot_value(i)));
   857|  24.4k|      slot_value(i)->~value_type();
   858|  24.4k|      tombstone_.reset(i);
@@ -757,14 +757,14 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   861|  24.8k|        size_type target = bucket_during_rebuild(carry);
   862|  26.1k|        while (state(target) == slot_state::occupied) {
   ------------------
-  |  Branch (862:16): [True: 1.26k, False: 24.8k]
+  |  Branch (862:16): [True: 1.33k, False: 24.8k]
   ------------------
-  863|  1.26k|          target = (target + 1) & (bucket_count - 1);
-  864|  1.26k|        }
+  863|  1.33k|          target = (target + 1) & (bucket_count - 1);
+  864|  1.33k|        }
   865|       |
   866|  24.8k|        if (state(target) == slot_state::empty) {
   ------------------
-  |  Branch (866:13): [True: 24.4k, False: 437]
+  |  Branch (866:13): [True: 24.4k, False: 394]
   ------------------
   867|  24.4k|          ::new (storage_.items[target].addr()) value_type(static_cast<value_type&&>(carry.ref()));
   868|  24.4k|          carry.ptr()->~value_type();
@@ -774,20 +774,20 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   872|       |
   873|       |        // state(target) is an unplaced element: settle carry here and continue
   874|       |        // placing the element it displaced.
-  875|    437|        storage_for<value_type> displaced;
-  876|    437|        ::new (displaced.addr()) value_type(static_cast<value_type&&>(*slot_value(target)));
-  877|    437|        slot_value(target)->~value_type();
-  878|    437|        ::new (storage_.items[target].addr()) value_type(static_cast<value_type&&>(carry.ref()));
-  879|    437|        carry.ptr()->~value_type();
-  880|    437|        tombstone_.reset(target);
-  881|    437|        occupied_.set(target);
-  882|    437|        ::new (carry.addr()) value_type(static_cast<value_type&&>(displaced.ref()));
-  883|    437|        displaced.ptr()->~value_type();
-  884|    437|      }
+  875|    394|        storage_for<value_type> displaced;
+  876|    394|        ::new (displaced.addr()) value_type(static_cast<value_type&&>(*slot_value(target)));
+  877|    394|        slot_value(target)->~value_type();
+  878|    394|        ::new (storage_.items[target].addr()) value_type(static_cast<value_type&&>(carry.ref()));
+  879|    394|        carry.ptr()->~value_type();
+  880|    394|        tombstone_.reset(target);
+  881|    394|        occupied_.set(target);
+  882|    394|        ::new (carry.addr()) value_type(static_cast<value_type&&>(displaced.ref()));
+  883|    394|        displaced.ptr()->~value_type();
+  884|    394|      }
   885|  24.4k|    }
   886|  2.98k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE10slot_valueEm:
-  695|  78.9k|  value_type* slot_value(size_type index) noexcept { return storage_.items[index].ptr(); }
+  695|  78.2k|  value_type* slot_value(size_type index) noexcept { return storage_.items[index].ptr(); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE21bucket_during_rebuildERNS1_11storage_forItEE:
   628|  24.8k|  size_type bucket_during_rebuild(storage_for<value_type>& carry) noexcept(hash_cannot_throw) {
   629|  24.8k|    if constexpr (hash_cannot_throw) {
@@ -814,39 +814,39 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   650|       |    }
   651|  24.8k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE9set_stateEmNS8_10slot_stateE:
-  682|   109k|  void set_state(size_type index, slot_state next) noexcept {
-  683|   109k|    if (next == slot_state::occupied) {
+  682|   100k|  void set_state(size_type index, slot_state next) noexcept {
+  683|   100k|    if (next == slot_state::occupied) {
   ------------------
-  |  Branch (683:9): [True: 29.2k, False: 80.1k]
+  |  Branch (683:9): [True: 28.6k, False: 71.7k]
   ------------------
-  684|  29.2k|      occupied_.set(index);
-  685|  80.1k|    } else {
-  686|  80.1k|      occupied_.reset(index);
-  687|  80.1k|    }
-  688|   109k|    if (next == slot_state::tombstone) {
+  684|  28.6k|      occupied_.set(index);
+  685|  71.7k|    } else {
+  686|  71.7k|      occupied_.reset(index);
+  687|  71.7k|    }
+  688|   100k|    if (next == slot_state::tombstone) {
   ------------------
-  |  Branch (688:9): [True: 25.1k, False: 84.2k]
+  |  Branch (688:9): [True: 25.2k, False: 75.0k]
   ------------------
-  689|  25.1k|      tombstone_.set(index);
-  690|  84.2k|    } else {
-  691|  84.2k|      tombstone_.reset(index);
-  692|  84.2k|    }
-  693|   109k|  }
+  689|  25.2k|      tombstone_.set(index);
+  690|  75.0k|    } else {
+  691|  75.0k|      tombstone_.reset(index);
+  692|  75.0k|    }
+  693|   100k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE8place_atItEEvmOT_:
-  792|  26.3k|  void place_at(size_type index, K&& key) {
+  792|  25.6k|  void place_at(size_type index, K&& key) {
   793|       |    // locate_insert_index leaves index == npos only when every bucket is
   794|       |    // taken. The callers refuse an insert past Capacity with METL_HARDEN
   795|       |    // (#579), and Capacity is below bucket_count, so no input reaches this
   796|       |    // guard any more. It stays as defence in depth, like the rebuild path's:
   797|       |    // a bookkeeping bug must not become a wild construct_at(npos, ...).
-  798|  26.3k|    METL_HARDEN(index < bucket_count);
+  798|  25.6k|    METL_HARDEN(index < bucket_count);
   ------------------
-  |  |  149|  26.3k|  do {                                                                           \
-  |  |  150|  26.3k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
+  |  |  149|  25.6k|  do {                                                                           \
+  |  |  150|  25.6k|    if (METL_PREDICT_FALSE(!(expr))) {                                           \
   |  |  ------------------
-  |  |  |  |   24|  26.3k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  25.6k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 26.3k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 25.6k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  151|      0|      ::metl::detail::assertion_failed(                                          \
@@ -859,76 +859,76 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEE
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
   |  |  153|      0|    }                                                                            \
-  |  |  154|  26.3k|  } while (false)
+  |  |  154|  25.6k|  } while (false)
   |  |  ------------------
-  |  |  |  Branch (154:12): [Folded, False: 26.3k]
+  |  |  |  Branch (154:12): [Folded, False: 25.6k]
   |  |  ------------------
   ------------------
-  799|  26.3k|    ::new (storage_.items[index].addr()) value_type(std::forward<K>(key));
+  799|  25.6k|    ::new (storage_.items[index].addr()) value_type(std::forward<K>(key));
   800|       |    // Reusing a tombstone slot reclaims it: keep the tombstone count accurate
   801|       |    // so the reclamation threshold reflects only live tombstones. Counted after
   802|       |    // the construction succeeds -- before it, each throwing insert onto the same
   803|       |    // tombstone decremented again, and the count wrapped.
-  804|  26.3k|    if (state(index) == slot_state::tombstone) {
+  804|  25.6k|    if (state(index) == slot_state::tombstone) {
   ------------------
-  |  Branch (804:9): [True: 859, False: 25.4k]
+  |  Branch (804:9): [True: 1.00k, False: 24.6k]
   ------------------
-  805|    859|      --hash_tombstones_.value;
-  806|    859|    }
-  807|  26.3k|    set_state(index, slot_state::occupied);
-  808|  26.3k|    ++key_equal_size_.value;
-  809|  26.3k|  }
+  805|  1.00k|      --hash_tombstones_.value;
+  806|  1.00k|    }
+  807|  25.6k|    set_state(index, slot_state::occupied);
+  808|  25.6k|    ++key_equal_size_.value;
+  809|  25.6k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE5eraseERKt:
   522|   105k|  bool erase(const key_type& key) noexcept(lookup_cannot_throw<key_type>) {
   523|   105k|    const size_type index = find_existing_index(key);
   524|   105k|    if (index == npos) {
   ------------------
-  |  Branch (524:9): [True: 80.0k, False: 25.1k]
+  |  Branch (524:9): [True: 80.5k, False: 25.2k]
   ------------------
-  525|  80.0k|      return false;
-  526|  80.0k|    }
+  525|  80.5k|      return false;
+  526|  80.5k|    }
   527|       |
-  528|  25.1k|    destroy_at(index, slot_state::tombstone);
-  529|  25.1k|    return true;
+  528|  25.2k|    destroy_at(index, slot_state::tombstone);
+  529|  25.2k|    return true;
   530|   105k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE10destroy_atEmNS8_10slot_stateE:
-  814|  29.2k|  void destroy_at(size_type index, slot_state next_state) noexcept {
-  815|  29.2k|    set_state(index, next_state);
-  816|  29.2k|    --key_equal_size_.value;
-  817|  29.2k|    if (next_state == slot_state::tombstone) {
+  814|  28.6k|  void destroy_at(size_type index, slot_state next_state) noexcept {
+  815|  28.6k|    set_state(index, next_state);
+  816|  28.6k|    --key_equal_size_.value;
+  817|  28.6k|    if (next_state == slot_state::tombstone) {
   ------------------
-  |  Branch (817:9): [True: 25.1k, False: 4.09k]
+  |  Branch (817:9): [True: 25.2k, False: 3.34k]
   ------------------
-  818|  25.1k|      ++hash_tombstones_.value;
-  819|  25.1k|    }
-  820|  29.2k|    slot_value(index)->~value_type();
-  821|  29.2k|  }
+  818|  25.2k|      ++hash_tombstones_.value;
+  819|  25.2k|    }
+  820|  28.6k|    slot_value(index)->~value_type();
+  821|  28.6k|  }
 _ZN4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE5clearEv:
-  549|  1.71k|  void clear() noexcept {
-  550|  56.6k|    for (size_type i = 0; i < bucket_count; ++i) {
+  549|  1.45k|  void clear() noexcept {
+  550|  47.9k|    for (size_type i = 0; i < bucket_count; ++i) {
   ------------------
-  |  Branch (550:27): [True: 54.9k, False: 1.71k]
+  |  Branch (550:27): [True: 46.4k, False: 1.45k]
   ------------------
-  551|  54.9k|      if (state(i) == slot_state::occupied) {
+  551|  46.4k|      if (state(i) == slot_state::occupied) {
   ------------------
-  |  Branch (551:11): [True: 4.09k, False: 50.8k]
+  |  Branch (551:11): [True: 3.34k, False: 43.1k]
   ------------------
-  552|  4.09k|        destroy_at(i, slot_state::empty);
-  553|  50.8k|      } else {
-  554|  50.8k|        set_state(i, slot_state::empty);
-  555|  50.8k|      }
-  556|  54.9k|    }
-  557|  1.71k|    hash_tombstones_.value = 0;
-  558|  1.71k|  }
+  552|  3.34k|        destroy_at(i, slot_state::empty);
+  553|  43.1k|      } else {
+  554|  43.1k|        set_state(i, slot_state::empty);
+  555|  43.1k|      }
+  556|  46.4k|    }
+  557|  1.45k|    hash_tombstones_.value = 0;
+  558|  1.45k|  }
 _ZNK4metl2v222alpha3_h1_noexc0_tabi020static_unordered_setItLm16ENSt3__14hashItEENS3_8equal_toItEEE5emptyEv:
-  409|  1.42k|  METL_NODISCARD bool empty() const noexcept { return key_equal_size_.value == 0; }
+  409|  1.16k|  METL_NODISCARD bool empty() const noexcept { return key_equal_size_.value == 0; }
 
 _ZNK4metl2v222alpha3_h1_noexc0_tabi011storage_forItE3ptrEv:
-   29|   320k|  const T* ptr() const noexcept { return std::launder(reinterpret_cast<const T*>(&bytes[0])); }
+   29|   344k|  const T* ptr() const noexcept { return std::launder(reinterpret_cast<const T*>(&bytes[0])); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi011storage_forItE3refEv:
-   32|  50.1k|  T& ref() noexcept { return *ptr(); }
+   32|  50.0k|  T& ref() noexcept { return *ptr(); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi011storage_forItE3ptrEv:
-   27|   154k|  T* ptr() noexcept { return std::launder(reinterpret_cast<T*>(&bytes[0])); }
+   27|   153k|  T* ptr() noexcept { return std::launder(reinterpret_cast<T*>(&bytes[0])); }
 _ZN4metl2v222alpha3_h1_noexc0_tabi011storage_forItE4addrEv:
-   37|  79.4k|  void* addr() noexcept { return &bytes[0]; }
+   37|  78.6k|  void* addr() noexcept { return &bytes[0]; }
 
