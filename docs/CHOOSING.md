@@ -182,7 +182,7 @@ runs that difference and prints it; the design argument is
 |---|---|---|
 | A **parameter** that takes any callable | [`function_ref<Sig>`](../include/metl/function_ref.hpp) | No — 2 words. Binds **lvalues only**, so a temporary cannot dangle |
 | A stored callback to a method on an object you own | [`delegate<Sig>`](../include/metl/delegate.hpp) | No — 2 words. The method is a template parameter, so a call is one indirect jump to a thunk that calls it directly |
-| A callable that must outlive the expression that made it | [`fixed_function<Sig, N>`](../include/metl/fixed_function.hpp) | **Yes** — N bytes inline, never a heap allocation. A capture that does not fit asserts (`try_assign` returns false); one whose move can throw is a compile error. The callable must be copyable |
+| A callable that must outlive the expression that made it | [`fixed_function<Sig, N>`](../include/metl/fixed_function.hpp) | **Yes** — N bytes inline, never a heap allocation. A capture that does not fit is a compile error (`fits<F>` asks); one whose move can throw is a compile error. The callable must be copyable |
 | The same, for a move-only callable | [`fixed_any_invocable<Sig, N>`](../include/metl/fixed_function.hpp) | **Yes** — like `fixed_function`, but the wrapper is move-only and so is what it holds |
 | A fixed list of listeners notified together | [`event_dispatcher<Sig, N>`](../include/metl/event_dispatcher.hpp) | No — holds delegates |
 | Cleanup that must run on every exit path | [`scope_exit`](../include/metl/scope_exit.hpp) | Yes; the callable must be `noexcept` |

@@ -9,9 +9,6 @@
 // back -- every element in order, used(), the destructors a reset runs -- and
 // compares it with what was there before.
 //
-//   * fixed_function / fixed_any_invocable: try_assign of a callable larger
-//     than Capacity keeps the ENGAGED target (the empty case is covered in
-//     fixed_function_test).
 //   * fixed_deque: try_push_front / try_emplace_front on a full deque.
 //   * arena_allocator: a failed try_emplace leaves used() and the record chain
 //     -- observed through what reset() destroys, and in which order.
@@ -29,7 +26,6 @@
 
 #include <metl/arena_allocator.hpp>
 #include <metl/fixed_deque.hpp>
-#include <metl/fixed_function.hpp>
 #include <metl/fixed_queue.hpp>
 #include <metl/fixed_stack.hpp>
 #include <metl/flat_set.hpp>
@@ -37,50 +33,6 @@
 #include <metl/static_unordered_set.hpp>
 
 namespace {
-
-// --- fixed_function / fixed_any_invocable ------------------------------------
-
-struct too_large {
-  char payload[64];
-  int operator()(int value) const noexcept { return value + payload[0]; }
-};
-
-struct adds {
-  int amount;
-  int operator()(int value) const noexcept { return value + amount; }
-};
-
-void fixed_function_failed_assign_keeps_target() {
-  metl::fixed_function<int(int), 16> f(adds{41});
-  CHECK(!f.try_assign(too_large{}));
-  CHECK(f.has_value());
-  if (f.has_value()) {
-    CHECK_EQ(f(1), 42);
-  }
-
-  metl::fixed_function<int(int) noexcept, 16> g(adds{41});
-  CHECK(!g.try_assign(too_large{}));
-  CHECK(g.has_value());
-  if (g.has_value()) {
-    CHECK_EQ(g(1), 42);
-  }
-}
-
-void fixed_any_invocable_failed_assign_keeps_target() {
-  metl::fixed_any_invocable<int(int), 16> f(adds{41});
-  CHECK(!f.try_assign(too_large{}));
-  CHECK(f.has_value());
-  if (f.has_value()) {
-    CHECK_EQ(f(1), 42);
-  }
-
-  metl::fixed_any_invocable<int(int) noexcept, 16> g(adds{41});
-  CHECK(!g.try_assign(too_large{}));
-  CHECK(g.has_value());
-  if (g.has_value()) {
-    CHECK_EQ(g(1), 42);
-  }
-}
 
 // --- fixed_deque --------------------------------------------------------------
 
@@ -330,8 +282,6 @@ void fixed_stack_full_unchanged() {
 }  // namespace
 
 int main() {
-  fixed_function_failed_assign_keeps_target();
-  fixed_any_invocable_failed_assign_keeps_target();
   fixed_deque_full_front_unchanged();
   arena_failed_emplace_unchanged();
   flat_set_full_new_key_unchanged();

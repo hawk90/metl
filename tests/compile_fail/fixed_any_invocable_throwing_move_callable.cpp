@@ -27,10 +27,10 @@ int control() {
 
 #ifdef METL_COMPILE_FAIL
 // The converting constructor is constrained on the same condition, so the
-// message is reached through try_assign; tests/vocab/fixed_function_test.cpp
+// message is reached through assign; tests/vocab/fixed_function_test.cpp
 // checks that the constructor is not viable.
-bool offender() {
+void offender() {
   metl::fixed_any_invocable<int(int)> f;
-  return f.try_assign(throwing_move_callable{});
+  f.assign(throwing_move_callable{});
 }
 #endif

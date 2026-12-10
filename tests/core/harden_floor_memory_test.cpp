@@ -541,12 +541,12 @@ int main() {
     metl::function_ref<int(long)> empty_ref;
     CHECK(guarded_against([&] { (void)empty_ref(1); }));
 
-    // try_assign of a null pointer of the exact signature.
+    // assign of a null pointer of the exact signature.
     metl::fixed_function<int(int)> assigned;
-    CHECK(guarded_against([&] { (void)assigned.try_assign(null_exact); }));
+    CHECK(guarded_against([&] { assigned.assign(null_exact); }));
     CHECK(!assigned);
     metl::fixed_any_invocable<int(int)> assigned_invocable;
-    CHECK(guarded_against([&] { (void)assigned_invocable.try_assign(null_exact); }));
+    CHECK(guarded_against([&] { assigned_invocable.assign(null_exact); }));
     CHECK(!assigned_invocable);
 
     metl::fixed_function<int(long)> bound(&widen);

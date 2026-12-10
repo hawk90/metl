@@ -89,24 +89,21 @@ int main() {
     metl::fixed_any_invocable<int(int), 64> any_moved(metl::fixed_any_invocable<int(int), 16>{});
     CHECK(!any_moved);
 
-    // Assignment replaces an engaged target with nothing, and try_assign
-    // reports success: there was nothing to store.
+    // Assignment, and assign, replace an engaged target with nothing.
     metl::fixed_function<int(int), 64> assigned(&widen_int);
     CHECK(assigned.has_value());
     assigned = empty_small;
     CHECK(!assigned);
     metl::fixed_any_invocable<int(int), 64> any_assigned(&widen_int);
-    CHECK(any_assigned.try_assign(metl::fixed_any_invocable<int(int), 16>{}));
+    any_assigned.assign(metl::fixed_any_invocable<int(int), 16>{});
     CHECK(!any_assigned);
     metl::fixed_function<int(int), 64> try_assigned(&widen_int);
-    CHECK(try_assigned.try_assign(empty_small));
+    try_assigned.assign(empty_small);
     CHECK(!try_assigned);
 
-    // A source too large to store still converts when it is empty.
-    const metl::fixed_function<int(int), 256> empty_large;
-    metl::fixed_function<int(int), 64> from_large;
-    CHECK(from_large.try_assign(empty_large));
-    CHECK(!from_large);
+    // A source too large to store does not convert even when it is empty:
+    // the size is a compile-time question (#164).
+    static_assert(!metl::fixed_function<int(int), 64>::fits<metl::fixed_function<int(int), 256>>);
   }
 
   // An empty delegate or function_ref converts to an empty owning wrapper
@@ -128,7 +125,7 @@ int main() {
     assigned = empty_delegate;
     CHECK(!assigned);
     metl::fixed_function<int(int), 16> try_assigned(&widen_int);
-    CHECK(try_assigned.try_assign(empty_ref));
+    try_assigned.assign(empty_ref);
     CHECK(!try_assigned);
 
     // Bound ones still wrap their target.
