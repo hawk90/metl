@@ -1,8 +1,23 @@
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 #include <metl/bit.hpp>
 
 namespace {
+
+// bool and the character types are refused (#167): they are unsigned integers
+// to the language, not to the caller.
+template <typename T, typename = void>
+struct popcount_accepts : std::false_type {};
+template <typename T>
+struct popcount_accepts<T, std::void_t<decltype(metl::popcount(std::declval<T>()))>> : std::true_type {};
+static_assert(popcount_accepts<unsigned char>::value && popcount_accepts<std::uint64_t>::value,
+              "popcount takes every unsigned integer type");
+static_assert(!popcount_accepts<bool>::value && !popcount_accepts<char16_t>::value &&
+                  !popcount_accepts<char32_t>::value && !popcount_accepts<wchar_t>::value &&
+                  !popcount_accepts<char>::value,
+              "popcount refuses bool and the character types");
 
 constexpr bool static_checks() {
   if (metl::popcount<std::uint32_t>(0b10110100u) != 4) {
