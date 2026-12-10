@@ -73,6 +73,11 @@ runs:
     # The image release (ImageOS: ubuntu24, ubuntu26, ...) is part of the key:
     # runner.os is only "Linux", so without it a runner-image upgrade would
     # restore the previous release's .debs and never save its own.
+    # An image that lost its Ubuntu source fails every install below; put it
+    # back first (see that action).
+    - name: Repair an empty Ubuntu apt source
+      uses: ./.github/actions/apt-sources
+
     - name: Identify the runner image
       id: image
       shell: bash
@@ -243,6 +248,17 @@ runs:
               fi
             done
             if [[ -n "${missing}" ]]; then
+              # Only a rename if apt can see Ubuntu's archive at all. With no
+              # Ubuntu source every package is missing, which apt-sources
+              # should have repaired; say that instead of blaming the release.
+              # (packages.microsoft.com/ubuntu/... is not Ubuntu's archive.)
+              if ! grep -rqsE '^[[:space:]]*(URIs:|deb[[:space:]]).*(ubuntu\.com|apt-mirrors\.txt)' \
+                   /etc/apt/sources.list /etc/apt/sources.list.d/; then
+                echo "::error::apt has no Ubuntu archive configured, so nothing installs:${missing}." \
+                     "The runner image lost its source (actions/runner-images#15501) and" \
+                     ".github/actions/apt-sources did not restore it."
+                exit 1
+              fi
               echo "::error::no installable candidate on this image for:${missing}." \
                    "Renamed or removed in this release -- not a mirror problem."
               exit 1

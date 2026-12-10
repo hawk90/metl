@@ -1,0 +1,23 @@
+name: Repair an empty Ubuntu apt source
+description: Write the Ubuntu apt source again when the runner image lost it
+
+# Some ubuntu-26.04 runners (image 20261207.23.1 on AWS, actions/runner-images
+# #15501) start with /etc/apt/sources.list.d/ubuntu.sources empty. apt then
+# reads only packages.microsoft.com, so every package the image does not
+# preinstall is "Unable to locate". On 2026-12-11 that failed ccache-action,
+# doxygen, clang-tidy and the ARM toolchain in #728, #729 and #730, and
+# apt-install reported it as a package renamed in the release.
+#
+# A re-run can land on the same kind of machine. Writing the source again and
+# updating fixes the machine; on a healthy one this step only checks and
+# returns. tools/check_ci_gate.py (G11) requires it before any apt use.
+#
+# Run it after actions/checkout, and before ccache-action, which installs
+# ccache with apt-get but never updates the index.
+
+runs:
+  using: composite
+  steps:
+    - name: Check the Ubuntu apt source
+      shell: bash
+      run: '"${GITHUB_ACTION_PATH}/repair.sh"'
