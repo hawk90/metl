@@ -63,6 +63,12 @@ about the workflow file would look wrong. This script closes that hole.
       hash does not. Scorecard's Pinned-Dependencies reports the unhashed
       form, but only from main's push runs, after the merge: the two in the
       zephyr job sat open for days that way.
+  G11 every job that runs apt, or ccache-action (which installs ccache with
+      apt-get), first runs .github/actions/apt-sources, or apt-install, which
+      runs it. Some runner images start with an empty Ubuntu apt source
+      (actions/runner-images#15501), and on 2026-12-11 that failed jobs in
+      three pull requests. A job in a `container:` has its own sources and is
+      exempt.
 
 What this file deliberately does NOT do is read the live branch protection and
 compare. Reading it needs an admin token, which CI does not have and should not
@@ -239,6 +245,9 @@ UNBOUNDED_JOBS = re.compile(r"(?:\s-j|\s--parallel)(?=\s*$|\s+-)")
 
 # `pip install` and `pip3 install`, however pip is reached; not `pipx install`.
 PIP_INSTALL = re.compile(r"\bpip3?\s+install\b")
+# G11: what needs Ubuntu's archive, and what makes sure the runner has it.
+APT_USE = re.compile(r"\bapt-get\b[^\n]*?\b(?:install|update)\b|uses:\s*hendrikmuhs/ccache-action@")
+APT_REPAIR = re.compile(r"uses:\s*\./(?:[\w.-]+/)?\.github/actions/(?:apt-sources|apt-install)\s*$", re.M)
 
 
 def _workflow_files(root):
@@ -397,6 +406,22 @@ def check(root):
                                         f"installs from PyPI without `--require-hashes`; install a "
                                         f"hash-pinned requirements file with it"))
             start = end + 1
+
+    # G11: apt and ccache-action only after the apt source is checked.
+    for path in _workflow_files(root):
+        for job_id, body in _workflow_jobs(path.read_text()).items():
+            if re.search(r"^    container:", body, re.M):
+                continue
+            code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
+            use = APT_USE.search(code)
+            if not use:
+                continue
+            repair = APT_REPAIR.search(code)
+            if repair is None or repair.start() > use.start():
+                problems.append(("G11", f"{WORKFLOW_DIR}/{path.name}: job `{job_id}` runs "
+                                        f"`{use.group(0).strip()}` before .github/actions/apt-sources; "
+                                        f"a runner whose image lost its Ubuntu source then fails "
+                                        f"(actions/runner-images#15501)"))
 
     # G9 for the tools CI runs: a command list ending in a bare "-j".
     for path in sorted((root / "tools").glob("*.py")) if (root / "tools").is_dir() else ():
@@ -743,6 +768,31 @@ jobs:
             if "G10" in fired(root):
                 failures.append(f"G10 fired on `{hashed}`")
 
+    # G11: apt or ccache-action with no repair first, in each spelling; and the
+    # repaired, apt-install and container forms, which must pass.
+    repair = "      - uses: ./.github/actions/apt-sources\n"
+    ccache = "      - uses: hendrikmuhs/ccache-action@0123  # v1\n"
+    for label, steps in (
+            ("ccache-action alone", ccache),
+            ("apt-get install alone", "      - run: sudo apt-get install -y ccache\n"),
+            ("apt-get update with options", "      - run: sudo apt-get -o A=1 update\n"),
+            ("the repair after ccache-action", ccache + repair),
+            ("only a commented-out repair", "      # - uses: ./.github/actions/apt-sources\n" + ccache)):
+        with tempfile.TemporaryDirectory() as stack:
+            root = tree(stack, extra={"other.yml": cflite + "    steps:\n" + steps})
+            if "G11" not in fired(root):
+                failures.append(f"G11 did not fire on {label}")
+    for label, steps, head in (
+            ("the repair first", repair + ccache, ""),
+            ("a repair from a checkout in metl/", "      - uses: ./metl/.github/actions/apt-sources\n" + ccache, ""),
+            ("apt-install first", "      - uses: ./.github/actions/apt-install\n"
+                                  "      - run: sudo apt-get install -y x\n", ""),
+            ("a container job", "      - run: apt-get update\n", "    container: ubuntu:22.04\n")):
+        with tempfile.TemporaryDirectory() as stack:
+            root = tree(stack, extra={"other.yml": cflite + head + "    steps:\n" + steps})
+            if "G11" in fired(root):
+                failures.append(f"G11 fired on {label}")
+
     # And the gate job simply deleted -- the whole file is about that not
     # passing quietly.
     with tempfile.TemporaryDirectory() as stack:
@@ -781,7 +831,7 @@ jobs:
         for failure in failures:
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
         return 1
-    print("self-test passed: G1-G10 each bite, a job id containing the gate's "
+    print("self-test passed: G1-G11 each bite, a job id containing the gate's "
           "name is not mistaken for it, a commented job header is still a job, "
           "and a clean tree is not flagged")
     return 0
