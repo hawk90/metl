@@ -158,7 +158,7 @@ int main() {
     const auto listener = metl::delegate<void(int)>::from_function<&hear>();
     CHECK(!dispatcher.subscribe(listener).has_value());
     CHECK(!dispatcher.try_subscribe(listener).has_value());
-    CHECK(!dispatcher.unsubscribe({1}));
+    CHECK(!dispatcher.unsubscribe({}));
     dispatcher.dispatch(5);
     CHECK_EQ(heard, 0);
     dispatcher.clear();
