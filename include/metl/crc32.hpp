@@ -8,18 +8,16 @@
 ///   | one byte, table build (`METL_CRC_TABLE` on) | wait-free, bounded |
 ///   | one byte, bitwise (`METL_CRC_TABLE` off) | wait-free, 8 iterations |
 ///   | a buffer | wait-free, bounded by the length you pass |
-///   | a `const char*` | **bounded by the caller's NUL, not by METL** |
+///   | a `char[N]` | wait-free, bounded by N |
 ///
 /// Per-byte cost is a compile-time constant either way -- two nibble-table lookups, or a
 /// fixed eight shift-and-conditional-xor steps. Whole-buffer cost is that constant
 /// times the length, and the length is the caller's, so a caller with a deadline
 /// bounds it by choosing how much to feed in at a time.
 ///
-/// The `const char*` overload is the exception, and it is the same one
-/// `metl::hash` and `metl::fixed_string` document: the scan ends at the caller's
-/// NUL terminator, so METL cannot bound it and a buffer without a terminator
-/// reads past its end. Pass a `metl::span<const std::uint8_t>` when the length
-/// must be bounded by something you control.
+/// A `char[N]`, string literals included, is checksummed up to its first NUL and
+/// never past N. A `char*` has no such bound, so it is refused (#167): give the
+/// length, as `crc32(text, length)`.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -90,12 +88,38 @@ METL_NODISCARD inline std::uint32_t crc32(const void* data,
   return crc32(span<const std::uint8_t>(static_cast<const std::uint8_t*>(data), size), params);
 }
 
-/// @brief Computes a 32-bit CRC over a NUL-terminated string (terminator excluded).
-/// @param text Pointer to a NUL-terminated string.
-/// @param params Initial and final-XOR values (default: both 0xFFFFFFFF).
+/// @brief Computes a 32-bit CRC over `length` characters.
+/// @param text Pointer to the first character; a NUL is a character like any other.
+/// @param length Number of characters to checksum.
+/// @param params Initial and final-XOR values.
+/// @return The CRC-32 checksum. constexpr and heap-free: `crc32("123456789", 9)`.
+METL_NODISCARD constexpr std::uint32_t crc32(const char* text,
+                                             std::size_t length,
+                                             crc32_params params = {}) noexcept {
+  return detail::crc_fold(text, length, params.initial, params.final_xor, detail::crc32_update_byte);
+}
+
+/// @brief Computes a 32-bit CRC over a `char` array's characters before its first
+///        NUL, never past its end: a literal's terminator is excluded, and an
+///        unterminated buffer is checksummed whole.
+/// @param text The array.
+/// @param params Initial and final-XOR values.
 /// @return The CRC-32 checksum. constexpr and heap-free.
-METL_NODISCARD constexpr std::uint32_t crc32(const char* text, crc32_params params = {}) noexcept {
-  return detail::crc_fold(text, params.initial, params.final_xor, detail::crc32_update_byte);
+/// @note A `char*` or `const char*` is refused (#167): it has no bound. Give the
+///       length, as `crc32(text, length)`.
+template <typename S,
+          std::enable_if_t<detail::is_crc_char_array_v<S> || detail::is_crc_char_pointer_v<S>, int> = 0>
+METL_NODISCARD constexpr std::uint32_t crc32(const S& text, crc32_params params = {}) noexcept {
+  if constexpr (detail::is_crc_char_pointer_v<S>) {
+    static_assert(detail::crc_text_refused_v<S>, METL_DETAIL_CRC_TEXT_MESSAGE);
+    return 0;
+  } else {
+    return detail::crc_fold(text,
+                            detail::bounded_c_string_length(text),
+                            params.initial,
+                            params.final_xor,
+                            detail::crc32_update_byte);
+  }
 }
 
 METL_DETAIL_ABI_END

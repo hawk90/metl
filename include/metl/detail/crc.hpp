@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -104,10 +105,29 @@ constexpr Crc crc_update_byte_forward(Crc crc, std::uint8_t byte) noexcept {
   return crc;
 }
 
-/// @brief Length of a NUL-terminated string (terminator excluded). constexpr.
-constexpr std::size_t c_string_length(const char* text) noexcept {
+/// True for a `char` array of any cv-qualification.
+template <typename S>
+inline constexpr bool is_crc_char_array_v =
+    std::is_array_v<S> && std::is_same_v<std::remove_cv_t<std::remove_extent_t<S>>, char>;
+
+/// True for a `char*` or `const char*`.
+template <typename S>
+inline constexpr bool is_crc_char_pointer_v = std::is_same_v<S, const char*> || std::is_same_v<S, char*>;
+
+template <typename S>
+inline constexpr bool crc_text_refused_v = false;
+
+// A pointer has no bound: the scan for its NUL read past a buffer that has
+// none (#167). An array is scanned only up to its extent.
+#define METL_DETAIL_CRC_TEXT_MESSAGE                                                             \
+  "metl::crc8/crc16/crc32 do not take a char pointer: give the length, as crc32(text, length), " \
+  "or pass a span<const std::uint8_t>. A NUL scan reads past an unterminated buffer."
+
+/// @brief Characters of a `char[N]` before its first NUL, never past N. constexpr.
+template <std::size_t N>
+constexpr std::size_t bounded_c_string_length(const char (&text)[N]) noexcept {
   std::size_t length = 0;
-  while (text[length] != '\0') {
+  while (length < N && text[length] != '\0') {
     ++length;
   }
   return length;
@@ -126,13 +146,11 @@ constexpr Crc crc_fold(span<const std::uint8_t> bytes, Crc initial, Crc final_xo
   return static_cast<Crc>(crc ^ final_xor);
 }
 
-/// @brief Fold a NUL-terminated string into a CRC register (terminator excluded).
-/// @tparam Crc    The CRC register type (std::uint8_t / std::uint16_t / std::uint32_t).
-/// @tparam Update Callable `Crc(Crc, std::uint8_t)` applying one byte to the register.
-/// @return `crc ^ final_xor` after every byte of the string has been folded in.
+/// @brief Fold `length` characters into a CRC register. constexpr, where a
+///        `const void*` buffer is not: a constant expression cannot cast to bytes.
 template <typename Crc, typename Update>
-constexpr Crc crc_fold(const char* text, Crc initial, Crc final_xor, Update update) noexcept {
-  const std::size_t length = c_string_length(text);
+constexpr Crc crc_fold(
+    const char* text, std::size_t length, Crc initial, Crc final_xor, Update update) noexcept {
   Crc crc = initial;
   for (std::size_t i = 0; i < length; ++i) {
     crc = update(crc, static_cast<std::uint8_t>(text[i]));

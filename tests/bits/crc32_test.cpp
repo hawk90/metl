@@ -65,5 +65,17 @@ int main() {
     }
   }
 
+  // An unterminated array is checksummed up to its end, never past it (#167).
+  // It is followed by a known byte, so a read past the end changes the result
+  // even without ASan.
+  struct frame {
+    char digits[9];
+    char after;
+  };
+  const frame unterminated = {{'1', '2', '3', '4', '5', '6', '7', '8', '9'}, 'x'};
+  if (metl::crc32(unterminated.digits) != metl::crc32("123456789")) {
+    return 6;
+  }
+
   return 0;
 }
