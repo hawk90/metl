@@ -44,14 +44,14 @@ void test_dispatcher_full_subscribe() {
   counter b;
   counter c;
 
-  const auto id_a = dispatcher.subscribe(delegate_type::bind<counter, &counter::on_event>(a));
-  const auto id_b = dispatcher.subscribe(delegate_type::bind<counter, &counter::on_event>(b));
+  const auto id_a = dispatcher.try_subscribe(delegate_type::bind<counter, &counter::on_event>(a));
+  const auto id_b = dispatcher.try_subscribe(delegate_type::bind<counter, &counter::on_event>(b));
   if (!CHECK(id_a.has_value() && id_b.has_value())) {
     return;
   }
 
   // Full: refused, and nothing already there is displaced.
-  CHECK(!dispatcher.subscribe(delegate_type::bind<counter, &counter::on_event>(c)).has_value());
+  CHECK(!dispatcher.try_subscribe(delegate_type::bind<counter, &counter::on_event>(c)).has_value());
   CHECK_EQ(dispatcher.size(), std::size_t{2});
 
   dispatcher.dispatch(7);

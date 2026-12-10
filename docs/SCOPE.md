@@ -552,13 +552,11 @@ forms:
 | `X(...)` | Treats it as a precondition violation: asserts and aborts. |
 | `try_X(...)` | Reports it by return value and leaves the container **unchanged**. |
 
-**Known exception.** One plain name is older than this rule and reports
-"full" instead of asserting; it is R2's exception below.
-`event_dispatcher::subscribe` returns an empty `optional`; `try_subscribe` is the
-same operation under the right name, and `subscribe` becomes the asserting form
-in 2.0.0 ([#155](https://github.com/hawk90/metl/issues/155)), because that
-changes its return type. `arena_allocator::allocate` and
-`monotonic_buffer::allocate` were the other two; in 2.0 they assert, and
+Three plain names were older than this rule and reported "full" instead of
+asserting. In 2.0 each asserts, and its `try_` twin reports:
+`event_dispatcher::subscribe` returns the `listener_id` and `try_subscribe` an
+`optional` of one ([#155](https://github.com/hawk90/metl/issues/155));
+`arena_allocator::allocate` and `monotonic_buffer::allocate` assert, and
 `try_allocate` returns null ([#165](https://github.com/hawk90/metl/issues/165)).
 
 One `try_` form does not keep the "unchanged" half:
@@ -603,10 +601,6 @@ way ([#162](https://github.com/hawk90/metl/issues/162)):
 
 `find_value` and `contains` are the forms that cost nothing on Cortex-M. A
 comparison with `end()` has to load the size.
-
-One known exception breaks user code to change, so it waits for 2.0.0:
-`event_dispatcher::subscribe` returns an empty `optional`
-([#155](https://github.com/hawk90/metl/issues/155)).
 
 This rule was added after `flat_map::insert_or_assign` was found returning a
 `bool` that meant *did it fit*, while `std::map::insert_or_assign`'s bool means

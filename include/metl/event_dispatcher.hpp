@@ -95,23 +95,28 @@ class event_dispatcher<R(Args...), Capacity> {
   event_dispatcher& operator=(event_dispatcher&&) = delete;
   ~event_dispatcher() = default;
 
-  /// @brief Registers a listener.
+  /// @brief Registers a listener; "full" is a programming error (SCOPE.md section 9, R1).
   /// @param listener Delegate to invoke on dispatch; its target must outlive
   ///        the subscription.
-  /// @return The new listener's id, or nullopt if `listener` is empty or the
-  ///         dispatcher is at capacity.
-  /// @note The same as `try_subscribe`, under the plain name that SCOPE.md
-  ///       section 9 keeps for the asserting form. New code uses `try_subscribe`.
-  METL_NODISCARD optional<listener_id> subscribe(delegate_type listener) noexcept {
-    return try_subscribe(listener);
+  /// @pre `listener` is not empty, and the dispatcher is not full; otherwise it
+  ///      asserts. Use `try_subscribe` where full is recoverable.
+  /// @return The new listener's id. Where the assert is compiled out, an empty
+  ///         listener or a full dispatcher gives the invalid id and stores nothing.
+  METL_NODISCARD listener_id subscribe(delegate_type listener) noexcept {
+    const optional<listener_id> id = try_subscribe(listener);
+    METL_ASSERT(id.has_value());
+    return id.has_value() ? *id : listener_id{};
   }
 
-  /// @brief Registers a listener, reporting failure by return value.
+  /// @brief Registers a listener, reporting a full dispatcher by return value.
   /// @param listener Delegate to invoke on dispatch; its target must outlive
   ///        the subscription.
-  /// @return The new listener's id, or nullopt if `listener` is empty or the
-  ///         dispatcher is at capacity.
+  /// @pre `listener` is not empty; an empty one asserts, as in `subscribe`.
+  /// @return The new listener's id, or nullopt if the dispatcher is at capacity.
   METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
+    // An empty listener is a programming error, not "full" (#164): reporting it
+    // as nullopt made the two indistinguishable.
+    METL_ASSERT(static_cast<bool>(listener));
     if (!listener) {
       return nullopt;
     }
@@ -240,10 +245,18 @@ class event_dispatcher<R(Args...), 0> {
   event_dispatcher& operator=(event_dispatcher&&) = delete;
   ~event_dispatcher() = default;
 
-  METL_NODISCARD optional<listener_id> subscribe(delegate_type listener) noexcept {
-    return try_subscribe(listener);
+  // Always full: subscribe asserts, and gives the invalid id where the assert
+  // is compiled out.
+  METL_NODISCARD listener_id subscribe(delegate_type listener) noexcept {
+    METL_ASSERT(static_cast<bool>(listener));
+    METL_ASSERT(false);
+    return listener_id{};
   }
-  METL_NODISCARD optional<listener_id> try_subscribe(delegate_type /*listener*/) noexcept { return nullopt; }
+  METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
+    METL_ASSERT(static_cast<bool>(listener));
+    (void)listener;
+    return nullopt;
+  }
   bool unsubscribe(listener_id /*id*/) noexcept { return false; }
   void clear() noexcept {}
   METL_NODISCARD constexpr size_type capacity() const noexcept { return 0; }

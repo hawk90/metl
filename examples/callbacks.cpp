@@ -128,12 +128,11 @@ int main() {
     // bind<&T::method>(instance): the method is a template parameter, so the
     // delegate is just {object pointer, static thunk}. The instance must outlive
     // the subscription -- non-owning, like everything else here.
+    // subscribe asserts when the bus is full; try_subscribe (below) reports it.
     const auto unit_id =
         bus.subscribe(temperature_event::delegate_type::bind<thermostat, &thermostat::on_temperature>(unit));
     const auto audit_id = bus.subscribe(temperature_event::delegate_type::from_function<&audit>());
-    if (!unit_id.has_value() || !audit_id.has_value()) {
-      return 4;
-    }
+    (void)unit_id;
     if (bus.size() != 2) {
       return 5;
     }
@@ -149,10 +148,10 @@ int main() {
     }
 
     // unsubscribe answers "was it subscribed" -- a question, not a failure.
-    if (!bus.unsubscribe(*audit_id)) {
+    if (!bus.unsubscribe(audit_id)) {
       return 8;
     }
-    if (bus.unsubscribe(*audit_id)) {
+    if (bus.unsubscribe(audit_id)) {
       return 9;  // already gone
     }
 
@@ -166,7 +165,7 @@ int main() {
     thermostat spares[4];
     std::size_t accepted = 0;
     for (thermostat& spare : spares) {
-      if (bus.subscribe(
+      if (bus.try_subscribe(
                  temperature_event::delegate_type::bind<thermostat, &thermostat::on_temperature>(spare))
               .has_value()) {
         ++accepted;
