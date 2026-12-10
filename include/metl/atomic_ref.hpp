@@ -9,7 +9,8 @@
 ///   | `compare_exchange_weak` (lock-free `T`) | wait-free, bounded -- one attempt |
 ///   | `exchange`, `compare_exchange_strong` | **lock-free**, not wait-free |
 ///   | `fetch_add`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor` | **lock-free**, not wait-free |
-///   | any operation on a non-lock-free `T` | **no METL guarantee** -- see below |
+///   | `load`, `store` on a non-lock-free `T` | **no METL guarantee** -- see below |
+///   | read-modify-write on a non-lock-free `T` | does not compile |
 ///
 /// On ARMv7-M and other load-linked/store-conditional machines a single
 /// `compare_exchange_weak` is one `LDREX`/`STREX` attempt with no loop: it is
@@ -27,9 +28,10 @@
 ///
 /// When `std::atomic<T>::is_always_lock_free` is false, the standard library
 /// implements the operation with an address-keyed lock pool that METL does not own
-/// and cannot bound, so METL states no guarantee at all for that case rather than
-/// claiming one it cannot keep. Check `is_always_lock_free` before using
-/// `atomic_ref` on any path with a deadline.
+/// and cannot bound. The read-modify-write operations refuse such a `T` with a
+/// `static_assert`; `load` and `store` still compile, and METL states no
+/// guarantee for them (except the ARMv6-M plain access below). Check
+/// `is_always_lock_free` before using `atomic_ref` on any path with a deadline.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -287,7 +289,7 @@ METL_NODISCARD inline bool try_atomic_ref_exchange_bytes(
 ///       fewer are a plain aligned access with DMB barriers on every compiler,
 ///       as GCC emits them, though `is_always_lock_free` is false there: Clang
 ///       would otherwise call `__atomic_load_4` (#585). The read-modify-write
-///       operations still need the atomic library on that core.
+///       operations do not compile on that core.
 template <typename T>
 class atomic_ref {
   static_assert(std::is_trivially_copyable_v<T>, "atomic_ref requires a trivially copyable type");
@@ -304,6 +306,17 @@ class atomic_ref {
   // that want to branch on it — e.g. avoiding a lock-pool hop on Cortex-M0.)
   static_assert(sizeof(std::atomic<T>) == sizeof(T),
                 "atomic_ref requires std::atomic<T> to be the same size as T");
+
+  // The read-modify-write operations need a lock-free std::atomic<T>. Without
+  // one they compile to __atomic_* library calls, which bare metal does not
+  // provide or implements with a lock an ISR can deadlock against. A class
+  // template's member is instantiated only when it is used, so each static_assert
+  // fires only at a call, and load and store stay available for every T.
+#define METL_DETAIL_ATOMIC_REF_RMW_MESSAGE                                                        \
+  "metl::atomic_ref read-modify-write operations (exchange, compare_exchange_*, fetch_*) need a " \
+  "lock-free std::atomic<T>; this one would call the atomic library or a lock. ARMv6-M "          \
+  "(Cortex-M0/M0+) has none for any T, and ARMv7-M none for an 8-byte T. Use load and store, "    \
+  "or mask interrupts around the update."
 
  public:
   using value_type = T;
@@ -343,6 +356,7 @@ class atomic_ref {
   /// @param order Memory order for the read-modify-write.
   /// @return The value held before the exchange.
   T exchange(T desired, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     detail::atomic_ref_clear_padding(desired);
     return detail::atomic_ref_exchange(ptr_, desired, order);
   }
@@ -357,9 +371,9 @@ class atomic_ref {
   ///       `__builtin_clear_padding` (GCC 11 and later, recent Clang). Without
   ///       it (Apple clang 21, MSVC) a padding-only difference makes the
   ///       exchange fail and report the held value, as `weak` may at any time.
-  bool compare_exchange_strong(T& expected,
-                               T desired,
-                               std::memory_order order = std::memory_order_seq_cst) const noexcept {
+  METL_NODISCARD bool compare_exchange_strong(
+      T& expected, T desired, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     if constexpr (detail::atomic_ref_ignores_padding_v<T>) {
       detail::atomic_ref_clear_padding(desired);
       T held = expected;
@@ -390,9 +404,9 @@ class atomic_ref {
   /// @param desired Value stored if the comparison succeeds.
   /// @param order Memory order for the operation.
   /// @return True on success; false otherwise (including spurious failure).
-  bool compare_exchange_weak(T& expected,
-                             T desired,
-                             std::memory_order order = std::memory_order_seq_cst) const noexcept {
+  METL_NODISCARD bool compare_exchange_weak(
+      T& expected, T desired, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     detail::atomic_ref_clear_padding(desired);
     if constexpr (detail::atomic_ref_uses_word_v<T>) {
       return detail::try_atomic_ref_exchange_bytes(ptr_, expected, desired, order, true);
@@ -411,6 +425,7 @@ class atomic_ref {
   /// @return The value held before the addition.
   template <typename U = T, typename = std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, bool>>>
   T fetch_add(T arg, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     return detail::atomic_ref_cast(ptr_)->fetch_add(arg, order);
   }
 
@@ -420,6 +435,7 @@ class atomic_ref {
   /// @return The value held before the subtraction.
   template <typename U = T, typename = std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, bool>>>
   T fetch_sub(T arg, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     return detail::atomic_ref_cast(ptr_)->fetch_sub(arg, order);
   }
 
@@ -429,6 +445,7 @@ class atomic_ref {
   /// @return The value held before the operation.
   template <typename U = T, typename = std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, bool>>>
   T fetch_and(T arg, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     return detail::atomic_ref_cast(ptr_)->fetch_and(arg, order);
   }
 
@@ -438,6 +455,7 @@ class atomic_ref {
   /// @return The value held before the operation.
   template <typename U = T, typename = std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, bool>>>
   T fetch_or(T arg, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     return detail::atomic_ref_cast(ptr_)->fetch_or(arg, order);
   }
 
@@ -447,12 +465,15 @@ class atomic_ref {
   /// @return The value held before the operation.
   template <typename U = T, typename = std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, bool>>>
   T fetch_xor(T arg, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+    static_assert(is_always_lock_free, METL_DETAIL_ATOMIC_REF_RMW_MESSAGE);
     return detail::atomic_ref_cast(ptr_)->fetch_xor(arg, order);
   }
 
  private:
   T* ptr_;
 };
+
+#undef METL_DETAIL_ATOMIC_REF_RMW_MESSAGE
 
 METL_DETAIL_ABI_END
 }  // namespace metl

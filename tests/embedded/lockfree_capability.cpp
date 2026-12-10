@@ -25,6 +25,7 @@
 #include <cstdint>
 
 #include <metl/atomic_handle.hpp>
+#include <metl/atomic_ref.hpp>
 #include <metl/handle_pool.hpp>
 #include <metl/mpmc_queue.hpp>
 #include <metl/versioned_handle.hpp>
@@ -46,6 +47,15 @@ static_assert(metl::has_lock_free_handle_atomic_v<handle> == (METL_EXPECT_LOCK_F
               "declares for this target — see docs/SCOPE.md §3");
 static_assert(metl::has_lock_free_handle_atomic_v<pool_handle> == (METL_EXPECT_LOCK_FREE_HANDLE != 0),
               "a pool handle and a bare handle of the same width must agree");
+
+// atomic_ref's read-modify-write operations static_assert on is_always_lock_free.
+// A word agrees with the handle; no Cortex-M has a lock-free 8-byte atomic, so
+// atomic_ref<std::uint64_t>'s read-modify-write never compiles on any of them.
+static_assert(metl::atomic_ref<std::uint32_t>::is_always_lock_free == (METL_EXPECT_LOCK_FREE_HANDLE != 0),
+              "atomic_ref<uint32_t> read-modify-write must compile exactly where a CAS exists");
+static_assert(!metl::atomic_ref<std::uint64_t>::is_always_lock_free,
+              "no Cortex-M has a lock-free 8-byte atomic; atomic_ref<uint64_t> read-modify-write "
+              "must not compile");
 
 #if METL_EXPECT_LOCK_FREE_HANDLE
 
@@ -78,6 +88,13 @@ void exercise() noexcept {
   while (!g_cell.compare_exchange_weak(observed, desired)) {
   }
   (void)g_cell.compare_exchange_strong(observed, desired);
+
+  static std::uint32_t word = 0;
+  const metl::atomic_ref<std::uint32_t> ref(word);
+  (void)ref.fetch_add(1u);
+  (void)ref.exchange(2u);
+  std::uint32_t expected = 2u;
+  (void)ref.compare_exchange_strong(expected, 3u);
 }
 
 }  // namespace

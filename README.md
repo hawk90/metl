@@ -614,9 +614,10 @@ Two portability limits were found that way:
   `refcount_kind::non_atomic` there, guarding ISR-shared access with
   `metl::guarded<T, metl::irq_lock>`.
 - `atomic_ref<T>` with an 8-byte `T` lowers to 64-bit atomic calls that no
-  bare-metal toolchain provides. This one is still a **link** failure (an
-  undefined `__atomic_*_8`), not a compile error — see the header. Keep `T` to
-  4 bytes or fewer on an MCU.
+  bare-metal toolchain provides. Its read-modify-write operations are a
+  compile-time error there; `load` and `store` still compile and are a **link**
+  failure (an undefined `__atomic_load_8`/`__atomic_store_8`) — see the header.
+  Keep `T` to 4 bytes or fewer on an MCU.
 
 > **Every job in `ci.yml` is blocking.** A job that is green every time and
 > still cannot fail the pipeline reads as covered while proving nothing.

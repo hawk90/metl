@@ -88,14 +88,15 @@ GUARD = "METL_COMPILE_FAIL"
 # new assertion a checker edit, and a gate that cries on correct work gets
 # raised until it stops meaning anything.
 #
-# IT DOES NOT GO TO ZERO, and the reason is worth reading before trying. Five
+# IT DOES NOT GO TO ZERO, and the reason is worth reading before trying. Six
 # messages cannot be pinned by a case on a host compiler:
 #
-#   four are TARGET-DEPENDENT -- mpmc_queue, atomic_handle and the atomic
-#   intrusive counter require a lock-free CAS, and atomic_ref requires
+#   five are TARGET-DEPENDENT -- mpmc_queue, atomic_handle, the atomic
+#   intrusive counter and atomic_ref's read-modify-write operations (#166)
+#   require a lock-free CAS, and atomic_ref requires
 #   sizeof(std::atomic<T>) == sizeof(T). A host has them, so the assertion
 #   cannot fail there. What covers them instead: the `handle-atomics` job
-#   checks the lock-free capability trait those three assertions rest on (and
+#   checks the lock-free capability trait those assertions rest on (and
 #   that the opposite expectation fails to compile) per Cortex-M target; the
 #   `qemu-conformance` Cortex-M0 row expects every test marked
 #   `// qemu: needs-cas` to fail to build on ARMv6-M. atomic_ref's
@@ -104,8 +105,8 @@ GUARD = "METL_COMPILE_FAIL"
 #   one is DERIVED -- static_unordered_map's bucket_count is bit_ceil(2 *
 #   Capacity), so no caller can make it a non-power-of-two.
 #
-# So the floor is 5. Lowering it means changing the library, not adding a case.
-MAX_UNCOVERED = 5
+# So the floor is 6. Lowering it means changing the library, not adding a case.
+MAX_UNCOVERED = 6
 
 # A message is user-facing if a caller can trigger it: a `static_assert` in a
 # public header, outside `namespace detail`. Those inside are invariants the
