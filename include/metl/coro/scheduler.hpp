@@ -48,6 +48,7 @@
 #include "metl/fixed_vector.hpp"
 
 #include <cstddef>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -131,29 +132,36 @@ class scheduler {
   ///      and aborts. Use `try_attach` where full is recoverable.
   void attach(void* task, poll_fn fn) noexcept { attach_checked(task, fn); }
 
-  /// @brief Detach a task by pointer (linear search, O(N)).
-  /// @param task The task to remove. @return true if it was attached and removed.
+  /// @brief Detach a task (linear search, O(N)).
+  /// @param task The task, as it was attached: a `stepper`-derived task by its
+  ///        `stepper` subobject (as `attach_stepper` stored it), any other by its
+  ///        own address (as `attach_protothread` and `attach(&task, fn)` stored it).
+  /// @return true if it was attached and removed.
   /// @note Safe to call from within a task's own poll (see `run_once`).
-  bool detach(void* task) noexcept {
-    for (size_type i = 0; i < tasks_.size(); ++i) {
-      if (tasks_[i].slot.task == task) {
-        tasks_.erase(tasks_.begin() + static_cast<std::ptrdiff_t>(i));
-        return true;
-      }
-    }
-    return false;
+  template <typename Task>
+  bool detach(Task& task) noexcept {
+    static_assert(!std::is_pointer_v<Task>, "detach takes the task, not a pointer to it: write detach(task)");
+    return detach_address(task_address(task));
   }
 
   /// @brief Whether a task is currently attached (O(N) linear search).
-  /// @param task The task to look up. @return true if attached.
-  METL_NODISCARD bool is_attached(void* task) const noexcept {
-    for (size_type i = 0; i < tasks_.size(); ++i) {
-      if (tasks_[i].slot.task == task) {
-        return true;
-      }
-    }
-    return false;
+  /// @param task The task, looked up as `detach` describes. @return true if attached.
+  template <typename Task>
+  METL_NODISCARD bool is_attached(const Task& task) const noexcept {
+    static_assert(!std::is_pointer_v<Task>,
+                  "is_attached takes the task, not a pointer to it: write is_attached(task)");
+    return holds_address(task_address(task));
   }
+
+  /// @brief Detach by the exact pointer given to `attach(void*, fn)` (O(N)).
+  /// @note A `T*` converts to `void*` silently, and for a task whose `stepper`
+  ///       base is not its first subobject it names a different address than
+  ///       `attach_stepper` stored (#164). Prefer `detach(task)`.
+  /// @return true if it was attached and removed.
+  bool detach_raw(void* task) noexcept { return detach_address(task); }
+
+  /// @brief Whether the exact pointer given to `attach(void*, fn)` is attached (O(N)).
+  METL_NODISCARD bool is_attached_raw(void* task) const noexcept { return holds_address(task); }
 
   /// @brief Poll every attached task once in attachment order.
   /// @return The number of tasks that yielded (still want to run). Completed
@@ -182,6 +190,36 @@ class scheduler {
   METL_NODISCARD static constexpr size_type capacity() noexcept { return Capacity; }
 
  private:
+  // The address a task is attached under: attach_stepper stores the stepper
+  // subobject, every other form the address it is given.
+  template <typename Task>
+  static const void* task_address(const Task& task) noexcept {
+    if constexpr (std::is_base_of_v<stepper, Task>) {
+      return static_cast<const void*>(static_cast<const stepper*>(detail::addressof(task)));
+    } else {
+      return static_cast<const void*>(detail::addressof(task));
+    }
+  }
+
+  bool detach_address(const void* task) noexcept {
+    for (size_type i = 0; i < tasks_.size(); ++i) {
+      if (tasks_[i].slot.task == task) {
+        tasks_.erase(tasks_.begin() + static_cast<std::ptrdiff_t>(i));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  METL_NODISCARD bool holds_address(const void* task) const noexcept {
+    for (size_type i = 0; i < tasks_.size(); ++i) {
+      if (tasks_[i].slot.task == task) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   template <typename Protothread>
   static bool protothread_poll(void* p) noexcept {
     auto* task = static_cast<Protothread*>(p);
@@ -202,7 +240,7 @@ class scheduler {
     // A second entry for the same task outlives detach() and completion, which
     // each remove one, so the scheduler would poll an object the caller has
     // destroyed. A precondition, not "full": checked first, and never stripped.
-    METL_HARDEN(!is_attached(task));
+    METL_HARDEN(!holds_address(task));
     // A null poll is stored as a live entry and called by run_once: a jump to
     // address 0, the vector table on Cortex-M (#570).
     METL_HARDEN(fn != nullptr);

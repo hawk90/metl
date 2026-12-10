@@ -39,7 +39,7 @@ bool poll_forever_tiny(void*) noexcept {
 
 bool descend(void* p) noexcept {
   auto* l = static_cast<level*>(p);
-  (void)l->sched->detach(l);
+  (void)l->sched->detach(*l);
   if (l->next != nullptr) {
     CHECK(l->sched->try_attach(l->next, &descend));
     (void)l->sched->run_once();

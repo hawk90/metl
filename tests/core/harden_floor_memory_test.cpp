@@ -602,7 +602,7 @@ int main() {
     CHECK_EQ(scheduler.size(), std::size_t{1});
     CHECK(!guarded_against([&] { CHECK(scheduler.try_attach(&other, poll)); }));
     // Once detached it may be attached again.
-    CHECK(scheduler.detach(&task));
+    CHECK(scheduler.detach(task));
     CHECK(!guarded_against([&] { CHECK(scheduler.try_attach(&task, poll)); }));
     CHECK_EQ(scheduler.size(), std::size_t{2});
     // A null poll would be called by run_once: a jump to address 0 (#570).

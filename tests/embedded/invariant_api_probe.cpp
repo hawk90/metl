@@ -256,7 +256,7 @@ void exercise_control() noexcept {
   sink(tasks.try_attach_stepper(stepper) ? 1u : 0u);
   sink(tasks.try_attach_protothread(protothread) ? 1u : 0u);
   tasks.run_once();
-  sink(tasks.detach(&stepper) ? 1u : 0u);
+  sink(tasks.detach(stepper) ? 1u : 0u);
 
   metl::coro::deadline_scheduler<2, std::uint32_t> deadlines;
   sink(deadlines.try_schedule(&stepper, &poll_never, 1u) ? 1u : 0u);

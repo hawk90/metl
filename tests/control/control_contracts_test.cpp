@@ -152,7 +152,7 @@ bool victim_poll(void*) noexcept {
 
 bool detacher_poll(void*) noexcept {
   ++g_detacher_polls;
-  CHECK(round_sched().detach(&g_victim_task));
+  CHECK(round_sched().detach(g_victim_task));
   return false;
 }
 
