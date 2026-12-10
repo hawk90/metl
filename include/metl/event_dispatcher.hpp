@@ -68,6 +68,16 @@ class event_dispatcher<R(Args...), Capacity> {
   /// @brief Constructs an empty dispatcher with no listeners.
   constexpr event_dispatcher() noexcept : next_id_(1), slots_{} {}
 
+  /// Neither copyable nor movable (#319). A copy would keep listeners the
+  /// source later unsubscribes, and its ids would name unrelated listeners on
+  /// the other; a move would leave every `listener_id` and RAII subscription
+  /// pointing at the old address. Hold the dispatcher where it is used.
+  event_dispatcher(const event_dispatcher&) = delete;
+  event_dispatcher& operator=(const event_dispatcher&) = delete;
+  event_dispatcher(event_dispatcher&&) = delete;
+  event_dispatcher& operator=(event_dispatcher&&) = delete;
+  ~event_dispatcher() = default;
+
   /// @brief Registers a listener.
   /// @param listener Delegate to invoke on dispatch; its target must outlive
   ///        the subscription.
@@ -204,6 +214,11 @@ class event_dispatcher<R(Args...), 0> {
   };
 
   constexpr event_dispatcher() noexcept = default;
+  event_dispatcher(const event_dispatcher&) = delete;
+  event_dispatcher& operator=(const event_dispatcher&) = delete;
+  event_dispatcher(event_dispatcher&&) = delete;
+  event_dispatcher& operator=(event_dispatcher&&) = delete;
+  ~event_dispatcher() = default;
 
   METL_NODISCARD optional<listener_id> subscribe(delegate_type listener) noexcept {
     return try_subscribe(listener);

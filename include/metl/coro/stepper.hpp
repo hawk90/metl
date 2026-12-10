@@ -60,8 +60,10 @@ class stepper {
   static void* operator new(std::size_t) = delete;
   stepper(const stepper&) = delete;
   stepper& operator=(const stepper&) = delete;
-  stepper(stepper&&) noexcept = default;
-  stepper& operator=(stepper&&) noexcept = default;
+  // Not movable either (#319): the scheduler holds this address, and a moved task
+  // would leave it dangling and duplicate the resume state.
+  stepper(stepper&&) = delete;
+  stepper& operator=(stepper&&) = delete;
   virtual ~stepper() = default;
 
   /// @brief Run one step of the task's state machine.

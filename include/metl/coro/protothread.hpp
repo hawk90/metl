@@ -65,8 +65,10 @@ class protothread {
   protothread() noexcept = default;
   protothread(const protothread&) = delete;
   protothread& operator=(const protothread&) = delete;
-  protothread(protothread&&) noexcept = default;
-  protothread& operator=(protothread&&) noexcept = default;
+  // Not movable either (#319): the scheduler holds this address, and a moved task
+  // would leave it dangling and resume twice from the same line.
+  protothread(protothread&&) = delete;
+  protothread& operator=(protothread&&) = delete;
   ~protothread() = default;
 
   /// @brief Whether the task has finished. @return true once the body ran to end.

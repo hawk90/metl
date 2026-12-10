@@ -92,6 +92,15 @@ class fsm {
         entry_hooks_(entry_hooks),
         exit_hooks_(exit_hooks) {}
 
+  /// Neither copyable nor movable (#319, #164). Hooks and actions are
+  /// delegates, usually bound to the object that owns the machine; a copy or
+  /// move of that owner would keep calling the original.
+  fsm(const fsm&) = delete;
+  fsm& operator=(const fsm&) = delete;
+  fsm(fsm&&) = delete;
+  fsm& operator=(fsm&&) = delete;
+  ~fsm() = default;
+
   /// @brief The current state. @return The state the machine is currently in.
   METL_NODISCARD constexpr State current_state() const noexcept { return current_state_; }
 
