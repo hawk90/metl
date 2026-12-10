@@ -29,7 +29,7 @@ struct one_step : metl::coro::stepper {
   }
 };
 
-struct one_run {
+struct one_run : metl::coro::protothread {
   int runs = 0;
   bool run() noexcept {
     ++runs;

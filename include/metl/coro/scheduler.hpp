@@ -43,12 +43,14 @@
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/coro/protothread.hpp"
 #include "metl/coro/stepper.hpp"
 #include "metl/detail/addressof.hpp"
 #include "metl/fixed_vector.hpp"
 
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -89,11 +91,16 @@ class scheduler {
   scheduler& operator=(const scheduler&) = delete;
 
   /// @brief Attach a protothread-derived task exposing `bool run() noexcept`.
-  /// @param t The task; must outlive its attachment.
+  /// @param t The task; must outlive its attachment. A type not derived from
+  ///        `protothread`, or whose `run()` is not `noexcept`, fails to compile.
   /// @pre The task is not already attached; attaching it twice aborts.
   /// @return true if attached, false if the scheduler is full.
   template <typename Protothread>
   METL_NODISCARD bool try_attach_protothread(Protothread& t) noexcept {
+    static_assert(std::is_base_of_v<protothread, Protothread>,
+                  "attach_protothread takes a class derived from metl::coro::protothread");
+    static_assert(noexcept(std::declval<Protothread&>().run()),
+                  "a protothread's run() must be noexcept: the scheduler calls it from a noexcept poll");
     return try_attach_impl(static_cast<void*>(detail::addressof(t)), &protothread_poll<Protothread>);
   }
 
@@ -119,6 +126,10 @@ class scheduler {
   ///      and aborts. Use `try_attach_protothread` where full is recoverable.
   template <typename Protothread>
   void attach_protothread(Protothread& t) noexcept {
+    static_assert(std::is_base_of_v<protothread, Protothread>,
+                  "attach_protothread takes a class derived from metl::coro::protothread");
+    static_assert(noexcept(std::declval<Protothread&>().run()),
+                  "a protothread's run() must be noexcept: the scheduler calls it from a noexcept poll");
     attach_checked(static_cast<void*>(detail::addressof(t)), &protothread_poll<Protothread>);
   }
 
