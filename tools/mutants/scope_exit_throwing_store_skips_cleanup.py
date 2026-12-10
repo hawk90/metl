@@ -7,7 +7,7 @@ MUTANT = {
            "guarantee never runs.",
     "kills": "ctest:conditional_noexcept",
     "old": """    if constexpr (!nothrow_store<G>) {
-      func();
+      static_cast<void>(func());  // a callable's result is dropped, [[nodiscard]] or not
     }""",
     "new": """    if constexpr (!nothrow_store<G>) {
     }""",

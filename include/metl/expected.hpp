@@ -73,14 +73,6 @@ class unexpected {
   constexpr const E&& error() const&& noexcept { return static_cast<const E&&>(value_); }
   constexpr E&& error() && noexcept { return static_cast<E&&>(value_); }
 
-  /// @brief Returns the wrapped error (legacy alias for `error()`).
-  // Legacy `value()` accessors (kept for backwards compatibility with the
-  // previous metl::unexpected interface).
-  constexpr const E& value() const& noexcept { return value_; }
-  constexpr E& value() & noexcept { return value_; }
-  constexpr const E&& value() const&& noexcept { return static_cast<const E&&>(value_); }
-  constexpr E&& value() && noexcept { return static_cast<E&&>(value_); }
-
   /// @brief Swaps the wrapped error with another unexpected.
   void swap(unexpected& other) noexcept(std::is_nothrow_move_constructible_v<E> &&
                                         std::is_nothrow_move_assignable_v<E> &&
@@ -130,7 +122,7 @@ constexpr unexpected<std::decay_t<E>> make_unexpected(E&& error) {
 // =============================================================================
 
 template <typename T, typename E>
-class expected;
+class METL_NODISCARD expected;
 
 namespace detail {
 
@@ -908,7 +900,7 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 ///      move of it fails METL_HARDEN, never stripped, instead of destroying the
 ///      old member twice (#374). std::expected leaves the same case undefined.
 template <typename T, typename E>
-class expected : detail::expected_base<T, E> {
+class METL_NODISCARD expected : detail::expected_base<T, E> {
   using members = detail::expected_base<T, E>;
   using members::assign_error_or_rebind;
   using members::assign_value_or_rebind;
@@ -953,13 +945,31 @@ class expected : detail::expected_base<T, E> {
   constexpr expected(T&& value) : members(detail::expected_state::value, in_place, static_cast<T&&>(value)) {}
 
   /// @brief Constructs an error-state expected from an unexpected wrapper.
-  // unexpected conversion constructors.
-  template <typename G = E, typename = std::enable_if_t<std::is_constructible_v<E, const G&>>>
+  /// @note Explicit exactly when the error does not implicitly convert to `E`,
+  ///       as for `std::expected`: `return unexpected(3);` into an
+  ///       `expected<T, long>` compiles, into an `expected<T, E>` whose `E(int)`
+  ///       is explicit it does not.
+  // Each pair stands for C++20's `explicit(!std::is_convertible_v<G, E>)`.
+  template <
+      typename G = E,
+      std::enable_if_t<std::is_constructible_v<E, const G&> && std::is_convertible_v<const G&, E>, int> = 0>
   constexpr expected(const unexpected<G>& u) : members(detail::expected_state::error, unexpect, u.error()) {}
 
-  template <typename G = E, typename = std::enable_if_t<std::is_constructible_v<E, G&&>>>
+  template <
+      typename G = E,
+      std::enable_if_t<std::is_constructible_v<E, const G&> && !std::is_convertible_v<const G&, E>, int> = 0>
+  constexpr explicit expected(const unexpected<G>& u)
+      : members(detail::expected_state::error, unexpect, u.error()) {}
+
+  template <typename G = E,
+            std::enable_if_t<std::is_constructible_v<E, G&&> && std::is_convertible_v<G&&, E>, int> = 0>
   constexpr expected(unexpected<G>&& u)
-      : members(detail::expected_state::error, unexpect, static_cast<G&&>(u.error())) {}
+      : members(detail::expected_state::error, unexpect, std::move(u).error()) {}
+
+  template <typename G = E,
+            std::enable_if_t<std::is_constructible_v<E, G&&> && !std::is_convertible_v<G&&, E>, int> = 0>
+  constexpr explicit expected(unexpected<G>&& u)
+      : members(detail::expected_state::error, unexpect, std::move(u).error()) {}
 
   /// @brief Constructs a value-state expected, building `T` in place.
   /// @tparam Args Constructor argument types forwarded to `T`.
@@ -1510,7 +1520,7 @@ class expected : detail::expected_base<T, E> {
 /// @pre `E`'s destructor does not change the expected that holds it; see the
 ///      primary template (#374).
 template <typename E>
-class expected<void, E> : detail::expected_void_base<E> {
+class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   using members = detail::expected_void_base<E>;
   using members::construct_error;
   using members::error_ptr;
@@ -1548,12 +1558,31 @@ class expected<void, E> : detail::expected_void_base<E> {
       : members(detail::expected_state::error, unexpect, std::forward<Args>(args)...) {}
 
   /// @brief Constructs an error-state expected from an unexpected wrapper.
-  template <typename G = E, typename = std::enable_if_t<std::is_constructible_v<E, const G&>>>
+  /// @note Explicit exactly when the error does not implicitly convert to `E`,
+  ///       as for `std::expected`: `return unexpected(3);` into an
+  ///       `expected<T, long>` compiles, into an `expected<T, E>` whose `E(int)`
+  ///       is explicit it does not.
+  // Each pair stands for C++20's `explicit(!std::is_convertible_v<G, E>)`.
+  template <
+      typename G = E,
+      std::enable_if_t<std::is_constructible_v<E, const G&> && std::is_convertible_v<const G&, E>, int> = 0>
   constexpr expected(const unexpected<G>& u) : members(detail::expected_state::error, unexpect, u.error()) {}
 
-  template <typename G = E, typename = std::enable_if_t<std::is_constructible_v<E, G&&>>>
+  template <
+      typename G = E,
+      std::enable_if_t<std::is_constructible_v<E, const G&> && !std::is_convertible_v<const G&, E>, int> = 0>
+  constexpr explicit expected(const unexpected<G>& u)
+      : members(detail::expected_state::error, unexpect, u.error()) {}
+
+  template <typename G = E,
+            std::enable_if_t<std::is_constructible_v<E, G&&> && std::is_convertible_v<G&&, E>, int> = 0>
   constexpr expected(unexpected<G>&& u)
-      : members(detail::expected_state::error, unexpect, static_cast<G&&>(u.error())) {}
+      : members(detail::expected_state::error, unexpect, std::move(u).error()) {}
+
+  template <typename G = E,
+            std::enable_if_t<std::is_constructible_v<E, G&&> && !std::is_convertible_v<G&&, E>, int> = 0>
+  constexpr explicit expected(unexpected<G>&& u)
+      : members(detail::expected_state::error, unexpect, std::move(u).error()) {}
 
   /// @brief Copy constructor; copies the error if in the error state.
   expected(const expected&) = default;

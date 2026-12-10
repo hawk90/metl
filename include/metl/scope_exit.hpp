@@ -69,7 +69,7 @@ class METL_NODISCARD scope_exit {
     // const callable whose operator() is not const still binds when storing
     // it cannot fail (#316).
     if constexpr (!nothrow_store<G>) {
-      func();
+      static_cast<void>(func());  // a callable's result is dropped, [[nodiscard]] or not
     }
   }
 #endif
@@ -87,7 +87,7 @@ class METL_NODISCARD scope_exit {
   /// @brief Invokes the stored callable if the guard is still armed.
   ~scope_exit() noexcept {
     if (active_) {
-      func_();
+      static_cast<void>(func_());  // a callable's result is dropped, [[nodiscard]] or not
     }
   }
 

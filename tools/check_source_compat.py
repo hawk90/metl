@@ -180,6 +180,7 @@ EXPECTED_BREAKS = {
         "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
         "tests/core/harden_floor_memory_test.cpp": _FIND_AND_INSERT,
         "tests/core/hostile_types_test.cpp": _FIND_ITERATOR,
+        "tests/vocab/expected_test.cpp": "it calls unexpected::value(), a non-std alias of error() that #561 removes",
         "tests/containers/container_assert_trips_test.cpp": "it forged a flat_map and a flat_set iterator one byte into an element by reinterpret_cast from a pointer; #162 makes the flat iterator a class, so that position cannot be formed, and the stride check it tripped is gone",
         "tests/conformance/conformance_capacity_test.cpp": _INSERT_PAIR,
         "tests/conformance/conformance_copy_test.cpp": _INSERT_PAIR,
