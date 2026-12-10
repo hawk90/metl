@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 #include <metl/monotonic_buffer.hpp>
 
@@ -18,6 +19,16 @@ struct pair_value {
   int lhs;
   int rhs;
 };
+
+// Not copyable or movable (#165): a copy duplicated the bytes while every
+// pointer already handed out still pointed into the source.
+template <std::size_t Capacity>
+constexpr bool pinned_v = !std::is_copy_constructible_v<metl::monotonic_buffer<Capacity>> &&
+                          !std::is_move_constructible_v<metl::monotonic_buffer<Capacity>> &&
+                          !std::is_copy_assignable_v<metl::monotonic_buffer<Capacity>> &&
+                          !std::is_move_assignable_v<metl::monotonic_buffer<Capacity>>;
+static_assert(pinned_v<32>, "monotonic_buffer must not be copyable or movable");
+static_assert(pinned_v<0>, "monotonic_buffer<0> keeps the general buffer's interface");
 
 }  // namespace
 

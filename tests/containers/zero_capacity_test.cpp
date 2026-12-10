@@ -191,7 +191,7 @@ int main() {
     }
   }
 
-  // monotonic_buffer: the same, and it stays copyable as the general one is.
+  // monotonic_buffer: the same. Neither it nor the general one is copyable (#165).
   {
     CHECK(buffer0.try_allocate(1) == nullptr);
     CHECK(buffer0.try_allocate_n<int>(2) == nullptr);
@@ -201,8 +201,6 @@ int main() {
     CHECK_EQ(buffer0.capacity(), std::size_t{0});
     CHECK_EQ(buffer0.used(), std::size_t{0});
     CHECK_EQ(buffer0.remaining(), std::size_t{0});
-    const metl::monotonic_buffer<0> copy = buffer0;
-    CHECK(copy.empty());
     CHECK(metl_test::trips([] { (void)buffer0.try_allocate(1, 3); }));
     CHECK(metl_test::trips([] { (void)buffer0.try_allocate(1, 0); }));
     if (metl_test::asserts_active) {

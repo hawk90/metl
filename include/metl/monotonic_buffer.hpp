@@ -55,6 +55,15 @@ class monotonic_buffer {
   constexpr monotonic_buffer() noexcept : offset_(0), storage_{} {}
 #endif
 
+  /// Not copyable or movable: every pointer handed out points into this
+  /// buffer's storage, so a copy of the bytes would leave those pointers
+  /// tracked by neither buffer. Keep one buffer and pass it by reference.
+  ~monotonic_buffer() = default;
+  monotonic_buffer(const monotonic_buffer&) = delete;
+  monotonic_buffer& operator=(const monotonic_buffer&) = delete;
+  monotonic_buffer(monotonic_buffer&&) = delete;
+  monotonic_buffer& operator=(monotonic_buffer&&) = delete;
+
   /// @brief Allocate a raw, uninitialized, aligned block by bumping the offset.
   /// @param bytes Number of bytes to allocate; a request of 0 returns null.
   /// @param alignment Required alignment: a power of two (checked by `METL_HARDEN`).
@@ -183,6 +192,13 @@ class monotonic_buffer<0> {
   using size_type = std::size_t;
 
   constexpr monotonic_buffer() noexcept = default;
+
+  /// Not copyable or movable, as the general buffer.
+  ~monotonic_buffer() = default;
+  monotonic_buffer(const monotonic_buffer&) = delete;
+  monotonic_buffer& operator=(const monotonic_buffer&) = delete;
+  monotonic_buffer(monotonic_buffer&&) = delete;
+  monotonic_buffer& operator=(monotonic_buffer&&) = delete;
 
   METL_NODISCARD void* try_allocate(size_type /*bytes*/,
                                     size_type alignment = alignof(std::max_align_t)) noexcept {
