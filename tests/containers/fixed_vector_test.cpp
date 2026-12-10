@@ -76,7 +76,7 @@ void try_range_forms_take_cxx20_iterators() {
   CHECK_EQ(v.size(), 3u);
   const int source[] = {10, 20};
   auto doubled = source | std::views::transform([](int x) { return x * 2; });
-  CHECK(v.try_insert(v.end(), doubled.begin(), doubled.end()) != v.end());
+  CHECK(v.try_insert(v.end(), doubled.begin(), doubled.end()));
   CHECK_EQ(v.size(), 5u);
   CHECK_EQ(v[4], 40);
   auto too_many = std::views::iota(0, 9);

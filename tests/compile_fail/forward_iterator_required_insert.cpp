@@ -39,13 +39,13 @@ int main() {
   metl::fixed_vector<int, 8> v;
 
   // A pointer is a forward iterator: accepted. The control must compile.
-  const bool ok = v.try_insert(v.end(), &source[0], &source[3]) != v.end();
+  const bool ok = v.try_insert(v.end(), &source[0], &source[3]);
 
 #ifdef METL_COMPILE_FAIL
   // Single-pass: must be rejected at compile time.
   const input_only_iterator first{&source[0]};
   const input_only_iterator last{&source[3]};
-  return v.try_insert(v.end(), first, last) != v.end() ? 0 : 1;
+  return v.try_insert(v.end(), first, last) ? 0 : 1;
 #else
   return ok ? 0 : 1;
 #endif

@@ -143,14 +143,12 @@ v.insert(v.begin(), 3, 0);             // asserts if 3 more do not fit
 if (!v.try_push_back(20))    { /* full */ }
 if (!v.try_resize(n))        { /* n came off the wire and is too big */ }
 if (!v.try_assign(first, last)) { /* range too long; v is untouched */ }
-if (v.try_insert(v.begin(), 3, 0) == v.end()) { /* refused; v is untouched */ }
+if (!v.try_insert(v.begin(), 3, 0)) { /* refused; v is untouched */ }
 ```
 
-`try_insert` returns `end()` on refusal rather than a `bool`, so a successful
-call still hands back the std-shaped iterator to the first new element. A
-successful insert of at least one element never yields `end()`; inserting zero
-elements at `end()` succeeds and returns `end()`, so check the count first if it
-can be zero.
+`try_insert` returns `bool`, like every other sequence `try_` form; the header
+says why. After a successful insert at `pos`, the new elements start at the index
+`pos` had.
 
 Two consequences worth knowing:
 

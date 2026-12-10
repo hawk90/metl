@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 
 namespace {
@@ -91,29 +92,27 @@ int main() {
   }
 
   // ---------------------------------------------------------------------
-  // fixed_vector::try_insert / try_emplace — end() is the failure marker
+  // fixed_vector::try_insert / try_emplace return bool, as every sequence try_ form
   // ---------------------------------------------------------------------
   {
     metl::fixed_vector<int, 3> v;
     CHECK(v.try_push_back(1));
     CHECK(v.try_push_back(3));
 
-    auto it = v.try_insert(v.begin() + 1, 2);
-    CHECK(it != v.end());
-    CHECK_EQ(*it, 2);
+    CHECK(v.try_insert(v.begin() + 1, 2));
+    CHECK_EQ(v[1], 2);
     CHECK_EQ(v.size(), 3u);
 
-    // Full: refused, and a successful insert never returns end(), so the two
-    // outcomes are distinguishable.
-    CHECK(v.try_insert(v.begin(), 0) == v.end());
+    // Full: refused, contents unchanged.
+    CHECK(!v.try_insert(v.begin(), 0));
     CHECK_EQ(v.size(), 3u);
     CHECK_EQ(v[0], 1);
 
-    CHECK(v.try_emplace(v.begin(), 0) == v.end());
+    CHECK(!v.try_emplace(v.begin(), 0));
     CHECK_EQ(v.size(), 3u);
 
     int movable = 42;
-    CHECK(v.try_insert(v.begin(), std::move(movable)) == v.end());
+    CHECK(!v.try_insert(v.begin(), std::move(movable)));
     CHECK_EQ(v.size(), 3u);
   }
 
@@ -125,21 +124,34 @@ int main() {
     CHECK(v.try_assign(6, 1));
 
     // Room for 2 more, asked for 4: nothing at all may be written.
-    CHECK(v.try_insert(v.begin(), 4, 9) == v.end());
+    CHECK(!v.try_insert(v.begin(), 4, 9));
     CHECK_EQ(v.size(), 6u);
     CHECK_EQ(v[0], 1);
 
-    auto it = v.try_insert(v.begin(), 2, 9);
-    CHECK(it != v.end());
+    CHECK(v.try_insert(v.begin(), 2, 9));
     CHECK_EQ(v.size(), 8u);
     CHECK_EQ(v[0], 9);
     CHECK_EQ(v[1], 9);
     CHECK_EQ(v[2], 1);
 
     // n == 0 never fails, even on a full container.
-    CHECK(v.try_insert(v.begin(), 0, 9) != v.end());
+    CHECK(v.try_insert(v.begin(), 0, 9));
+    CHECK_EQ(v.size(), 8u);
+    // ... including at end(), where an iterator result could not tell this
+    // success from a refusal: both were end() (#161).
+    CHECK(v.try_insert(v.end(), 0, 9));
+    const int* none = nullptr;
+    CHECK(v.try_insert(v.end(), none, none));
     CHECK_EQ(v.size(), 8u);
   }
+  // bool, so the old `== v.end()` check stops compiling instead of comparing an
+  // iterator that no longer exists (a bool never compares with a pointer).
+  static_assert(
+      std::is_same_v<decltype(std::declval<metl::fixed_vector<int, 2>&>().try_insert(nullptr, 1)), bool>);
+  static_assert(
+      std::is_same_v<decltype(std::declval<metl::fixed_vector<int, 2>&>().try_emplace(nullptr, 1)), bool>);
+  static_assert(
+      std::is_same_v<decltype(std::declval<metl::fixed_vector<int, 2>&>().try_insert(nullptr, 1u, 1)), bool>);
 
   // A count large enough to wrap `size() + n` must still be refused. This is
   // the case a `size_ + n <= Capacity` check would let through.
@@ -147,7 +159,7 @@ int main() {
     metl::fixed_vector<int, 4> v;
     CHECK(v.try_push_back(1));
     const std::size_t huge = static_cast<std::size_t>(-1);
-    CHECK(v.try_insert(v.begin(), huge, 9) == v.end());
+    CHECK(!v.try_insert(v.begin(), huge, 9));
     CHECK_EQ(v.size(), 1u);
   }
 
@@ -159,12 +171,11 @@ int main() {
     CHECK(v.try_assign(2, 7));
 
     const std::array<int, 4> too_many{{1, 2, 3, 4}};
-    CHECK(v.try_insert(v.end(), too_many.begin(), too_many.end()) == v.end());
+    CHECK(!v.try_insert(v.end(), too_many.begin(), too_many.end()));
     CHECK_EQ(v.size(), 2u);
 
     const std::array<int, 3> fits{{1, 2, 3}};
-    auto it = v.try_insert(v.end(), fits.begin(), fits.end());
-    CHECK(it != v.end());
+    CHECK(v.try_insert(v.end(), fits.begin(), fits.end()));
     CHECK_EQ(v.size(), 5u);
     CHECK_EQ(v[2], 1);
     CHECK_EQ(v[4], 3);
@@ -190,10 +201,10 @@ int main() {
     CHECK(v.try_assign(3, tracker(1)));
     CHECK(!v.try_assign(9, tracker(2)));
     CHECK(!v.try_resize(7));
-    CHECK(v.try_insert(v.begin(), 4, tracker(3)) == v.end());
-    CHECK(v.try_emplace(v.begin(), 4) != v.end());
+    CHECK(!v.try_insert(v.begin(), 4, tracker(3)));
+    CHECK(v.try_emplace(v.begin(), 4));
     CHECK_EQ(v.size(), 4u);
-    CHECK(v.try_emplace(v.begin(), 5) == v.end());
+    CHECK(!v.try_emplace(v.begin(), 5));
     v.clear();
   }
   CHECK_EQ(tracker::constructions, tracker::destructions);
