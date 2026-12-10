@@ -213,11 +213,16 @@ import tempfile
 # has 145 stack loads and stores against 124 (Thumb-1 has eight low
 # registers); on M3 the same function goes from 153 to 151. Disassembled with
 # ARM GCC 14.2.rel1, whose object deltas match these runs.
+#
+# Moved by #722: map keys are const, so flat_map shifts by construct-then-
+# destroy instead of move-assigning, and the probe's insert and erase paths
+# shrink. M0 -76, M3 -20, M4 -24, M7 -20, measured with ARM GCC 14.2.rel1 on
+# the linked probe, old tree against new.
 BUDGETS = {
-    "cortex-m0": 4784,
-    "cortex-m3": 4652,
-    "cortex-m4": 4656,
-    "cortex-m7": 4656,
+    "cortex-m0": 4708,
+    "cortex-m3": 4632,
+    "cortex-m4": 4632,
+    "cortex-m7": 4636,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them

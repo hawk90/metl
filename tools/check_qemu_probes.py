@@ -150,11 +150,20 @@ CANARY_BYTES = 1024
 # (17769 -> 17833), each 64 inserts. On Cortex-M0 the new layout drops a stack
 # store and reload from the insert path: flat_map_insert_find 35326 -> 35200.
 # Disassembled with ARM GCC 14.2.rel1.
+# #722 (PR #735, run 48705781580): the key is const, so insert shifts by
+# construct-then-destroy instead of move-assignment. Each shifted element costs
+# 6 instructions on M3, M4 and M7 (10 before): flat_map_insert_find
+# 31982 -> 24167, over 2016 shifts. On Cortex-M0 the loop counter lands in ip,
+# which Thumb-1 can only decrement through a low register: 12 per element (11
+# before), 35200 -> 37020. A pointer-walking loop spilled to the stack (14) and
+# was not taken. flat_map_lookup_walk, whose inserts all append, fell too:
+# 17833 -> 17641, and 19561 -> 19304 on Cortex-M0 (not disassembled).
+# Disassembled with ARM GCC 14.2.rel1.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
     "fixed_vector_fill_clear": 1620,
-    "flat_map_insert_find": 31982,
-    "flat_map_lookup_walk": 17833,
+    "flat_map_insert_find": 24167,
+    "flat_map_lookup_walk": 17641,
     "intrusive_scheduler_attach_detach_16": 74119,
     "intrusive_scheduler_attach_detach_4": 18823,
     "intrusive_scheduler_run_once_16": 59466,
@@ -173,8 +182,8 @@ INSTRUCTION_BUDGETS = {
     "cortex-m0": {
         "fixed_queue_push_pop": 3399,
         "fixed_vector_fill_clear": 1749,
-        "flat_map_insert_find": 35200,
-        "flat_map_lookup_walk": 19561,
+        "flat_map_insert_find": 37020,
+        "flat_map_lookup_walk": 19304,
         "intrusive_scheduler_attach_detach_16": 89415,
         "intrusive_scheduler_attach_detach_4": 22599,
         "intrusive_scheduler_run_once_16": 69225,

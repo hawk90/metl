@@ -6,17 +6,17 @@ MUTANT = {
     "why": "a throw moving the entry into the gap leaves a dead slot inside "
            "size_: the destructor destroys it and leaks the last element.",
     "kills": "ctest:throwing_element",
-    "old": """      } catch (...) {
-        for (size_type j = 0; j < index; ++j) {
-          data()[j].~value_type();
-        }
-        for (size_type j = index + 1; j <= comp_size_.value; ++j) {
-          data()[j].~value_type();
-        }
-        comp_size_.value = 0;
-        throw;
-      }""",
-    "new": """      } catch (...) {
-        throw;
-      }""",
+    "old": """    } catch (...) {
+      for (size_type j = 0; j < index; ++j) {
+        data()[j].~value_type();
+      }
+      for (size_type j = index + 1; j <= comp_size_.value; ++j) {
+        data()[j].~value_type();
+      }
+      comp_size_.value = 0;
+      throw;
+    }""",
+    "new": """    } catch (...) {
+      throw;
+    }""",
 }

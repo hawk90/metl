@@ -28,8 +28,8 @@
 ///
 /// Two things this header does not bound, and cannot: `Compare` must itself be
 /// bounded -- a comparator that loops on the key makes every operation above
-/// inherit that loop -- and so must `Key`'s and `T`'s move and destroy operations,
-/// which the shifting runs `size()` times.
+/// inherit that loop -- and so must `Key`'s copy, `T`'s move and both destroy
+/// operations, which the shifting runs `size()` times.
 ///
 /// Single-threaded: this type does not synchronise.
 
@@ -84,10 +84,18 @@ template <typename Key, typename T, std::size_t Capacity, typename Compare = std
 class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compare>> {
   static_assert(std::is_object_v<Key> && !std::is_array_v<Key>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+  static_assert(std::is_copy_constructible_v<Key>,
+                "flat_map<Key, T>: Key must be copy constructible; the key is const, so relocating an "
+                "element copies it");
 
  public:
+  // The key is const, as std::map's is: writing it in place would break the
+  // sort order, and a later lookup would miss the element (#722). Elements are
+  // relocated by construct-then-destroy, which copies the key: `const Key&&`
+  // binds to the copy constructor.
   struct value_type {
-    Key key;
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members): const is the contract above
+    const Key key;
     T value;
   };
 
@@ -113,10 +121,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       detail::nothrow_binary_call_v<Compare, const key_type&, const K&>;
   // erase relocates the tail by move construction.
   static constexpr bool relocate_cannot_throw = std::is_nothrow_move_constructible_v<value_type>;
-  // swap swaps the elements both hold and relocates the rest.
+  // swap relocates every element (a const key cannot be swapped in place).
   static constexpr bool swap_cannot_throw =
-      std::is_nothrow_move_constructible_v<value_type> && std::is_nothrow_swappable_v<Key> &&
-      std::is_nothrow_swappable_v<T> && std::is_nothrow_swappable_v<Compare>;
+      std::is_nothrow_move_constructible_v<value_type> && std::is_nothrow_swappable_v<Compare>;
 
  public:
   /// @brief Construct an empty map with a default-constructed comparator.
@@ -194,7 +201,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                       std::is_move_constructible_v<value_type> && detail::functor_move_assignable_v<Compare>,
                       flat_map&&,
                       3> other) noexcept(std::is_nothrow_move_constructible_v<value_type> &&
-                                         std::is_nothrow_move_assignable_v<value_type> &&
                                          detail::functor_nothrow_move_assignable_v<Compare>) {
     if (this == &other) {
       return *this;
@@ -568,10 +574,10 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
   /// @brief Swaps contents and comparators with @p other, element by element: the
-  ///        elements both hold are swapped in place (key with key, value with value), and the longer one's
+  ///        elements both hold are exchanged through a temporary, and the longer one's
   ///        remaining elements are moved across. Each keeps its own storage, so an
   ///        iterator keeps its position, and positions past the new size are invalid.
-  /// @note If an element's move or swap, or the comparators' swap, throws part-way,
+  /// @note If an element's move, or the comparators' swap, throws part-way,
   ///       neither array is sorted any more, so both are cleared before the
   ///       exception propagates.
   void swap(flat_map& other) noexcept(swap_cannot_throw) {
@@ -600,10 +606,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     swap(comp_size_.functor(), other.comp_size_.functor());
     const size_type common =
         (comp_size_.value < other.comp_size_.value) ? comp_size_.value : other.comp_size_.value;
-    for (size_type i = 0; i < common; ++i) {
-      swap(data()[i].key, other.data()[i].key);
-      swap(data()[i].value, other.data()[i].value);
-    }
+    swap_common_elements(other, common);
     if (comp_size_.value != other.comp_size_.value) {
       flat_map& shorter = (comp_size_.value < other.comp_size_.value) ? *this : other;
       flat_map& longer = (comp_size_.value < other.comp_size_.value) ? other : *this;
@@ -618,6 +621,61 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
         longer.data()[longer.comp_size_.value].~value_type();
       }
     }
+  }
+
+  // Exchanges the first `common` elements of the two maps by relocating each
+  // pair through a local: a const key cannot be swapped in place. A throw can
+  // leave one slot dead in either array; the handler destroys every live
+  // element of both and empties them, so swap's own clear finds nothing left.
+  void swap_common_elements(flat_map& other, size_type common) noexcept(swap_cannot_throw) {
+    if constexpr (swap_cannot_throw) {
+      for (size_type i = 0; i < common; ++i) {
+        value_type held(static_cast<value_type&&>(data()[i]));
+        data()[i].~value_type();
+        ::new (slot_address(i)) value_type(static_cast<value_type&&>(other.data()[i]));
+        other.data()[i].~value_type();
+        ::new (other.slot_address(i)) value_type(static_cast<value_type&&>(held));
+      }
+    } else {
+      size_type i = 0;
+      bool mine_dead = false;
+      bool theirs_dead = false;
+#if !METL_NO_EXCEPTIONS
+      try {
+#endif
+        for (; i < common; ++i) {
+          value_type held(static_cast<value_type&&>(data()[i]));
+          data()[i].~value_type();
+          mine_dead = true;
+          ::new (slot_address(i)) value_type(static_cast<value_type&&>(other.data()[i]));
+          mine_dead = false;
+          other.data()[i].~value_type();
+          theirs_dead = true;
+          ::new (other.slot_address(i)) value_type(static_cast<value_type&&>(held));
+          theirs_dead = false;
+        }
+#if !METL_NO_EXCEPTIONS
+      } catch (...) {
+        destroy_all_but(mine_dead ? i : comp_size_.value);
+        other.destroy_all_but(theirs_dead ? i : other.comp_size_.value);
+        throw;
+      }
+#else
+      static_cast<void>(mine_dead);
+      static_cast<void>(theirs_dead);
+#endif
+    }
+  }
+
+  // Destroys every element but the dead one at `dead` (size() for none) and
+  // empties the map.
+  void destroy_all_but(size_type dead) noexcept {
+    for (size_type j = 0; j < comp_size_.value; ++j) {
+      if (j != dead) {
+        data()[j].~value_type();
+      }
+    }
+    comp_size_.value = 0;
   }
 
   // Moves every element of `other` (sorted, unique) onto the end of this empty
@@ -724,68 +782,40 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return true;
   }
 
-  // Inserts `entry` at `index`, shifting [index, size()) right by one, the way
-  // std::vector::insert does: move-construct the new last slot, then
-  // move-ASSIGN the rest backwards. Every slot in [0, size()) stays a live
-  // object throughout, so a throwing move cannot leave a destroyed slot inside
-  // the range for the destructor to destroy a second time (a
-  // construct-then-destroy loop would). A throw part-way
-  // would still leave the order broken, so -- as std::flat_map does -- the
-  // container is cleared to restore its invariant before rethrowing.
+  // Inserts `entry` at `index`, shifting [index, size()) right by one. The
+  // element has a const key, so it cannot be move-assigned the way
+  // std::vector::insert shifts; each one is relocated by construct-then-destroy
+  // instead (shift_right_from). A throw part-way leaves the order broken, so --
+  // as std::flat_map does -- the container is emptied to restore its invariant
+  // before rethrowing, with every live element destroyed exactly once.
   void insert_shifting(size_type index, value_type&& entry) {
-    if constexpr (std::is_move_assignable_v<value_type>) {
-      if (index == comp_size_.value) {
-        ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(entry));
-        ++comp_size_.value;
-        return;
+    shift_right_from(index);
+    // The shift left slot `index` dead and [0, index) and (index, size()]
+    // live. If moving the entry in throws, clean up exactly those, as
+    // shift_right_from does, rather than leave a dead slot inside size().
+#if !METL_NO_EXCEPTIONS
+    try {
+#endif
+      ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
+#if !METL_NO_EXCEPTIONS
+    } catch (...) {
+      for (size_type j = 0; j < index; ++j) {
+        data()[j].~value_type();
       }
-      ::new (slot_address(comp_size_.value))
-          value_type(static_cast<value_type&&>(data()[comp_size_.value - 1]));
-      ++comp_size_.value;
-#if !METL_NO_EXCEPTIONS
-      try {
-#endif
-        for (size_type i = comp_size_.value - 2; i > index; --i) {
-          data()[i] = static_cast<value_type&&>(data()[i - 1]);
-        }
-        data()[index] = static_cast<value_type&&>(entry);
-#if !METL_NO_EXCEPTIONS
-      } catch (...) {
-        clear();
-        throw;
+      for (size_type j = index + 1; j <= comp_size_.value; ++j) {
+        data()[j].~value_type();
       }
-#endif
-    } else {
-      // A non-assignable element can only be relocated by construct+destroy.
-      shift_right_from(index);
-      // The shift left slot `index` dead and [0, index) and (index, size()]
-      // live. If moving the entry in throws, clean up exactly those, as
-      // shift_right_from does, rather than leave a dead slot inside size().
-#if !METL_NO_EXCEPTIONS
-      try {
-#endif
-        ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
-#if !METL_NO_EXCEPTIONS
-      } catch (...) {
-        for (size_type j = 0; j < index; ++j) {
-          data()[j].~value_type();
-        }
-        for (size_type j = index + 1; j <= comp_size_.value; ++j) {
-          data()[j].~value_type();
-        }
-        comp_size_.value = 0;
-        throw;
-      }
-#endif
-      ++comp_size_.value;
+      comp_size_.value = 0;
+      throw;
     }
+#endif
+    ++comp_size_.value;
   }
 
-  // Relocates [index, size()) one slot right by construct-then-destroy, for an
-  // element that cannot be move-assigned. A throw while constructing slot `i`
-  // leaves [0, i) live, slot i dead and (i, size()] holding relocated elements;
-  // the handler destroys exactly those and empties the container, the same
-  // outcome as the assignable path. Slot i is skipped: it is already dead, and
+  // Relocates [index, size()) one slot right by construct-then-destroy. A
+  // throw while constructing slot `i` leaves [0, i) live, slot i dead and
+  // (i, size()] holding relocated elements; the handler destroys exactly those
+  // and empties the container. Slot i is skipped: it is already dead, and
   // destroying it again would be a double destroy.
   void shift_right_from(size_type index) {
     size_type i = comp_size_.value;
@@ -896,15 +926,14 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 };
 
 /// @brief Swaps the contents of two flat_maps of the same type, capacity and comparator.
-/// Declared only when the elements and the comparator are swappable; otherwise
-/// `using std::swap; swap(a, b)` still finds std::swap, which moves both whole
-/// containers.
+/// Declared only when the elements are move constructible and the comparator is
+/// swappable, as member swap needs; otherwise `using std::swap; swap(a, b)`
+/// still finds std::swap, which moves both whole containers.
 template <typename Key,
           typename T,
           std::size_t N,
           typename Compare,
-          std::enable_if_t<std::is_swappable_v<Key> && std::is_swappable_v<T> && std::is_swappable_v<Compare>,
-                           int> = 0>
+          std::enable_if_t<std::is_move_constructible_v<T> && std::is_swappable_v<Compare>, int> = 0>
 inline void swap(flat_map<Key, T, N, Compare>& a,
                  flat_map<Key, T, N, Compare>& b) noexcept(noexcept(a.swap(b))) {
   a.swap(b);
