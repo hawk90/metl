@@ -55,6 +55,10 @@ _INSERT_PAIR = ("it uses the associative try_emplace or try_insert_or_assign res
                 "return std::pair<iterator, bool> as std's do, so 'present' and 'full' stay apart")
 # An old file that does both.
 _FIND_AND_INSERT = _FIND_ITERATOR + "; and " + _INSERT_PAIR
+# fixed_vector's positional try_ forms (#161).
+_TRY_INSERT_BOOL = ("it compares fixed_vector::try_insert or positional try_emplace with end(); #161 "
+                    "makes them return bool, as every sequence try_ form does, because an empty insert "
+                    "at end() succeeded and returned end() too")
 
 # {tag: {old test source or ctest name: "why it may break (#issue)"}}
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
@@ -165,7 +169,7 @@ EXPECTED_BREAKS = {
         "tests/containers/flat_map_test.cpp": _FIND_AND_INSERT,
         "tests/containers/flat_set_test.cpp": _FIND_AND_INSERT,
         "tests/containers/lookup_table_test.cpp": _FIND_ITERATOR,
-        "tests/containers/recoverable_api_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/recoverable_api_test.cpp": _FIND_AND_INSERT + "; and " + _TRY_INSERT_BOOL,
         "tests/containers/static_unordered_map_emplace_test.cpp": _FIND_AND_INSERT,
         "tests/containers/static_unordered_map_test.cpp": _FIND_AND_INSERT,
         "tests/containers/static_unordered_set_test.cpp": _FIND_AND_INSERT,

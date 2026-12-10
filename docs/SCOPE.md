@@ -677,10 +677,8 @@ Sequence and concurrent containers return `bool`. Associative containers
 return `pair<iterator, bool>`, as `std::map::try_emplace` does, so "already
 present" and "full" stay apart: `{it, false}` points at the element already
 there, and `{end(), false}` means a new key did not fit. `emplace` returns the
-same pair and asserts instead of returning `end()`. One group does not follow
-this yet, and 2.0.0 changes it: `fixed_vector::try_insert` and positional
-`try_emplace` return an iterator, `end()` on failure (#161). A new `try_` form
-picks its row from this table; a shape not in it needs a reason recorded here.
+same pair and asserts instead of returning `end()`. A new `try_` form picks its
+row from this table; a shape not in it needs a reason recorded here.
 
 ### How it is enforced
 

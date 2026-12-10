@@ -402,66 +402,66 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   }
 
   /// Inserts a copy of `value` before `pos` if there is room.
-  /// @return Iterator to the new element, or `end()` if the container is full
-  ///         (contents unchanged).
+  /// @return true on success; false if the container is full (contents unchanged).
   /// @pre `pos` in [begin(), end()]; a bad iterator is still a programming error
   ///      and asserts. Only the capacity failure is recoverable.
-  METL_NODISCARD iterator try_insert(const_iterator pos, const T& value) { return try_emplace(pos, value); }
+  /// @note Returns `bool`, like every sequence container's `try_` form (docs/SCOPE.md):
+  ///       an iterator cannot mark failure, because an empty count or range insert
+  ///       at `end()` succeeds and also yields `end()`. Use `insert` for the iterator.
+  METL_NODISCARD bool try_insert(const_iterator pos, const T& value) { return try_emplace(pos, value); }
 
   /// Inserts `value` (by move) before `pos` if there is room.
-  /// @return Iterator to the new element, or `end()` if the container is full
-  ///         (contents unchanged; `value` is not moved from).
+  /// @return true on success; false if the container is full (contents unchanged;
+  ///         `value` is not moved from).
   /// @note Spelled `std::move` rather than this file's usual `static_cast<T&&>`
   ///       (which is the same thing) because clang-tidy's
   ///       `cppcoreguidelines-rvalue-reference-param-not-moved` only recognises the
   ///       named form, and a new entry in the analysis budget for a cast style is
   ///       not worth spending. `spsc_queue`/`mpmc_queue` already spell it this way.
-  METL_NODISCARD iterator try_insert(const_iterator pos, T&& value) {
-    return try_emplace(pos, std::move(value));
-  }
+  METL_NODISCARD bool try_insert(const_iterator pos, T&& value) { return try_emplace(pos, std::move(value)); }
 
   /// Constructs an element in place before `pos` if there is room.
-  /// @return Iterator to the new element, or `end()` if the container is full
-  ///         (contents unchanged).
-  /// @note `end()` is unambiguous as the failure marker: a successful insert always
-  ///       yields an iterator to a live element, which `end()` never is.
+  /// @return true on success; false if the container is full (contents unchanged).
   template <typename... Args>
-  METL_NODISCARD iterator try_emplace(const_iterator pos, Args&&... args) {
+  METL_NODISCARD bool try_emplace(const_iterator pos, Args&&... args) {
     METL_HARDEN(pos >= begin() && pos <= end());
     if (size_ == Capacity) {
-      return end();
+      return false;
     }
-    return emplace(pos, std::forward<Args>(args)...);
+    (void)emplace(pos, std::forward<Args>(args)...);
+    return true;
   }
 
   /// Inserts `n` copies of `value` before `pos` if they all fit.
-  /// @return Iterator to the first new element, or `end()` if they do not fit
+  /// @return true on success, including `n == 0`; false if they do not fit
   ///         (contents unchanged — this is all-or-nothing, never partial).
-  METL_NODISCARD iterator try_insert(const_iterator pos, size_type n, const T& value) {
+  METL_NODISCARD bool try_insert(const_iterator pos, size_type n, const T& value) {
     METL_HARDEN(pos >= begin() && pos <= end());
     if (n > Capacity - size_) {
-      return end();
+      return false;
     }
-    return insert(pos, n, value);
+    (void)insert(pos, n, value);
+    return true;
   }
 
   /// Inserts the elements in [first, last) before `pos` if they all fit.
-  /// @return Iterator to the first new element, or `end()` if they do not fit
+  /// @return true on success, including an empty range; false if they do not fit
   ///         (contents unchanged).
   /// @note Forward iterators only. "Contents unchanged on failure" requires knowing
   ///       the length before writing anything, and a single-pass input iterator
   ///       cannot be measured without consuming it. Use the asserting `insert`, or
   ///       stage into a `fixed_vector` first.
   template <typename It, typename = std::enable_if_t<!std::is_integral_v<It>>>
-  METL_NODISCARD iterator try_insert(const_iterator pos, It first, It last) {
+  METL_NODISCARD bool try_insert(const_iterator pos, It first, It last) {
     static_assert(detail::is_forward_iterator_v<It>,
                   "try_insert requires a forward iterator: the range must be measurable "
                   "before anything is written, so that a failure leaves contents unchanged");
     METL_HARDEN(pos >= begin() && pos <= end());
     if (static_cast<size_type>(detail::iterator_distance(first, last)) > Capacity - size_) {
-      return end();
+      return false;
     }
-    return insert(pos, first, last);
+    (void)insert(pos, first, last);
+    return true;
   }
 
   /// Inserts a copy of `value` before `pos`.

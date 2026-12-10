@@ -6,7 +6,7 @@ MUTANT = {
     "file": "include/metl/fixed_vector.hpp",
     "why": "the same for try_insert(pos, n, value).",
     "kills": "ctest:harden_floor_memory",
-    "old": """  METL_NODISCARD iterator try_insert(const_iterator pos, size_type n, const T& value) {
+    "old": """  METL_NODISCARD bool try_insert(const_iterator pos, size_type n, const T& value) {
     METL_HARDEN(pos >= begin() && pos <= end());""",
-    "new": "  METL_NODISCARD iterator try_insert(const_iterator pos, size_type n, const T& value) {",
+    "new": "  METL_NODISCARD bool try_insert(const_iterator pos, size_type n, const T& value) {",
 }
