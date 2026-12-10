@@ -71,7 +71,8 @@ constexpr T mmio_merge(T current, T mask, T value) noexcept {
 ///
 /// All accesses route through `read_once` / `write_once` (volatile lvalues), so
 /// reads and writes are not folded, reordered, or eliminated by the optimizer.
-/// @tparam T Scalar register value type (e.g. `std::uint32_t`, or an enum).
+/// @tparam T Scalar register value type (e.g. `std::uint32_t`, or an enum), no
+///         wider than `std::uintptr_t` (#167).
 /// @tparam Address Absolute peripheral address; must be aligned to `alignof(T)`.
 /// @pre `Address % alignof(T) == 0` (enforced by static_assert): a misaligned
 ///      volatile access to a peripheral register is undefined behavior.
@@ -80,6 +81,12 @@ struct mmio_register {
   static_assert(std::is_scalar_v<T>,
                 "mmio_register requires a scalar register type (an integer, enum or pointer): a class has no "
                 "copy from a volatile lvalue");
+  // One bus access per read or write, as this header promises: a 64-bit T is
+  // two on a 32-bit core (ldrd on M4; two ldr, high word first, on M0), so a
+  // latching register tears (#167).
+  static_assert(sizeof(T) <= sizeof(std::uintptr_t),
+                "mmio_register accesses at most a machine word: a wider T is two bus accesses, which a "
+                "latching register sees torn. Use two word registers.");
   // A misaligned volatile access to a peripheral register is undefined
   // behavior. The address is a compile-time constant, so enforce it here.
   static_assert(Address % alignof(T) == 0, "mmio_register address must be aligned to alignof(T)");
@@ -133,6 +140,12 @@ class mmio_ptr {
   static_assert(std::is_scalar_v<T>,
                 "mmio_ptr requires a scalar register type (an integer, enum or pointer): a class has no copy "
                 "from a volatile lvalue");
+  // One bus access per read or write, as this header promises: a 64-bit T is
+  // two on a 32-bit core (ldrd on M4; two ldr, high word first, on M0), so a
+  // latching register tears (#167).
+  static_assert(sizeof(T) <= sizeof(std::uintptr_t),
+                "mmio_ptr accesses at most a machine word: a wider T is two bus accesses, which a "
+                "latching register sees torn. Use two word registers.");
 
  public:
   /// @brief Construct from an integer address (volatile hardware pointer).
