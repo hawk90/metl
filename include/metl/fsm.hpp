@@ -26,6 +26,7 @@
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -66,6 +67,19 @@ template <typename State,
           std::size_t EntryHookCount = 0,
           std::size_t ExitHookCount = 0>
 class fsm {
+ private:
+  // Not constructible from anything: stands in for the rvalue overloads of a
+  // zero-length table, which has nothing to dangle.
+  template <typename T>
+  class no_rvalue_table {
+    struct tag {};
+
+   public:
+    explicit no_rvalue_table(tag) noexcept {}
+  };
+  template <typename T, std::size_t N>
+  using rvalue_table = std::conditional_t<N == 0, no_rvalue_table<T>, const std::array<T, N>&&>;
+
  public:
   using state_type = State;
   using event_type = Event;
@@ -74,15 +88,26 @@ class fsm {
 
   /// @brief Construct with an initial state and transition table (no hooks).
   /// @param initial_state The starting state.
-  /// @param transitions The transition rule table.
+  /// @param transitions The transition rule table. Referenced, not copied
+  ///        (#164): it must outlive the machine, so it is usually a `static
+  ///        const` (or `constexpr`) table that stays in flash.
+  /// @note The initial state's entry hook never runs: a machine starts in it,
+  ///       it does not enter it.
   constexpr fsm(State initial_state, const std::array<transition_type, TransitionCount>& transitions) noexcept
-      : current_state_(initial_state), transitions_(transitions), entry_hooks_{}, exit_hooks_{} {}
+      : current_state_(initial_state),
+        transitions_(transitions),
+        entry_hooks_(std::array<state_hook_type, 0>{}),
+        exit_hooks_(std::array<state_hook_type, 0>{}) {
+    static_assert(EntryHookCount == 0 && ExitHookCount == 0,
+                  "an fsm with hooks takes its hook tables in the constructor; pass them");
+  }
 
   /// @brief Construct with an initial state, transition table, and entry/exit hooks.
   /// @param initial_state The starting state.
   /// @param transitions The transition rule table.
   /// @param entry_hooks Hooks run when a state is entered.
   /// @param exit_hooks Hooks run when a state is exited.
+  /// All three tables are referenced, not copied, and must outlive the machine.
   constexpr fsm(State initial_state,
                 const std::array<transition_type, TransitionCount>& transitions,
                 const std::array<state_hook_type, EntryHookCount>& entry_hooks,
@@ -100,6 +125,22 @@ class fsm {
   fsm(fsm&&) = delete;
   fsm& operator=(fsm&&) = delete;
   ~fsm() = default;
+
+  // A temporary table would dangle as soon as the constructor returns. A
+  // zero-length one holds nothing, so `{}` stays fine there.
+  fsm(State, rvalue_table<transition_type, TransitionCount>) = delete;
+  fsm(State,
+      rvalue_table<transition_type, TransitionCount>,
+      const std::array<state_hook_type, EntryHookCount>&,
+      const std::array<state_hook_type, ExitHookCount>&) = delete;
+  fsm(State,
+      const std::array<transition_type, TransitionCount>&,
+      rvalue_table<state_hook_type, EntryHookCount>,
+      const std::array<state_hook_type, ExitHookCount>&) = delete;
+  fsm(State,
+      const std::array<transition_type, TransitionCount>&,
+      const std::array<state_hook_type, EntryHookCount>&,
+      rvalue_table<state_hook_type, ExitHookCount>) = delete;
 
   /// @brief The current state. @return The state the machine is currently in.
   METL_NODISCARD constexpr State current_state() const noexcept { return current_state_; }
@@ -203,11 +244,15 @@ class fsm {
   bool entered_ = true;
   // True while an exit hook runs; `dispatch` asserts it is false.
   bool exiting_ = false;
-  // A zero-length table is an empty type, not std::array<T, 0>, which libc++
-  // makes as big as one element (#696).
-  detail::array_or_empty_t<transition_type, TransitionCount> transitions_;
-  detail::array_or_empty_t<state_hook_type, EntryHookCount> entry_hooks_;
-  detail::array_or_empty_t<state_hook_type, ExitHookCount> exit_hooks_;
+  // The tables are referenced (#164): a copy put a second one in RAM next to
+  // the static one in flash. A zero-length table is an empty type and holds
+  // no reference (#696).
+  template <typename T, std::size_t N>
+  using table_ref = std::conditional_t<N == 0, detail::empty_array<T>, const std::array<T, N>&>;
+
+  table_ref<transition_type, TransitionCount> transitions_;
+  table_ref<state_hook_type, EntryHookCount> entry_hooks_;
+  table_ref<state_hook_type, ExitHookCount> exit_hooks_;
 };
 
 METL_DETAIL_ABI_END

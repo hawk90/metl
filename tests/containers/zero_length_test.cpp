@@ -26,7 +26,7 @@ using entry = metl::lookup_entry<std::uint32_t, std::uint32_t>;
 
 struct empty {};
 
-// fsm's members, in order: the state, two flags, then the three tables.
+// fsm's members, in order: the state, two flags, then the three table references.
 template <typename Transitions, typename Entry, typename Exit>
 struct fsm_layout {
   st state;
@@ -37,17 +37,18 @@ struct fsm_layout {
   Exit exit_hooks;
 };
 
-static_assert(sizeof(metl::fsm<st, ev, 1>) == sizeof(fsm_layout<transition[1], empty, empty>),
+static_assert(sizeof(metl::fsm<st, ev, 1>) == sizeof(fsm_layout<const transition*, empty, empty>),
               "an fsm without hooks holds no hook");
 static_assert(sizeof(metl::fsm<st, ev, 0>) == sizeof(fsm_layout<empty, empty, empty>),
               "an fsm without transitions or hooks holds none");
 static_assert(sizeof(metl::fsm<st, ev, 0>) == 6, "the state, two flags and three 1-byte empty tables");
-static_assert(sizeof(metl::fsm<st, ev, 1, 1, 0>) == sizeof(fsm_layout<transition[1], hook[1], empty>),
+static_assert(sizeof(metl::fsm<st, ev, 1, 1, 0>) == sizeof(fsm_layout<const transition*, const hook*, empty>),
               "only the exit-hook table is empty");
-static_assert(sizeof(metl::fsm<st, ev, 1, 0, 1>) == sizeof(fsm_layout<transition[1], empty, hook[1]>),
+static_assert(sizeof(metl::fsm<st, ev, 1, 0, 1>) == sizeof(fsm_layout<const transition*, empty, const hook*>),
               "only the entry-hook table is empty");
-static_assert(sizeof(metl::fsm<st, ev, 2, 1, 1>) == sizeof(fsm_layout<transition[2], hook[1], hook[1]>),
-              "non-empty tables are unchanged");
+static_assert(sizeof(metl::fsm<st, ev, 2, 1, 1>) ==
+                  sizeof(fsm_layout<const transition*, const hook*, const hook*>),
+              "non-empty tables are referenced (#164)");
 
 static_assert(sizeof(metl::lookup_table<std::uint32_t, std::uint32_t, 0>) == 1,
               "an empty table holds no entry");
