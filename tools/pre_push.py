@@ -31,9 +31,9 @@ an untracked file would be tested here and be missing on CI.
      (tools/check_amalgamation.py), as the `amalgamation` job does.
   7. clang-tidy, as a DELTA: the same local binary over the merge-base with
      origin/main and over this tree, failing if any check fires more often
-     in a file than it did. CI's absolute `--max` cannot be checked here -- the count depends on
-     the clang-tidy version -- but a change that adds findings adds them under
-     any version. Skipped, and said so, when no clang-tidy is installed.
+     in a file than it did. CI's baseline (tools/clang_tidy_baseline.txt)
+     cannot be checked here -- the findings depend on the clang-tidy version
+     -- but a change that adds findings adds them under any version. Skipped, and said so, when no clang-tidy is installed.
   8. every TU under a consumer's warning flags, as the `consumer-warnings`
      job does. The flags and the compiler/standard matrix are read from
      ci.yml, so there is one list.

@@ -28,24 +28,38 @@ Size the backlog off the distinct count. The raw number makes a day of work
 look like a rewrite.
 
 Usage:
-    tools/clang_tidy_report.py [-p BUILD_DIR] [--max N] [--clang-tidy PATH]
+    tools/clang_tidy_report.py [-p BUILD_DIR] [--baseline FILE] [--clang-tidy PATH]
 
     -p BUILD_DIR     directory holding compile_commands.json (default: build)
-    --max N          exit 1 if the distinct-finding count is not exactly N. This is
-                     the ratchet for promoting clang-tidy from advisory to
-                     blocking: set it to today's count, and it can only go down.
-                     A count under N fails too, so the change that removes a
-                     finding lowers N, and the slack is never room for a new one.
+    --baseline FILE  exit 1 unless the findings are exactly the ones FILE
+                     accepts (tools/clang_tidy_baseline.txt in CI). A finding
+                     FILE does not list fails, and so does a listed one that no
+                     longer occurs: the change that fixes a finding deletes its
+                     line, so the file never holds room for a new one.
+    --write-baseline FILE
+                     write the findings of this run to FILE in baseline form
     --clang-tidy P   clang-tidy binary (default: clang-tidy on PATH)
-    --self-test      check the failure classification against fixed outputs
+    --self-test      check the comparison and the failure classification
+                     against fixed outputs
+
+Why a list, not a count: a count passes a change that fixes one finding and
+adds another, and says nothing about which findings are accepted. The list
+names each one. A finding is keyed by file, message and check names, without
+its line and column, so an edit above it does not churn the file; the same
+key occurring twice in a file is counted, and the count is part of the entry.
+A fix that changes a finding's message (a field list that loses a name) reads
+as one entry gone and one new, and the baseline diff then shows exactly that.
+
+The findings depend on the clang-tidy version: a newer binary knows more
+checks. The baseline is CI's (ubuntu-26.04's clang-tidy); a local run with
+another version will not match it, which is why tools/pre_push.py compares
+two local runs instead. Regenerate the file in the change that moves CI's
+clang-tidy, so its diff shows what the new version adds.
 
 A header clang-tidy could not analyse -- a compiler error, or a run that
-failed outright -- is a failure whatever the budget says. It contributes no
-findings, so it would otherwise read as a clean header, and a toolchain change
-that broke every header would pass the ratchet at zero.
-
-Note that the count is clang-tidy-version dependent -- a newer binary knows
-more checks. Pin the version wherever you pin the budget.
+failed outright -- is a failure whatever the baseline says. It contributes no
+findings, so it would otherwise read as a clean header: its entries would
+read as fixed, and a header with none would hide its new findings.
 """
 
 import argparse
@@ -67,7 +81,7 @@ def tally(raw):
     """(distinct findings, raw finding lines, unparsed warning lines) of
     clang-tidy's combined output. A warning line FINDING does not recognise --
     a path with a space, a format a new clang-tidy prints -- would otherwise
-    drop out of the count, and a count of zero passes any budget."""
+    drop out of the comparison, and its finding with it."""
     lines = [line.replace(f"{REPO}/", "") for line in raw.splitlines()]
     findings = [line for line in lines if FINDING.match(line)]
     unparsed = [line for line in lines if WARNING.search(line) and not FINDING.match(line)]
@@ -91,25 +105,113 @@ def unanalysed(header, returncode, stdout, stderr):
     return None
 
 
-def grade(count, budget):
-    """(exit code, lines) for `count` distinct findings against --max `budget`."""
-    if count > budget:
-        return 1, [f"FAIL: {count} distinct findings exceeds the budget of {budget}."]
-    if count < budget:
-        return 1, [f"FAIL: {count} distinct findings, under the budget of {budget}. "
-                   f"Lower --max to {count} in this change, or the slack is room "
-                   f"for a new finding to arrive unseen."]
-    return 0, [f"OK: {count} distinct findings, at the budget of {budget}."]
+LOCATION = re.compile(r":\d+:\d+: warning: ")
+BASELINE_LINE = re.compile(r"^(\d+) (\S.*)$")
+
+
+def key(finding):
+    """`finding` without its line and column: what a baseline entry names."""
+    return LOCATION.sub(": warning: ", finding, count=1)
+
+
+def keyed(distinct):
+    """The distinct findings counted per key."""
+    return collections.Counter(key(line) for line in distinct)
+
+
+def read_baseline(text):
+    """(Counter of key -> count, malformed lines) of a baseline file's text.
+    A line is `<count> <key>`; blank lines and `#` comments are skipped. A
+    malformed line is reported, not skipped, as a dropped entry would
+    turn its findings into new ones with no hint why."""
+    entries, malformed = collections.Counter(), []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = BASELINE_LINE.match(line)
+        if not match or int(match.group(1)) < 1 or match.group(2) in entries:
+            malformed.append(f"line {number}: {line}")
+            continue
+        entries[match.group(2)] = int(match.group(1))
+    return entries, malformed
+
+
+BASELINE_HEADER = """\
+# clang-tidy findings accepted in METL's public headers, as CI's clang-tidy
+# reports them (tools/clang_tidy_report.py --baseline; the format and the
+# rules are in that script's docstring). One entry per file, message and
+# check, without line numbers: `<count> <file>: warning: <message> [check]`.
+#
+# The CI job fails on a finding not listed here, and on an entry whose
+# finding is gone or occurs a different number of times. The change that
+# fixes a finding deletes or lowers its entry; a change that must add one
+# says why in its description.
+"""
+
+
+def write_baseline(entries):
+    """The text of a baseline file holding `entries` (key -> count)."""
+    return BASELINE_HEADER + "".join(f"{count} {name}\n" for name, count in sorted(entries.items()))
+
+
+def compare(found, accepted):
+    """(exit code, lines) for the keyed findings `found` against the baseline
+    `accepted`. Every key whose count differs is named, with the baseline line
+    to write: the clang-tidy CI runs is often not the one installed locally,
+    so the fix has to be readable from this output alone."""
+    new = sorted(name for name in found if found[name] > accepted[name])
+    gone = sorted(name for name in accepted if found[name] < accepted[name])
+    if not new and not gone:
+        return 0, [f"OK: {sum(found.values())} findings, exactly the {len(accepted)} "
+                   "baseline entries."]
+    lines = []
+    if new:
+        lines.append(f"FAIL: {len(new)} finding(s) the baseline does not accept. Fix them, "
+                     "or add the line and say why in the change:")
+        lines += [f"  {found[name]} {name}    (baseline: {accepted[name] or 'absent'})" for name in new]
+    if gone:
+        lines.append(f"FAIL: {len(gone)} baseline entr{'y' if len(gone) == 1 else 'ies'} "
+                     "occur less often than listed. Lower or delete them in this change, "
+                     "or the slack is room for a new finding to arrive unseen:")
+        lines += [f"  {found[name]} {name}    (baseline: {accepted[name]})" if found[name]
+                  else f"  delete: {accepted[name]} {name}" for name in gone]
+    return 1, lines
 
 
 def self_test():
-    for count, budget, want in ((5, 5, 0), (6, 5, 1), (4, 5, 1)):
-        code, lines = grade(count, budget)
+    a = "include/metl/a.hpp: warning: w [readability-x]"
+    b = "include/metl/b.hpp: warning: v [bugprone-y]"
+    accepted = collections.Counter({a: 2, b: 1})
+    for found, want, why in (
+            ({a: 2, b: 1}, 0, "the baseline exactly"),
+            ({a: 2, b: 1, "include/metl/c.hpp: warning: u [misc-q]": 1}, 1, "a new key"),
+            ({a: 3, b: 1}, 1, "a key occurring more often"),
+            ({a: 1, b: 1}, 1, "a key occurring less often"),
+            ({a: 2}, 1, "a key that is gone"),
+            ({a: 2, "include/metl/b.hpp: warning: v2 [bugprone-y]": 1}, 1,
+             "one fixed and one new: the swap a count passes")):
+        code, lines = compare(collections.Counter(found), accepted)
         if code != want:
-            print(f"self-test FAILED: {count} findings against --max {budget} gave exit {code}")
+            print(f"self-test FAILED: {why} gave exit {code}, expected {want}")
             return 1
-    if not any("--max to 4 " in line for line in grade(4, 5)[1]):
-        print("self-test FAILED: a count under --max did not name the number to record")
+    _, lines = compare(collections.Counter({a: 2}), accepted)
+    if f"  delete: 1 {b}" not in lines:
+        print(f"self-test FAILED: a gone entry did not name the line to delete: {lines}")
+        return 1
+    _, lines = compare(collections.Counter({a: 1, b: 1}), accepted)
+    if not any(line.startswith(f"  1 {a}") for line in lines):
+        print(f"self-test FAILED: a lowered entry did not give its new line: {lines}")
+        return 1
+    if key("include/metl/a.hpp:12:3: warning: w [readability-x]") != a:
+        print("self-test FAILED: the key kept the line and column")
+        return 1
+    text = write_baseline(accepted)
+    if read_baseline(text) != (accepted, []):
+        print("self-test FAILED: a written baseline did not read back as written")
+        return 1
+    _, malformed = read_baseline(f"# c\n\n0 {a}\n2{a}\n1 {b}\n1 {b}\n")
+    if len(malformed) != 3:
+        print(f"self-test FAILED: malformed baseline lines not all reported: {malformed}")
         return 1
     cases = [
         (("a.hpp", 0, "", ""), False),
@@ -141,7 +243,8 @@ def self_test():
     if unparsed != ["/dir with space/c.hpp:5:6: warning: u [misc-q]"]:
         print(f"self-test FAILED: an unparsable warning line was not reported: {unparsed}")
         return 1
-    print(f"self-test passed: a count over or under --max fails; {len(cases)} clang-tidy outcomes classified, "
+    print(f"self-test passed: a new, a gone, a more or less frequent and a swapped finding fail "
+          f"against the baseline; {len(cases)} clang-tidy outcomes classified, "
           "including a compiler error, a missing include and a killed run; findings are "
           "deduplicated, and a warning line that cannot be parsed is reported")
     return 0
@@ -151,7 +254,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-p", dest="build_dir", default="build")
-    parser.add_argument("--max", type=int, default=None)
+    parser.add_argument("--baseline", type=Path, default=None)
+    parser.add_argument("--write-baseline", type=Path, default=None)
     parser.add_argument("--clang-tidy", default="clang-tidy")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
@@ -213,9 +317,19 @@ def main():
             print(f"  {reason}")
         return 2
 
-    if args.max is not None:
+    if args.write_baseline is not None:
+        args.write_baseline.write_text(write_baseline(keyed(distinct)))
+        print(f"\nwrote {args.write_baseline}")
+    if args.baseline is not None:
+        accepted, malformed = read_baseline(args.baseline.read_text())
         print()
-        code, lines = grade(len(distinct), args.max)
+        if malformed:
+            print(f"FAIL: {args.baseline} has {len(malformed)} malformed line(s); "
+                  "an entry is `<count> <key>`, counted at least once, each key once:")
+            for line in malformed:
+                print(f"  {line}")
+            return 2
+        code, lines = compare(keyed(distinct), accepted)
         for line in lines:
             print(line)
         return code
