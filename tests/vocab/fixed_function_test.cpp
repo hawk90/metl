@@ -165,6 +165,13 @@ int main() {
   // An oversized callable is a compile error (#164); fits<> answers the question.
   static_assert(!metl::fixed_function<int(int), 16>::fits<too_large>);
   static_assert(metl::fixed_function<int(int), 64>::fits<too_large>);
+  // The constructors and operator= say so to traits and overload resolution,
+  // so generic code can pick another path instead of a hard error.
+  static_assert(!std::is_constructible_v<metl::fixed_function<int(int), 16>, too_large>);
+  static_assert(!std::is_convertible_v<too_large, metl::fixed_function<int(int), 16>>);
+  static_assert(!std::is_assignable_v<metl::fixed_function<int(int), 16>&, too_large>);
+  static_assert(std::is_constructible_v<metl::fixed_function<int(int), 64>, too_large>);
+  static_assert(std::is_assignable_v<metl::fixed_function<int(int), 64>&, too_large>);
 
   // ---- nullptr comparison --------------------------------------------------
   metl::fixed_function<int(int), 16> empty;
@@ -311,6 +318,8 @@ int main() {
       int operator()(int v) const { return v; }
     };
     static_assert(!metl::fixed_any_invocable<int(int), 16>::fits<big_move_only>);
+    static_assert(!std::is_constructible_v<metl::fixed_any_invocable<int(int), 16>, big_move_only>);
+    static_assert(!std::is_assignable_v<metl::fixed_any_invocable<int(int), 16>&, big_move_only>);
   }
 
   // ---- fixed_any_invocable: noexcept signature -----------------------------

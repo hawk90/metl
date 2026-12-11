@@ -2,7 +2,9 @@
 //
 // The size of a callable is known at compile time, yet an oversized one used to
 // be refused at run time: the converting constructor and assign asserted, and
-// at METL_HARDENING=0 `f = big{}` silently kept the old target (#164).
+// at METL_HARDENING=0 `f = big{}` silently kept the old target (#164). The
+// constructor and operator= now drop out of overload resolution, as traits
+// see; assign names the reason.
 
 #include <metl/fixed_function.hpp>
 
@@ -21,6 +23,6 @@ inline int control() {
 #ifdef METL_COMPILE_FAIL
 inline void stores_an_oversized_callable() {
   metl::fixed_any_invocable<int(), 16> f;
-  f = big{};
+  f.assign(big{});
 }
 #endif

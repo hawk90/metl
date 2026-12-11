@@ -146,6 +146,11 @@ struct is_storable_callable
     : std::bool_constant<alignof(F) <= alignof(std::max_align_t) && std::is_nothrow_move_constructible_v<F>> {
 };
 
+// The size condition, kept out of is_storable_callable so that assign can
+// static_assert it with its own message, as it does the others.
+template <typename F, std::size_t Capacity>
+struct fits_capacity : std::bool_constant<sizeof(F) <= Capacity> {};
+
 // Per-callable ops tables, specialized on noexcept-ness because a function
 // pointer of `R(...) noexcept` is not convertible to `R(...)` in initializer
 // lists.
@@ -558,7 +563,7 @@ class fixed_any_invocable_impl {
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
-/// @warning A callable larger than `Capacity` fails to compile (#164); `fits<F>`
+/// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
 ///          answers the question at compile time. Alignment stricter than std::max_align_t fails a
 ///          static_assert.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
@@ -605,7 +610,8 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -633,7 +639,8 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -709,7 +716,8 @@ class fixed_function<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -737,7 +745,8 @@ class fixed_function<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -819,7 +828,7 @@ inline void swap(fixed_function<Sig, Cap>& lhs, fixed_function<Sig, Cap>& rhs) n
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
-/// @warning A callable larger than `Capacity` fails to compile (#164); `fits<F>`
+/// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
 ///          answers the question at compile time.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
 ///       another signature or capacity gives an empty one, as `std::function`
@@ -866,7 +875,8 @@ class fixed_any_invocable<R(Args...), Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -894,7 +904,8 @@ class fixed_any_invocable<R(Args...), Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -970,7 +981,8 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -998,7 +1010,8 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
