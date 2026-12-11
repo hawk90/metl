@@ -327,6 +327,29 @@ void converting_constructor() {
   const metl::expected<from_anything, int> from_derived(derived);
   CHECK(from_derived.has_value());
 }
+// Assigning an unexpected selects the error assignment from every value
+// category, not only from a const lvalue or an rvalue.
+void unexpected_assignment() {
+  metl::unexpected<int> mutable_error(7);
+  const metl::unexpected<int> const_error(8);
+  metl::expected<from_anything, int> target(metl::in_place, 0);
+  CHECK(target.has_value());
+  target = mutable_error;
+  CHECK(!target.has_value() && target.error() == 7);
+  target = from_anything(0);
+  target = const_error;
+  CHECK(!target.has_value() && target.error() == 8);
+  target = from_anything(0);
+  target = std::move(mutable_error);
+  CHECK(!target.has_value() && target.error() == 7);
+  target = from_anything(0);
+  target = static_cast<const metl::unexpected<int>&&>(const_error);
+  CHECK(!target.has_value() && target.error() == 8);
+  // A class derived from unexpected is a value, as for the constructor.
+  derived_unexpected derived(9);
+  target = derived;
+  CHECK(target.has_value());
+}
 }  // namespace
 
 int main() {
@@ -752,6 +775,7 @@ int main() {
   run_lifetime_checks();
   run_explicit_conversion_checks();
   converting_constructor();
+  unexpected_assignment();
 #if METL_DETAIL_CONSTEXPR_LIFETIME
   // ------- C++20: created, read and destroyed in a constant expression (#430)
   {

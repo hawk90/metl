@@ -1048,8 +1048,12 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   /// @brief Assigns a value, switching to the value state if needed.
   /// @param value The value forwarded into the contained `T`.
+  /// @note Not for an `unexpected<G>` of any constness, as for `std::expected`:
+  ///       that goes to the error assignments even when `T` is built from
+  ///       anything.
   template <typename U = T,
             typename = std::enable_if_t<!std::is_same_v<std::decay_t<U>, expected> &&
+                                        !detail::is_metl_unexpected<std::decay_t<U>>::value &&
                                         std::is_constructible_v<T, U> && std::is_assignable_v<T&, U>>>
   expected& operator=(U&& value) {
     assign_value_or_rebind(std::forward<U>(value));
