@@ -31,11 +31,16 @@ METL_DETAIL_ABI_BEGIN
 namespace detail {
 
 /// @brief True while the call is being constant-evaluated. False where the
-///        compiler cannot tell, which only costs constant initialization.
+///        compiler cannot tell. GCC 9+, Clang 9+ and MSVC 19.25+ can, so every
+///        compiler METL supports; bitfield's too-wide check relies on it.
+///
+/// GCC 9 has the builtin but not `__has_builtin`, so it is named by version.
 METL_NODISCARD constexpr bool in_constant_evaluation() noexcept {
 #ifdef __cpp_lib_is_constant_evaluated
   return std::is_constant_evaluated();
 #elif METL_HAS_BUILTIN(__builtin_is_constant_evaluated) || METL_COMPILER_MSVC_VERSION >= 1925
+  return __builtin_is_constant_evaluated();
+#elif METL_COMPILER_GCC && defined(__GNUC__) && __GNUC__ >= 9
   return __builtin_is_constant_evaluated();
 #else
   return false;
