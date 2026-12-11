@@ -78,7 +78,7 @@ NOT_RECORDED = {
     "metl.hpp": "the umbrella: it only includes the others",
     "optimization.hpp": "macros only",
     "register_access.hpp": "functions only",
-    "type_traits.hpp": "traits, and storage_for, whose size is its T's",
+    "type_traits.hpp": "remove_cvref_t, and storage_for, whose size is its T's",
     "wait.hpp": "functions only",
 }
 

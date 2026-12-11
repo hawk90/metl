@@ -5,7 +5,8 @@
 //     has_value() became the stored value (an empty optional<int> gave an
 //     engaged optional<bool> holding false). Refused now.
 //   * optional<const T> did not compile: placement new needed a const T* as
-//     void*. It constructs, assigns by replacing, and value_or drops the const.
+//     void*. It constructs, and value_or drops the const. Like std::optional's,
+//     it is not assignable (#561): emplace or reset replace the value.
 
 #include "metl_check.hpp"
 
@@ -32,18 +33,21 @@ struct point {
 };
 
 void optional_of_const() {
+  static_assert(!std::is_copy_assignable_v<metl::optional<const int>>, "std's rule: T must be assignable");
+  static_assert(!std::is_move_assignable_v<metl::optional<const int>>, "");
+  static_assert(!std::is_assignable_v<metl::optional<const int>&, int>, "");
+  static_assert(std::is_copy_constructible_v<metl::optional<const int>>, "copying still works");
   metl::optional<const int> a(3);
-  metl::optional<const int> b;
-  b = a;  // empty: constructs
+  metl::optional<const int> b(a);
   CHECK(b.has_value());
   CHECK_EQ(*b, 3);
-  b = metl::optional<const int>(5);  // engaged: a const int cannot be assigned, so it is replaced
+  b.emplace(5);  // the way to replace a const value
   CHECK_EQ(*b, 5);
   static_assert(std::is_same_v<decltype(a.value_or(0)), int>, "value_or returns the unqualified type");
   CHECK_EQ(metl::optional<const int>().value_or(7), 7);
 
   metl::optional<const point> p(point{1});
-  p = point{2};
+  p.emplace(point{2});
   CHECK_EQ(p->x, 2);
   p.reset();
   CHECK(!p.has_value());

@@ -376,32 +376,32 @@ class static_unordered_set
 
   // ---- Heterogeneous lookup overloads ----
   template <typename K,
-            typename = enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
-                                   !std::is_same_v<decay_t<K>, key_type>>>
+            typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD bool contains(const K& key) const noexcept(lookup_cannot_throw<K>) {
     return find_existing_index(key) != npos;
   }
 
   template <typename K,
-            typename = enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
-                                   !std::is_same_v<decay_t<K>, key_type>>>
+            typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator find(const K& key) noexcept(lookup_cannot_throw<K>) {
     const size_type index = find_existing_index(key);
     return iterator(this, index == npos ? bucket_count : index, detail::at_slot);
   }
 
   template <typename K,
-            typename = enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
-                                   !std::is_same_v<decay_t<K>, key_type>>>
+            typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator find(const K& key) const noexcept(lookup_cannot_throw<K>) {
     const size_type index = find_existing_index(key);
     return const_iterator(this, index == npos ? bucket_count : index, detail::at_slot);
   }
 
   template <typename K,
-            typename = enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
-                                   !std::is_same_v<decay_t<K>, key_type> &&
-                                   !std::is_convertible_v<const K&, const_iterator>>>
+            typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type> &&
+                                        !std::is_convertible_v<const K&, const_iterator>>>
   bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
     const size_type index = find_existing_index(key);
     if (index == npos) {

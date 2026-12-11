@@ -99,13 +99,12 @@ static_assert(std::is_trivially_copyable_v<metl::optional<pod>>);
 static_assert(!std::is_trivially_copyable_v<metl::optional<counted>>);
 static_assert(!std::is_trivially_destructible_v<metl::optional<counted>>);
 
-// A const T stays trivially copy constructible and destructible. Its assignment
-// replaces the object, so it is user-provided (std::optional<const int> has
-// none at all; METL keeps the replacement).
+// A const T stays trivially copy constructible and destructible, and has no
+// assignment, as std::optional<const int> (#561).
 static_assert(std::is_trivially_copy_constructible_v<metl::optional<const int>>);
 static_assert(std::is_trivially_destructible_v<metl::optional<const int>>);
-static_assert(std::is_copy_assignable_v<metl::optional<const int>>);
-static_assert(!std::is_trivially_copy_assignable_v<metl::optional<const int>>);
+static_assert(!std::is_copy_assignable_v<metl::optional<const int>>);
+static_assert(!std::is_move_assignable_v<metl::optional<const int>>);
 
 // The layers add no members.
 static_assert(sizeof(metl::optional<int>) == sizeof(std::optional<int>));
@@ -186,11 +185,11 @@ int main() {
     CHECK(b->value == 101);
   }
 
-  // A const T is replaced, not assigned.
+  // A const T is not assigned; emplace replaces it.
   {
     metl::optional<const int> a(1);
-    metl::optional<const int> b(2);
-    a = b;
+    const metl::optional<const int> b(2);
+    a.emplace(*b);
     CHECK(*a == 2);
   }
 

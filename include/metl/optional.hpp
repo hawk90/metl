@@ -41,10 +41,10 @@ namespace detail {
 /// @note Callers should strip cv/ref (e.g. via `remove_cvref_t`) before probing,
 /// since only the bare specialization matches.
 template <typename T>
-struct is_metl_optional : false_type {};
+struct is_metl_optional : std::false_type {};
 
 template <typename U>
-struct is_metl_optional<optional<U>> : true_type {};
+struct is_metl_optional<optional<U>> : std::true_type {};
 
 // ---- Storage layers ---------------------------------------------------------
 //
@@ -113,16 +113,12 @@ struct optional_storage_common {
     detail::destroy_at(data());
   }
 
+  // Every caller is constrained on std::is_assignable_v<T&, U> (#561).
   template <typename U>
   void assign_or_construct(U&& value) {
     if (engaged) {
-      if constexpr (std::is_assignable_v<T&, U>) {
-        *data() = std::forward<U>(value);
-        return;
-      } else {
-        // A const T has no assignment: replace the object.
-        destroy_value();
-      }
+      *data() = std::forward<U>(value);
+      return;
     }
 
     construct(std::forward<U>(value));
@@ -240,14 +236,14 @@ struct optional_move_assign<T, false> : optional_copy_assign<T> {
 };
 
 // The layers above, with the operations T does not allow deleted
-// (detail/enable_copy_move.hpp). Copy assignment needs only a copy constructor:
-// a const T is replaced instead of assigned.
+// (detail/enable_copy_move.hpp). Assignment needs T's constructor and its
+// assignment, as std::optional's does, so a const T is not assignable (#561).
 template <typename T>
 using optional_base = enable_copy_move<optional_move_assign<T>,
                                        std::is_copy_constructible_v<T>,
-                                       std::is_copy_constructible_v<T>,
+                                       std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>,
                                        std::is_move_constructible_v<T>,
-                                       std::is_move_constructible_v<T>>;
+                                       std::is_move_constructible_v<T> && std::is_move_assignable_v<T>>;
 
 }  // namespace detail
 
@@ -265,8 +261,10 @@ using optional_base = enable_copy_move<optional_move_assign<T>,
 /// @par Reference invalidation
 /// A reference to the value stays valid until that object ends: `reset`,
 /// `= nullopt`, `emplace` (which replaces it), assigning an empty optional, or
-/// destruction. Assigning a value while engaged assigns to the same object,
-/// except for a `const T`, which cannot be assigned and is replaced.
+/// destruction. Assigning a value while engaged assigns to the same object.
+/// Like `std::optional`, an optional is assignable only when `T` is both
+/// constructible and assignable from the source: `optional<const int>` is not;
+/// use `emplace` or `= nullopt`.
 ///
 /// @tparam T The contained value type.
 /// @note Accessors like `value()`, `operator*`, and `operator->` ASSERT (abort
@@ -321,14 +319,16 @@ class optional : detail::optional_base<T> {
   ///       for an `E` with an explicit `E(int)` does not; write `optional<E> o(1);`.
   // Two overloads stand for C++20's `explicit(!std::is_convertible_v<U, T>)`,
   // in every standard, so the class is one definition under -std=c++17 and 20.
-  template <typename U = T, std::enable_if_t<converts_from_v<U> && std::is_convertible_v<U, T>, int> = 0>
+  template <typename U = std::remove_cv_t<T>,
+            std::enable_if_t<converts_from_v<U> && std::is_convertible_v<U, T>, int> = 0>
   constexpr optional(U&& v) {
     construct(std::forward<U>(v));
   }
 
   /// @brief Constructs an engaged optional by forwarding a value into `T`; the
   ///        explicit form, for a `U` that converts to `T` only explicitly.
-  template <typename U = T, std::enable_if_t<converts_from_v<U> && !std::is_convertible_v<U, T>, int> = 0>
+  template <typename U = std::remove_cv_t<T>,
+            std::enable_if_t<converts_from_v<U> && !std::is_convertible_v<U, T>, int> = 0>
   constexpr explicit optional(U&& v) {
     construct(std::forward<U>(v));
   }
@@ -372,11 +372,11 @@ class optional : detail::optional_base<T> {
   ///       served by the converting constructor plus move assignment, and the exclusion is what
   ///       makes `o = {}` RESET a scalar optional: otherwise `{}` binds to `U = T` here and
   ///       engages it with `T{}`.
-  template <typename U = T,
-            typename = std::enable_if_t<!std::is_same_v<std::decay_t<U>, optional> &&
-                                        !(std::is_scalar_v<T> && std::is_same_v<T, std::decay_t<U>>) &&
-                                        !bool_from_optional_v<U> && std::is_constructible_v<T, U> &&
-                                        std::is_assignable_v<T&, U>>>
+  template <typename U = std::remove_cv_t<T>,
+            typename = std::enable_if_t<
+                !std::is_same_v<std::decay_t<U>, optional> &&
+                !(std::is_scalar_v<T> && std::is_same_v<std::remove_cv_t<T>, std::decay_t<U>>) &&
+                !bool_from_optional_v<U> && std::is_constructible_v<T, U> && std::is_assignable_v<T&, U>>>
   optional& operator=(U&& value) {
     assign_or_construct(std::forward<U>(value));
     return *this;
