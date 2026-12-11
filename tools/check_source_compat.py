@@ -60,6 +60,18 @@ _TRY_INSERT_BOOL = ("it compares fixed_vector::try_insert or positional try_empl
                     "makes them return bool, as every sequence try_ form does, because an empty insert "
                     "at end() succeeded and returned end() too")
 
+# The #164 API breaks, one reason per surface an old file touched.
+_TYPED_DETACH = ("it passes a pointer to scheduler::detach or is_attached; #164 makes them take the "
+                 "task, because a pointer named another address than attach_stepper stored for a "
+                 "task whose stepper base was not first, and detach returned false; the pointer forms "
+                 "are detach_raw and is_attached_raw")
+_LISTENER_ID = ("it builds an event_dispatcher::listener_id from an integer or reads its value; #164 "
+                "makes the id opaque, so only the dispatcher issues one")
+_TRY_ASSIGN = ("it calls fixed_function or fixed_any_invocable::try_assign; #164 rejects an oversized "
+               "callable at compile time, removes try_assign and adds fits<F>")
+_OVERSIZED_CALLABLE = ("it stores a callable larger than Capacity and expects an assert; #164 makes that "
+                       "a compile error")
+
 # {tag: {old test source or ctest name: "why it may break (#issue)"}}
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
                    "spelled once, as metl::version_* and METL_VERSION_* in config.hpp")
@@ -162,29 +174,6 @@ EXPECTED_BREAKS = {
         "fuzz/fuzz_unordered_set.cpp": _FIND_AND_INSERT,
         "tests/bits/hash_by_value_test.cpp": _FIND_ITERATOR,
         "tests/conformance/conformance_alias_test.cpp": _FIND_ITERATOR,
-        "tests/containers/associative_conversion_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/container_edges_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/container_swap_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/contract_edges_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/flat_map_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/flat_set_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/lookup_table_test.cpp": _FIND_ITERATOR,
-        "tests/containers/recoverable_api_test.cpp": _FIND_AND_INSERT + "; and " + _TRY_INSERT_BOOL,
-        "tests/containers/static_unordered_map_emplace_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/static_unordered_map_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/static_unordered_set_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/throwing_element_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_erase_iteration_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_reclaim_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_wide_key_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
-        "tests/core/harden_floor_memory_test.cpp": _FIND_AND_INSERT,
-        "tests/core/hostile_types_test.cpp": _FIND_ITERATOR,
-        "tests/vocab/expected_test.cpp": "it calls unexpected::value(), a non-std alias of error() that #561 removes",
-        "tests/vocab/optional_triviality_test.cpp": "it asserts optional<const int> is copy-assignable and assigns one; #561 makes optional assignable only when T is, as std::optional",
-        "tests/vocab/vocab_assignment_test.cpp": "it assigns optional<const int> and optional<const point>; #561 makes optional assignable only when T is, as std::optional",
-        "tests/vocab/type_traits_test.cpp": "it tests metl::enable_if_t, is_same_v and the other std aliases, which #561 removes from type_traits.hpp",
-        "tests/containers/container_assert_trips_test.cpp": "it forged a flat_map and a flat_set iterator one byte into an element by reinterpret_cast from a pointer; #162 makes the flat iterator a class, so that position cannot be formed, and the stride check it tripped is gone",
         "tests/conformance/conformance_capacity_test.cpp": _INSERT_PAIR,
         "tests/conformance/conformance_copy_test.cpp": _INSERT_PAIR,
         "tests/conformance/conformance_move_test.cpp": _INSERT_PAIR,
@@ -194,12 +183,45 @@ EXPECTED_BREAKS = {
         "tests/conformance/conformance_std_parity_test.cpp": _INSERT_PAIR,
         "tests/conformance/conformance_throwing_test.cpp": _INSERT_PAIR,
         "tests/containers/alias_insert_test.cpp": _INSERT_PAIR,
+        "tests/containers/associative_conversion_test.cpp": _FIND_AND_INSERT,
         "tests/containers/associative_erase_iterator_test.cpp": _INSERT_PAIR,
+        "tests/containers/container_assert_trips_test.cpp": "it forged a flat_map and a flat_set iterator one byte into an element by reinterpret_cast from a pointer; #162 makes the flat iterator a class, so that position cannot be formed, and the stride check it tripped is gone",
+        "tests/containers/container_edges_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/container_swap_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/contract_edges_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/flat_map_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/flat_set_test.cpp": _FIND_AND_INSERT,
         "tests/containers/functor_ebo_test.cpp": _INSERT_PAIR,
+        "tests/containers/lookup_table_test.cpp": _FIND_ITERATOR,
         "tests/containers/moved_from_contract_test.cpp": _INSERT_PAIR,
         "tests/containers/operation_count_test.cpp": _INSERT_PAIR,
+        "tests/containers/recoverable_api_test.cpp": _FIND_AND_INSERT + "; and " + _TRY_INSERT_BOOL,
         "tests/containers/recoverable_unchanged_test.cpp": _INSERT_PAIR,
+        "tests/containers/static_unordered_map_emplace_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/static_unordered_map_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/static_unordered_set_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/throwing_element_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/unordered_erase_iteration_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/unordered_reclaim_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/unordered_wide_key_test.cpp": _FIND_AND_INSERT,
+        "tests/containers/zero_capacity_test.cpp": _LISTENER_ID,
+        "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
+        "tests/control/control_contracts_test.cpp": _TYPED_DETACH,
+        "tests/control/coro_scheduler_reentrancy_test.cpp": _TYPED_DETACH,
+        "tests/control/coro_scheduler_test.cpp": _TYPED_DETACH,
+        "tests/control/event_dispatcher_reentrancy_test.cpp": _LISTENER_ID,
+        "tests/control/event_dispatcher_test.cpp": _LISTENER_ID,
+        "tests/control/r1_forms_test.cpp": _TYPED_DETACH,
+        "tests/core/harden_floor_memory_test.cpp": _FIND_AND_INSERT,
+        "tests/core/hostile_types_test.cpp": _FIND_ITERATOR,
         "tests/vocab/callable_as_functor_test.cpp": _INSERT_PAIR,
+        "tests/vocab/expected_test.cpp": "it calls unexpected::value(), a non-std alias of error() that #561 removes",
+        "tests/vocab/fixed_function_null_test.cpp": _TRY_ASSIGN,
+        "tests/vocab/fixed_function_test.cpp": _TRY_ASSIGN,
+        "tests/vocab/optional_triviality_test.cpp": "it asserts optional<const int> is copy-assignable and assigns one; #561 makes optional assignable only when T is, as std::optional",
+        "tests/vocab/type_traits_test.cpp": "it tests metl::enable_if_t, is_same_v and the other std aliases, which #561 removes from type_traits.hpp",
+        "tests/vocab/vocab_assert_trips_test.cpp": _OVERSIZED_CALLABLE,
+        "tests/vocab/vocab_assignment_test.cpp": "it assigns optional<const int> and optional<const point>; #561 makes optional assignable only when T is, as std::optional",
     },
 }
 
