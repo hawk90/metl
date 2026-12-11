@@ -13,6 +13,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
+#include "metl/detail/constant_init.hpp"
 #include "metl/detail/low_bits.hpp"
 
 #include <cstddef>
@@ -21,6 +22,12 @@
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
+
+namespace detail {
+// Not constexpr, on purpose: a constant evaluation that reaches this call is
+// not a constant expression, so a too-wide constant value fails to compile.
+inline void bitfield_value_too_wide() noexcept {}
+}  // namespace detail
 
 /// @brief Compile-time bitfield packed into an unsigned integer for register-style access.
 /// @tparam Lsb Bit position of the field's least significant bit within the storage word.
@@ -57,18 +64,38 @@ struct bitfield {
     return static_cast<T>((value & mask) >> Lsb);
   }
 
+  /// @brief True if `field_val` fits in `Width` bits, so `insert` and `encode` keep it whole.
+  METL_NODISCARD static constexpr bool fits(T field_val) noexcept {
+    // A mask, not `field_val <= max`: for a full-width field that comparison is
+    // always true, which GCC's -Wtype-limits reports.
+    return static_cast<T>(field_val & static_cast<T>(~detail::low_bits<T>(Width))) == T{0};
+  }
+
   /// @brief Returns `value` with this field replaced by `field_val`.
   /// @param value The existing storage word.
-  /// @param field_val The right-aligned field value to write (bits above `Width` are masked off).
+  /// @param field_val The right-aligned field value to write.
   /// @return The updated storage word.
+  /// @note A `field_val` wider than `Width` bits is a compile error where the call is constant-evaluated
+  ///       (`constexpr`, `constinit`, a template argument). At run time its bits above `Width` are masked
+  ///       off with no check, so test a run-time value with `fits` first. A namespace-scope `const`
+  ///       (not `constexpr`) word initialized with a too-wide value is not an error: it is initialized
+  ///       at run time instead, masked.
   METL_NODISCARD static constexpr T insert(T value, T field_val) noexcept {
+    if (detail::in_constant_evaluation() && !fits(field_val)) {
+      detail::bitfield_value_too_wide();
+    }
     return static_cast<T>((value & static_cast<T>(~mask)) | (static_cast<T>(field_val << Lsb) & mask));
   }
 
   /// @brief Shifts and masks a right-aligned value into this field's position (no other bits set).
   /// @param field_val The right-aligned field value to encode.
   /// @return A storage word containing only this field's bits.
+  /// @note A too-wide `field_val` is handled as by `insert`: a compile error where constant-evaluated,
+  ///       masked off at run time.
   METL_NODISCARD static constexpr T encode(T field_val) noexcept {
+    if (detail::in_constant_evaluation() && !fits(field_val)) {
+      detail::bitfield_value_too_wide();
+    }
     return static_cast<T>(static_cast<T>(field_val << Lsb) & mask);
   }
 
