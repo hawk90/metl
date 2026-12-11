@@ -61,6 +61,8 @@ _TRY_INSERT_BOOL = ("it compares fixed_vector::try_insert or positional try_empl
                     "at end() succeeded and returned end() too")
 
 # The #164 API breaks, one reason per surface an old file touched.
+_MONOTONIC_NOCOPY = ("it copies a monotonic_buffer; #165 deletes its copy and move, because a copy "
+                     "duplicated the bytes while every pointer handed out still pointed into the source")
 _TYPED_DETACH = ("it passes a pointer to scheduler::detach or is_attached; #164 makes them take the "
                  "task, because a pointer named another address than attach_stepper stored for a "
                  "task whose stepper base was not first, and detach returned false; the pointer forms "
@@ -215,7 +217,8 @@ EXPECTED_BREAKS = {
         "tests/containers/unordered_erase_iteration_test.cpp": _FIND_AND_INSERT,
         "tests/containers/unordered_reclaim_test.cpp": _FIND_AND_INSERT,
         "tests/containers/unordered_wide_key_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/zero_capacity_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
+        "tests/containers/zero_capacity_test.cpp": (_LISTENER_ID + "; and " + _SUBSCRIBE_ID + "; and "
+                                                    + _MONOTONIC_NOCOPY),
         "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
         "tests/control/control_contracts_test.cpp": _TYPED_DETACH + "; and " + _SUBSCRIBE_ID,
         "tests/control/coro_scheduler_reentrancy_test.cpp": _TYPED_DETACH,
