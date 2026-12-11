@@ -159,6 +159,13 @@ CANARY_BYTES = 1024
 # was not taken. flat_map_lookup_walk, whose inserts all append, fell too:
 # 17833 -> 17641, and 19561 -> 19304 on Cortex-M0 (not disassembled).
 # Disassembled with ARM GCC 14.2.rel1.
+# #743 (PR #766, run 48909931929): a round records the task it is polling, and
+# skips one an outer round is polling when it runs nested. Each polled task
+# adds a test of the outer round and a store of the task (cmp, beq, str in the
+# M4 disassembly); the counts rose by 4 per task per round on every core:
+# scheduler_run_once_4 18670 -> 19758 and _16 119578 -> 123738 on M3, M4 and
+# M7, 24523 -> 25675 and 159719 -> 163815 on Cortex-M0, over 64 rounds.
+# Disassembled with ARM GCC 14.2.rel1.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
     "fixed_vector_fill_clear": 1620,
@@ -172,8 +179,8 @@ _V7M_COUNTS = {
     "ring_buffer_push_overwrite": 1288,
     "scheduler_attach_detach_16": 304519,
     "scheduler_attach_detach_4": 39559,
-    "scheduler_run_once_16": 119578,
-    "scheduler_run_once_4": 18670,
+    "scheduler_run_once_16": 123738,
+    "scheduler_run_once_4": 19758,
     "spsc_byte_ring_write_read": 6540,
     "spsc_queue_push_pop": 2697,
     "static_unordered_map_lookup_walk": 42677,
@@ -191,8 +198,8 @@ INSTRUCTION_BUDGETS = {
         "ring_buffer_push_overwrite": 1479,
         "scheduler_attach_detach_16": 395559,
         "scheduler_attach_detach_4": 45610,
-        "scheduler_run_once_16": 159719,
-        "scheduler_run_once_4": 24523,
+        "scheduler_run_once_16": 163815,
+        "scheduler_run_once_4": 25675,
         "spsc_byte_ring_write_read": 8054,
         "spsc_queue_push_pop": 2952,
         "static_unordered_map_lookup_walk": 57215,

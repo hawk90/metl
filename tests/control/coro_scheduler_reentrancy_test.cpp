@@ -50,10 +50,100 @@ bool descend(void* p) noexcept {
   return false;
 }
 
+// ---- Array only: a nested round leaves out the tasks still being polled ----
+// A poll that runs a round of its own scheduler (#743). That round must not
+// enter a task whose poll has not returned -- the caller itself, or a task an
+// outer round is in the poll of -- and polls the others as usual.
+using nest_sched_t = metl::coro::scheduler<4>;
+
+struct nester {
+  nest_sched_t* sched = nullptr;
+  int polls = 0;
+  int depth = 0;
+  int max_depth = 0;
+  bool nest_on_first = false;   // run a round from the first poll
+  bool reattach_first = false;  // detach and attach itself before that round
+  std::size_t inner_result = 99;
+};
+
+bool nest_poll(void* p) noexcept {
+  auto* n = static_cast<nester*>(p);
+  ++n->polls;
+  if (++n->depth > n->max_depth) {
+    n->max_depth = n->depth;
+  }
+  if (n->nest_on_first && n->polls == 1) {
+    if (n->reattach_first) {
+      CHECK(n->sched->detach_raw(n));
+      CHECK(n->sched->try_attach(n, &nest_poll));
+    }
+    n->inner_result = n->sched->run_once();
+  }
+  --n->depth;
+  return true;
+}
+
+void nested_round_skips_running_tasks() {
+  // The task that runs the round is left out of it; another task is polled.
+  {
+    nest_sched_t sched;
+    nester a;
+    nester b;
+    a.sched = &sched;
+    b.sched = &sched;
+    a.nest_on_first = true;
+    CHECK(sched.try_attach(&a, &nest_poll));
+    CHECK(sched.try_attach(&b, &nest_poll));
+    CHECK_EQ(sched.run_once(), std::size_t{2});
+    CHECK_EQ(a.polls, 1);
+    CHECK_EQ(a.max_depth, 1);
+    CHECK_EQ(a.inner_result, std::size_t{1});  // b only
+    CHECK_EQ(b.polls, 2);                      // the nested round, then the outer one
+  }
+  // The same when it detached and attached itself first: a new attachment,
+  // the same task, still running.
+  {
+    nest_sched_t sched;
+    nester a;
+    a.sched = &sched;
+    a.nest_on_first = true;
+    a.reattach_first = true;
+    CHECK(sched.try_attach(&a, &nest_poll));
+    (void)sched.run_once();
+    CHECK_EQ(a.polls, 1);
+    CHECK_EQ(a.max_depth, 1);
+    CHECK_EQ(a.inner_result, std::size_t{0});
+    CHECK(sched.is_attached_raw(&a));
+  }
+  // Two levels: a runs a round, in which b runs one; the innermost round
+  // leaves out both and polls c.
+  {
+    nest_sched_t sched;
+    nester a;
+    nester b;
+    nester c;
+    a.sched = &sched;
+    b.sched = &sched;
+    c.sched = &sched;
+    a.nest_on_first = true;
+    b.nest_on_first = true;
+    CHECK(sched.try_attach(&a, &nest_poll));
+    CHECK(sched.try_attach(&b, &nest_poll));
+    CHECK(sched.try_attach(&c, &nest_poll));
+    (void)sched.run_once();
+    CHECK_EQ(a.polls, 1);
+    CHECK_EQ(a.max_depth, 1);
+    CHECK_EQ(b.max_depth, 1);
+    CHECK_EQ(b.inner_result, std::size_t{1});  // c only: a and b are running
+    CHECK_EQ(a.inner_result, std::size_t{2});  // b and c
+  }
+}
+
 }  // namespace
 
 int main() {
   metl_test::scheduler_contract::reentrancy_contract<metl_test::array_policy>();
+  nested_round_skips_running_tasks();
 
   // try_attach reports false although no task is attached, as its contract
   // says; once the rounds unwind, the numbers are free again.

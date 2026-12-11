@@ -6,6 +6,12 @@ MUTANT = {
     "why": "A number taken mid-round matches a detached snapshot entry, so the "
            "round polls the detached task's stale slot (#310).",
     "kills": "ctest:coro_scheduler_reentrancy_test",
-    "old": """    for (const round_frame* frame = round_; frame != nullptr; frame = frame->outer) {""",
-    "new": """    for (const round_frame* frame = nullptr; frame != nullptr; frame = frame->outer) {""",
+    "old": """    if (holds(attachment)) {
+      return true;
+    }
+    for (const round_frame* frame = round_; frame != nullptr; frame = frame->outer) {""",
+    "new": """    if (holds(attachment)) {
+      return true;
+    }
+    for (const round_frame* frame = nullptr; frame != nullptr; frame = frame->outer) {""",
 }

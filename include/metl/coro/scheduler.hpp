@@ -37,7 +37,8 @@
 // keeps tasks alive for as long as they are attached.
 //
 // Polling policy: each `run_once()` polls every attached task exactly once
-// in attachment order. Tasks that report completion (their poll function
+// in attachment order, except, in a round run from inside a poll, the tasks
+// whose polls are still running. Tasks that report completion (their poll function
 // returns `false`) are removed in place. `run_until_idle()` repeatedly calls
 // `run_once()` until no task is attached or `max_rounds` is reached.
 
@@ -78,7 +79,9 @@ namespace coro {
 ///
 /// Non-owning: holds raw task pointers; the caller keeps tasks alive while
 /// attached. Each `run_once()` polls every attached task exactly once in
-/// attachment order and removes completed tasks in place. This is a cooperative
+/// attachment order and removes completed tasks in place. A round run from
+/// inside a poll leaves out every task whose poll is still running, so no task
+/// is entered while it runs. This is a cooperative
 /// run loop, so attached task polls must be non-blocking.
 /// @tparam Capacity Maximum number of simultaneously attached tasks.
 template <std::size_t Capacity>
@@ -182,6 +185,10 @@ class scheduler {
   ///       detached earlier in the round. A completed attachment is the one
   ///       removed, so a task that re-attaches itself from the poll in which it
   ///       completes stays attached.
+  /// @note A poll may run `run_once` itself. That nested round leaves out the
+  ///       task whose poll called it, and every task an outer round is in the
+  ///       poll of, attached again or not: they are still running, and are not
+  ///       counted in its result. The outer round polls them as usual.
   size_type run_once() noexcept;
 
   /// @brief Repeatedly `run_once()` until no task is attached or `max_rounds`
@@ -298,11 +305,13 @@ class scheduler {
     size_type attachment;
   };
 
-  // A round in progress: run_once's snapshot, and the round it is nested in
-  // when a poll runs another round.
+  // A round in progress: run_once's snapshot, the task it polled last (whose
+  // poll it is in, whenever a nested round looks), and the round it is nested
+  // in when a poll runs another round.
   struct round_frame {
     const entry* entries;
     size_type size;
+    const void* polling;
     const round_frame* outer;
   };
 
@@ -341,6 +350,18 @@ class scheduler {
         if (frame->entries[i].attachment == attachment) {
           return true;
         }
+      }
+    }
+    return false;
+  }
+
+  // Whether a round this one is nested in is polling `task` right now. A
+  // nested round skips it: its poll has not returned, so polling it again
+  // would enter it while it runs.
+  METL_NODISCARD bool polled_outside(const void* task) const noexcept {
+    for (const round_frame* frame = round_; frame != nullptr; frame = frame->outer) {
+      if (frame->polling == task) {
+        return true;
       }
     }
     return false;
@@ -386,7 +407,7 @@ typename scheduler<Capacity>::size_type scheduler<Capacity>::run_once() noexcept
     snapshot[i] = tasks_[i];
   }
   // Reserve the snapshot's numbers until the round ends.
-  const round_frame frame{snapshot, n, round_};
+  round_frame frame{snapshot, n, nullptr, round_};
   round_ = &frame;
 
   size_type still_running = 0;
@@ -399,6 +420,12 @@ typename scheduler<Capacity>::size_type scheduler<Capacity>::run_once() noexcept
     if (!holds(e.attachment)) {
       continue;
     }
+    // A round run from inside a poll leaves out every task an outer round is
+    // polling: it is still running.
+    if (frame.outer != nullptr && polled_outside(e.slot.task)) {
+      continue;
+    }
+    frame.polling = e.slot.task;
     const bool more = e.slot.poll(e.slot.task);
     if (more) {
       ++still_running;
