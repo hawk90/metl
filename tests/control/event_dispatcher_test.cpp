@@ -1,3 +1,5 @@
+#include "assert_trip.hpp"
+
 #include <cstdint>
 #include <type_traits>
 
@@ -111,7 +113,11 @@ int main() {
     return 6;
   }
 
-  if (dispatcher.try_subscribe(metl::delegate<void(int)>()).has_value()) {
+  // An empty listener is a precondition violation, not "full": it asserts, and
+  // stores nothing.
+  if (metl_test::asserts_active && (!metl_test::trips([&] {
+        (void)dispatcher.try_subscribe(metl::delegate<void(int)>());
+      }) || dispatcher.size() != 3)) {
     return 7;
   }
 
