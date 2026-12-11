@@ -64,7 +64,7 @@ class event_dispatcher<R(Args...), Capacity> {
   ///
   /// Only the dispatcher makes a valid one. A default-constructed id is the
   /// invalid id, which no listener has and `unsubscribe` ignores. Ids compare
-  /// with `==` and `!=` and carry nothing else (#164).
+  /// with `==` and `!=` and carry nothing else.
   class listener_id {
    public:
     constexpr listener_id() noexcept = default;
