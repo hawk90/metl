@@ -1723,40 +1723,25 @@ jobs:
         run: tools/check_mutants.py --build-dir build-mutants --skip-kinds qemu --shard "$SHARD"
 
   # ---------------------------------------------------------------------------
-  # clang-tidy (blocking deduplicated ratchet)
+  # clang-tidy (blocking, against a baseline of accepted findings)
   #
-  # The budget is 148: #534's run 41207402511 reported 148 distinct, one fewer
-  # after `ring_core::push_back` moved its parameter with std::move. Before that
-  # it was 149: the nightly on e5e2d972b (runs 40125887826 and 40227568570)
-  # reported 149 distinct against 155, slack that only a note asked to remove. A
-  # count under the budget now fails too, so the change that removes a finding
-  # lowers it, from this job's report. Before that it was 155,
-  # and before that 142 (run 32393655273: 142 distinct, 521 raw),
-  # itself down from 148 (run 32274968429) after
-  # `-modernize-concat-nested-namespaces` was disabled with its reason in
-  # `.clang-tidy`. #131 raised it to 155 when the runner image moved
-  # clang-tidy 18 -> 21: the new `portability-avoid-pragma-once` was disabled
-  # with its reason, and 155 covers the findings the newer checks added. A
-  # toolchain bump is the one recorded reason to raise it; otherwise it only
-  # goes down, and a new diagnostic fails this job.
+  # tools/clang_tidy_baseline.txt lists every accepted finding by file, message
+  # and check, without line numbers (#732). The job fails on a finding the file
+  # does not list, and on an entry whose finding is gone or occurs less often,
+  # so the change that fixes a finding deletes its entry. A count, the gate
+  # before this, passed a change that fixed one finding and added another.
   #
-  # Note that the budget was NOT lowered in the same commit that caused the drop.
-  # The commit that disabled the check left the ceiling at 148 deliberately, the
-  # job reported 142, and only then was the number set from that report. Setting
-  # it from the local run would have been wrong in both directions before: too
-  # slack once (546 local vs 148 on CI), and the wrong *sign* once (a local delta
-  # of -1 against a CI delta of +1).
+  # Take the baseline from this job's report, never from a local run.
+  # macOS/libc++ and Ubuntu/libstdc++ disagree even at the same clang-tidy
+  # version, and the versions differ too (this image ships clang-tidy 21):
+  # on the day the baseline was written, a local run reported 171 distinct
+  # findings to this job's 119. The failure output prints the exact line to
+  # write for every entry that differs.
   #
-  # Do not set it from a local run. macOS/libc++ and Ubuntu/libstdc++ disagree
-  # substantially even at the same clang-tidy version, and the versions differ
-  # too (this image ships clang-tidy 21): locally this tree reports 472 distinct
-  # and *zero* `modernize-type-traits`, where CI reported 739 and 308. A budget
-  # taken from the local number would have been ~3.7x slack and blocked nothing.
-  #
-  # `--max` is a regression budget, not a defect count. The residue was triaged
-  # once: the two checks that looked like real-bug candidates are
-  # false positives here. If a runner image bumps clang-tidy, expect this number
-  # to move -- re-measure rather than padding it.
+  # A runner image that moves clang-tidy changes the findings: regenerate the
+  # file from this job's report (`--write-baseline`) in that change, so its
+  # diff shows what the new version adds. The residue was triaged once: the two
+  # checks that looked like real-bug candidates are false positives here.
   # ---------------------------------------------------------------------------
   clang-tidy:
     name: clang-tidy
@@ -1783,11 +1768,11 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-      - name: Run clang-tidy on public headers (deduplicated ratchet)
+      - name: Run clang-tidy on public headers (against the accepted-findings baseline)
         timeout-minutes: 10
         run: |
           tools/clang_tidy_report.py --self-test
-          tools/clang_tidy_report.py -p build --max 119
+          tools/clang_tidy_report.py -p build --baseline tools/clang_tidy_baseline.txt
 
   # ---------------------------------------------------------------------------
   # Single-header amalgamation

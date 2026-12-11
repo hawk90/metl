@@ -60,9 +60,12 @@ pre-commit `rev` and the CI pin move together (a CI step fails if they differ).
 
 Run `clang-tidy` over changed translation units. The project ships a
 `.clang-tidy` configuration; please address new diagnostics introduced by
-your change rather than disabling them globally. CI enforces a **ratchet on the
-count of distinct findings** (`tools/clang_tidy_report.py --max`): a change that
-removes findings lowers it in the same change, and none may raise it. Patterns that have tripped it: a forwarding reference
+your change rather than disabling them globally. CI compares the findings with
+a **baseline of accepted findings** (`tools/clang_tidy_baseline.txt`, checked by
+`tools/clang_tidy_report.py --baseline`): a finding it does not list fails, and
+so does an entry whose finding is gone, so a change that fixes a finding
+deletes or lowers its entry in the same change. The failure prints the exact
+line to write, because CI's clang-tidy is usually not the local one. Patterns that have tripped it: a forwarding reference
 that is not `std::forward`ed, an rvalue-reference parameter that is not
 `std::move`d, identical `if constexpr` branch bodies, `!(a && b)` inside
 `METL_HARDEN`/`METL_ASSERT`, and a function name ending in `_`.

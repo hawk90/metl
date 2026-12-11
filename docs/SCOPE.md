@@ -457,8 +457,8 @@ Not in the table because they are not `tools/check_*.py` gates: `metl_header_odr
 (two TUs that each include every public header, linked into one program), the `sizeof` ratchet
 (`tests/core/ram_footprint_test.cpp`), the comparison-count bound
 (`tests/containers/operation_count_test.cpp`), the coverage floor and the
-missed-line records (`tools/coverage.py`, `tools/coverage_records.txt`), the clang-tidy finding ratchet
-(`tools/clang_tidy_report.py`), and the
+missed-line records (`tools/coverage.py`, `tools/coverage_records.txt`), the clang-tidy finding baseline
+(`tools/clang_tidy_report.py`, `tools/clang_tidy_baseline.txt`), and the
 consumer-warning matrix in `ci.yml`.
 
 ### How the invariant gate works
