@@ -668,6 +668,8 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_function requires a callable that is nothrow move constructible");
+    static_assert(sizeof(std::decay_t<F>) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_function returns a reference, and the callable's result would bind it to a "
@@ -774,6 +776,8 @@ class fixed_function<R(Args...) noexcept, Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_function requires a callable that is nothrow move constructible");
+    static_assert(sizeof(std::decay_t<F>) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_function returns a reference, and the callable's result would bind it to a "
@@ -933,6 +937,9 @@ class fixed_any_invocable<R(Args...), Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_any_invocable requires a callable that is nothrow move constructible");
+    static_assert(
+        sizeof(std::decay_t<F>) <= Capacity,
+        "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_any_invocable returns a reference, and the callable's result would bind it to a "
@@ -1039,6 +1046,9 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_any_invocable requires a callable that is nothrow move constructible");
+    static_assert(
+        sizeof(std::decay_t<F>) <= Capacity,
+        "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_any_invocable returns a reference, and the callable's result would bind it to a "

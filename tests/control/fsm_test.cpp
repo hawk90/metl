@@ -47,6 +47,33 @@ static_assert(!std::is_constructible_v<hooked_machine, state, const transition_t
 static_assert(std::is_constructible_v<metl::fsm<state, event, 1>, state, const transition_table&>,
               "a machine without hooks takes the transition table alone");
 
+// The machine references its tables, so a temporary one, which would dangle
+// once the constructor returns, is refused. A zero-length table holds nothing.
+using hook_table = std::array<metl::fsm_state_hook<state>, 1>;
+static_assert(!std::is_constructible_v<metl::fsm<state, event, 1>, state, transition_table&&>,
+              "a temporary transition table is refused");
+static_assert(
+    !std::is_constructible_v<hooked_machine, state, transition_table&&, const hook_table&, const hook_table&>,
+    "a temporary transition table is refused with hooks too");
+static_assert(
+    !std::is_constructible_v<hooked_machine, state, const transition_table&, hook_table&&, const hook_table&>,
+    "a temporary entry-hook table is refused");
+static_assert(
+    !std::is_constructible_v<hooked_machine, state, const transition_table&, const hook_table&, hook_table&&>,
+    "a temporary exit-hook table is refused");
+static_assert(std::is_constructible_v<hooked_machine,
+                                      state,
+                                      const transition_table&,
+                                      const hook_table&,
+                                      const hook_table&>,
+              "lasting tables are accepted");
+static_assert(std::is_constructible_v<metl::fsm<state, event, 1, 0, 1>,
+                                      state,
+                                      const transition_table&,
+                                      std::array<metl::fsm_state_hook<state>, 0>&&,
+                                      const hook_table&>,
+              "a temporary zero-length table holds nothing and is accepted");
+
 }  // namespace
 
 int main() {

@@ -78,6 +78,10 @@ BOOL_ALLOWLIST = {
     "destroy": "answers 'was this a live slot of this pool'",
     "unsubscribe": "answers 'was a matching listener registered'",
     "detach": "answers 'was this task attached'",
+    "detach_address": "scheduler's private lookup: was this task attached",
+    "holds_address": "state query",
+    "detach_raw": "answers 'was this task attached'",
+    "is_attached_raw": "state query",
     "cancel": "answers 'was this task scheduled'; cancelling nothing is not a failure",
     # --- established std vocabulary where the bool is the documented result ---
     "compare_exchange_weak": "mirrors std::atomic; the bool IS the CAS result",
@@ -152,7 +156,7 @@ DECL_RESULT_ONLY = re.compile(
 # runs for its effect. Discarding it is the normal call, so these must not be
 # METL_NODISCARD. The queries in BOOL_ALLOWLIST (empty, contains, ...) do
 # nothing else and stay nodiscard.
-DISCARDABLE = {"erase", "destroy", "unsubscribe", "detach", "cancel", "dispatch",
+DISCARDABLE = {"erase", "destroy", "unsubscribe", "detach", "detach_raw", "detach_address", "cancel", "dispatch",
                "poll", "stepper_poll", "protothread_poll"}
 
 # R4 exemptions from "a query is METL_NODISCARD", by (header file name, function
@@ -195,6 +199,8 @@ VALUE_ALLOWLIST = {
     "slot_value": _PRIVATE_VALUE,
     "storage_ptr": _PRIVATE_VALUE,
     "storage_ptr_const": _PRIVATE_VALUE,
+    "stored_address": _PRIVATE_VALUE,
+    "task_address": _PRIVATE_VALUE,
     "value_ptr": _PRIVATE_VALUE,
 }
 
