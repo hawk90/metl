@@ -7,6 +7,6 @@ MUTANT = {
     "why": "a fixed extent over a shorter pointer pair reports more "
            "elements than exist.",
     "kills": "ctest:harden_floor_memory",
-    "old": "    METL_HARDEN(Extent == dynamic_extent || static_cast<size_type>(last - first) == Extent);",
+    "old": "    METL_HARDEN(static_cast<size_type>(last - first) == Extent);",
     "new": "",
 }

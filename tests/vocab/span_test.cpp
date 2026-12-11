@@ -111,6 +111,69 @@ constexpr bool cross_extent_checks() {
 
 static_assert(cross_extent_checks(), "cross-extent checks failed");
 
+// Fixed-extent constructors are explicit where only a run-time check can catch
+// a size mismatch, as std::span's (#161), and a std::array of the wrong size
+// does not convert at all.
+struct sized_buffer {  // a container of run-time size, as fixed_vector
+  constexpr int* data() noexcept { return nullptr; }
+  constexpr std::size_t size() const noexcept { return 0; }
+};
+static_assert(std::is_convertible_v<std::array<int, 4>&, metl::span<int, 4>>,
+              "matching std::array: implicit");
+static_assert(std::is_convertible_v<const std::array<int, 4>&, metl::span<const int, 4>>,
+              "matching const std::array: implicit");
+static_assert(!std::is_constructible_v<metl::span<int, 4>, std::array<int, 3>&>,
+              "a std::array of another size does not convert, even explicitly");
+static_assert(!std::is_constructible_v<metl::span<const int, 4>, std::array<int, 3>>,
+              "nor does a temporary one");
+static_assert(std::is_convertible_v<std::array<int, 3>&, metl::span<int>>,
+              "any std::array to a dynamic span");
+static_assert(std::is_constructible_v<metl::span<int, 4>, sized_buffer&> &&
+                  !std::is_convertible_v<sized_buffer&, metl::span<int, 4>>,
+              "run-time-sized container to a fixed span: explicit");
+static_assert(std::is_constructible_v<metl::span<int, 4>, metl::span<int>> &&
+                  !std::is_convertible_v<metl::span<int>, metl::span<int, 4>>,
+              "dynamic span to a fixed one: explicit");
+static_assert(std::is_convertible_v<metl::span<int, 4>, metl::span<int>> &&
+                  std::is_convertible_v<metl::span<int, 4>, metl::span<const int, 4>>,
+              "fixed to dynamic, and adding const: implicit");
+static_assert(std::is_constructible_v<metl::span<int, 4>, int*, std::size_t> &&
+                  !std::is_convertible_v<int*, metl::span<int, 4>>,
+              "pointer and count to a fixed span: explicit");
+
+// CTAD from std::array deduces its size as the extent, as std::span's guides.
+constexpr bool std_array_ctad() {
+  std::array<int, 3> a{};
+  const std::array<int, 3> ca{};
+  static_assert(std::is_same_v<decltype(metl::span(a)), metl::span<int, 3>>, "std::array: static extent");
+  static_assert(std::is_same_v<decltype(metl::span(ca)), metl::span<const int, 3>>,
+                "const std::array: static extent of const");
+  sized_buffer b;
+  static_assert(std::is_same_v<decltype(metl::span(b)), metl::span<int>>, "run-time size: dynamic extent");
+  return metl::span(a).size() == 3 && metl::span(b).empty();
+}
+static_assert(std_array_ctad(), "CTAD from std::array");
+
+// Only std::array has a static extent. A type that specializes std::tuple_size
+// may report a size() other than it, so it takes the run-time path.
+struct tuple_sized : sized_buffer {};
+}  // namespace
+
+template <>
+struct std::tuple_size<tuple_sized> : std::integral_constant<std::size_t, 4> {};
+
+namespace {
+static_assert(std::is_constructible_v<metl::span<int, 4>, tuple_sized&> &&
+                  !std::is_convertible_v<tuple_sized&, metl::span<int, 4>>,
+              "a tuple_size of 4 is not trusted: explicit and checked");
+static_assert(std::is_constructible_v<metl::span<int, 3>, tuple_sized&>, "nor is it a compile-time mismatch");
+constexpr bool tuple_sized_ctad() {
+  tuple_sized t;
+  static_assert(std::is_same_v<decltype(metl::span(t)), metl::span<int>>, "tuple_size: dynamic extent");
+  return metl::span(t).empty();
+}
+static_assert(tuple_sized_ctad(), "CTAD from a tuple_size type");
+
 }  // namespace
 
 // #316: a span is a borrowed range and a view, as std::span is, and a span of

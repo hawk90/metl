@@ -4,7 +4,9 @@
 #include <type_traits>
 #include <unordered_map>
 
+#include <metl/expected.hpp>
 #include <metl/fixed_string.hpp>
+#include <metl/optional.hpp>
 
 // #316: C++20 three-way comparison, so a struct that defaults its own <=>
 // can hold one of these.
@@ -35,6 +37,20 @@ void three_way_comparison() {
 
 static_assert(std::is_same_v<metl::fixed_string<8>::difference_type, std::ptrdiff_t>,
               "fixed_string has a difference_type (#316)");
+
+// The const char* constructor is explicit (#161): a literal passed for a
+// fixed_string parameter, returned from a function or copy-initialized used to
+// convert silently and assert when it did not fit.
+static_assert(std::is_constructible_v<metl::fixed_string<8>, const char*>, "direct-init from text");
+static_assert(!std::is_convertible_v<const char*, metl::fixed_string<8>>, "no implicit conversion from text");
+static_assert(!std::is_convertible_v<const char (&)[4], metl::fixed_string<8>>,
+              "no implicit conversion from a literal");
+static_assert(!std::is_constructible_v<metl::fixed_string<8>, std::nullptr_t>, "a null pointer is not text");
+// Nor through a wrapper: optional and expected convert only where T does.
+static_assert(!std::is_convertible_v<const char*, metl::optional<metl::fixed_string<8>>>,
+              "no implicit optional from text");
+static_assert(!std::is_convertible_v<const char*, metl::expected<metl::fixed_string<8>, int>>,
+              "no implicit expected from text");
 
 int main() {
 #ifdef METL_TEST_THREE_WAY

@@ -1,10 +1,10 @@
 #include "metl_check.hpp"
 
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
 #include <metl/expected.hpp>
-#include <metl/fixed_string.hpp>
 
 namespace {
 
@@ -292,13 +292,13 @@ struct explicit_value {
   explicit explicit_value(int input) : value(input) {}
   int value;
 };
-metl::expected<metl::fixed_string<8>, int> name_of(int code) {
+metl::expected<std::string_view, int> name_of(int code) {
   if (code != 0) {
     return metl::unexpected<int>(code);
   }
   return "abc";
 }
-static_assert(std::is_convertible_v<const char*, metl::expected<metl::fixed_string<8>, int>>);
+static_assert(std::is_convertible_v<const char*, metl::expected<std::string_view, int>>);
 static_assert(!std::is_convertible_v<int, metl::expected<explicit_value, int>>);
 static_assert(std::is_constructible_v<metl::expected<explicit_value, int>, int>);
 // bool from another expected would store its has_value(); refused, as for optional.

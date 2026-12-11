@@ -7,6 +7,6 @@ MUTANT = {
     "why": "a fixed extent over a smaller container reports more elements "
            "than exist.",
     "kills": "ctest:harden_floor_memory",
-    "old": "    METL_HARDEN(Extent == dynamic_extent || container.size() == Extent);",
+    "old": "    METL_HARDEN(container.size() == Extent);",
     "new": "",
 }

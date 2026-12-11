@@ -66,11 +66,17 @@ class fixed_string {
   /// aborts) rather than silently truncating. Callers needing a recoverable,
   /// non-asserting path should default-construct and call try_assign(), which reports
   /// overflow via its bool result.
-  fixed_string(const char* text) : storage_{}, size_(0) {
+  /// `explicit`, so that assert is never hidden in a conversion at a call site.
+  /// Compare with `s == "text"`, which reads the literal in place.
+  explicit fixed_string(const char* text) : storage_{}, size_(0) {
     const bool assigned = try_assign(text);
     METL_ASSERT(assigned);
     (void)assigned;
   }
+
+  /// A null pointer is not text: `fixed_string<8> s(nullptr);` and `s(0)` would
+  /// reach the `const char*` constructor and stop at its null check at run time.
+  fixed_string(std::nullptr_t) = delete;
 
   /// Returns an iterator to the first character.
   METL_NODISCARD constexpr iterator begin() noexcept { return storage_; }

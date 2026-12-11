@@ -15,6 +15,7 @@
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
 
+#include <array>
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
@@ -55,6 +56,30 @@ struct has_data_size<C,
                                       decltype(static_cast<void>(std::declval<C&>().data()),
                                                static_cast<void>(std::declval<C&>().size()))>>
     : std::true_type {};
+
+// The size of `C` when its type fixes it: N for a std::array<T, N>, as std::span
+// gives only std::array a static extent; dynamic_extent for any other container,
+// whose size() is checked at run time.
+template <typename C>
+struct static_extent_of_impl : std::integral_constant<std::size_t, dynamic_extent> {};
+
+template <typename T, std::size_t N>
+struct static_extent_of_impl<std::array<T, N>> : std::integral_constant<std::size_t, N> {};
+
+template <typename C>
+struct static_extent_of : static_extent_of_impl<remove_cvref_t<C>> {};
+
+// A container of static size N may view as span<T, Extent> only if the sizes
+// can agree; a container of run-time size always may (checked at run time).
+template <std::size_t Extent, typename C>
+inline constexpr bool extent_compatible_v =
+    Extent == dynamic_extent || static_extent_of<C>::value == dynamic_extent ||
+    static_extent_of<C>::value == Extent;
+
+// Implicit, as std::span's, when nothing can mismatch at run time: a dynamic
+// span, or a source whose static size is the span's extent.
+template <std::size_t Extent, std::size_t SourceExtent>
+inline constexpr bool implicit_extent_v = Extent == dynamic_extent || SourceExtent == Extent;
 
 template <typename T, typename U>
 struct is_qualification_convertible : std::integral_constant<bool, std::is_convertible_v<U (*)[], T (*)[]>> {
@@ -116,19 +141,38 @@ class span {
 
   /// Constructs a span over `count` elements starting at `ptr`.
   /// @pre For a fixed extent, `count == Extent`; asserts otherwise.
-  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
-    METL_HARDEN(Extent == dynamic_extent || count == Extent);
+  /// @note Explicit for a fixed extent, as std::span's `explicit(extent !=
+  ///       dynamic_extent)`: the count is only checked at run time, so the
+  ///       conversion is spelled out. C++17 has no `explicit(bool)`, so each
+  ///       constructor that std makes conditionally explicit is a pair here.
+  template <std::size_t E = Extent, std::enable_if_t<E == dynamic_extent, int> = 0>
+  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
+
+  template <std::size_t E = Extent, std::enable_if_t<E != dynamic_extent, int> = 0>
+  constexpr explicit span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {
+    METL_HARDEN(count == Extent);
   }
 
   /// Constructs a span over the range [first, last).
   /// @pre `last >= first`, and for a fixed extent the length equals Extent.
   /// @note A template on `Last`, like std::span's iterator-pair form, so that
   ///       `span(ptr, 0)` picks the count constructor: a literal 0 is a null
-  ///       pointer constant and would be ambiguous between the two.
-  template <typename Last, typename = std::enable_if_t<std::is_same_v<Last, pointer>>>
+  ///       pointer constant and would be ambiguous between the two. Explicit for
+  ///       a fixed extent, as the count form.
+  template <typename Last,
+            std::size_t E = Extent,
+            std::enable_if_t<std::is_same_v<Last, pointer> && E == dynamic_extent, int> = 0>
   constexpr span(pointer first, Last last) noexcept : storage_(first, static_cast<size_type>(last - first)) {
     METL_HARDEN(last >= first);
-    METL_HARDEN(Extent == dynamic_extent || static_cast<size_type>(last - first) == Extent);
+  }
+
+  template <typename Last,
+            std::size_t E = Extent,
+            std::enable_if_t<std::is_same_v<Last, pointer> && E != dynamic_extent, int> = 0>
+  constexpr explicit span(pointer first, Last last) noexcept
+      : storage_(first, static_cast<size_type>(last - first)) {
+    METL_HARDEN(last >= first);
+    METL_HARDEN(static_cast<size_type>(last - first) == Extent);
   }
 
   /// Constructs a span viewing all `N` elements of a C array.
@@ -138,50 +182,103 @@ class span {
   constexpr span(element_type (&array METL_LIFETIME_BOUND)[N]) noexcept : storage_(array, N) {}
 
   /// Constructs a span viewing a container that exposes compatible data()/size().
+  /// @pre For a fixed extent, `container.size() == Extent`; asserts otherwise.
+  ///      A std::array is checked at compile time instead: a mismatch does
+  ///      not compile.
+  /// @note Implicit for a dynamic extent or a matching std::array, as std::span;
+  ///       explicit otherwise, since only a run-time check can catch a mismatch.
   // Container constructor: enabled for types exposing data()/size() with compatible element type.
-  template <typename C,
-            typename = std::enable_if_t<
-                detail::has_data_size<C&>::value && !std::is_same_v<detail::remove_cvref_t<C>, span> &&
-                detail::is_qualification_convertible<
-                    T,
-                    std::remove_pointer_t<decltype(std::declval<C&>().data())>>::value>>
+  template <
+      typename C,
+      std::enable_if_t<detail::has_data_size<C&>::value && !std::is_same_v<detail::remove_cvref_t<C>, span> &&
+                           detail::is_qualification_convertible<
+                               T,
+                               std::remove_pointer_t<decltype(std::declval<C&>().data())>>::value &&
+                           detail::extent_compatible_v<Extent, C> &&
+                           detail::implicit_extent_v<Extent, detail::static_extent_of<C>::value>,
+                       int> = 0>
   // METL_LIFETIME_BOUND: the span views `container`'s storage; the container
   // must outlive the span. clang flags obvious dangling (e.g. a span bound to a
   // temporary container).
   constexpr span(C& container METL_LIFETIME_BOUND) noexcept(noexcept(std::declval<C&>().data()) &&
                                                             noexcept(std::declval<C&>().size()))
+      : storage_(container.data(), container.size()) {}
+
+  template <
+      typename C,
+      std::enable_if_t<detail::has_data_size<C&>::value && !std::is_same_v<detail::remove_cvref_t<C>, span> &&
+                           detail::is_qualification_convertible<
+                               T,
+                               std::remove_pointer_t<decltype(std::declval<C&>().data())>>::value &&
+                           detail::extent_compatible_v<Extent, C> &&
+                           !detail::implicit_extent_v<Extent, detail::static_extent_of<C>::value>,
+                       int> = 0>
+  constexpr explicit span(C& container METL_LIFETIME_BOUND) noexcept(noexcept(std::declval<C&>().data()) &&
+                                                                     noexcept(std::declval<C&>().size()))
       : storage_(container.data(), container.size()) {
-    METL_HARDEN(Extent == dynamic_extent || container.size() == Extent);
+    METL_HARDEN(container.size() == Extent);
   }
 
   /// Constructs a span of const elements viewing an rvalue container, as
   /// std::span does: `f(std::vector<int>{1, 2})` for a `span<const int>`
   /// parameter. The container must outlive the span, which a temporary does
   /// for the call it is an argument of (#316).
-  template <typename C,
-            typename E = T,
-            typename = std::enable_if_t<
-                std::is_const_v<E> && !std::is_lvalue_reference_v<C> &&
-                detail::has_data_size<const C&>::value && !std::is_same_v<detail::remove_cvref_t<C>, span> &&
-                detail::is_qualification_convertible<
-                    T,
-                    std::remove_pointer_t<decltype(std::declval<const C&>().data())>>::value>>
+  /// @note Implicit or explicit, and checked, as the lvalue form above.
+  template <
+      typename C,
+      typename E = T,
+      std::enable_if_t<std::is_const_v<E> && !std::is_lvalue_reference_v<C> &&
+                           detail::has_data_size<const C&>::value &&
+                           !std::is_same_v<detail::remove_cvref_t<C>, span> &&
+                           detail::is_qualification_convertible<
+                               T,
+                               std::remove_pointer_t<decltype(std::declval<const C&>().data())>>::value &&
+                           detail::extent_compatible_v<Extent, C> &&
+                           detail::implicit_extent_v<Extent, detail::static_extent_of<C>::value>,
+                       int> = 0>
   // Implicit, as the lvalue constructor above and std::span's; read through a
   // const reference, never moved from, so it is not forwarded.
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,cppcoreguidelines-missing-std-forward)
   constexpr span(C&& container METL_LIFETIME_BOUND) noexcept(noexcept(std::declval<const C&>().data()) &&
                                                              noexcept(std::declval<const C&>().size()))
+      : storage_(static_cast<const C&>(container).data(), static_cast<const C&>(container).size()) {}
+
+  template <
+      typename C,
+      typename E = T,
+      std::enable_if_t<std::is_const_v<E> && !std::is_lvalue_reference_v<C> &&
+                           detail::has_data_size<const C&>::value &&
+                           !std::is_same_v<detail::remove_cvref_t<C>, span> &&
+                           detail::is_qualification_convertible<
+                               T,
+                               std::remove_pointer_t<decltype(std::declval<const C&>().data())>>::value &&
+                           detail::extent_compatible_v<Extent, C> &&
+                           !detail::implicit_extent_v<Extent, detail::static_extent_of<C>::value>,
+                       int> = 0>
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
+  constexpr explicit span(C&& container METL_LIFETIME_BOUND) noexcept(
+      noexcept(std::declval<const C&>().data()) && noexcept(std::declval<const C&>().size()))
       : storage_(static_cast<const C&>(container).data(), static_cast<const C&>(container).size()) {
-    METL_HARDEN(Extent == dynamic_extent || static_cast<const C&>(container).size() == Extent);
+    METL_HARDEN(static_cast<const C&>(container).size() == Extent);
   }
 
   /// Converting constructor between compatible spans (extent/qualification).
+  /// @note Explicit from a dynamic span to a fixed one, as std::span's: only
+  ///       that direction is checked at run time.
   template <typename U,
             std::size_t N,
-            typename = std::enable_if_t<(Extent == dynamic_extent || N == dynamic_extent || Extent == N) &&
-                                        detail::is_qualification_convertible<T, U>::value>>
-  constexpr span(const span<U, N>& other) noexcept : storage_(other.data(), other.size()) {
-    METL_HARDEN(Extent == dynamic_extent || other.size() == Extent);
+            std::enable_if_t<(Extent == dynamic_extent || N == Extent) &&
+                                 detail::is_qualification_convertible<T, U>::value,
+                             int> = 0>
+  constexpr span(const span<U, N>& other) noexcept : storage_(other.data(), other.size()) {}
+
+  template <typename U,
+            std::size_t N,
+            std::enable_if_t<Extent != dynamic_extent && N == dynamic_extent &&
+                                 detail::is_qualification_convertible<T, U>::value,
+                             int> = 0>
+  constexpr explicit span(const span<U, N>& other) noexcept : storage_(other.data(), other.size()) {
+    METL_HARDEN(other.size() == Extent);
   }
 
   constexpr span(const span&) noexcept = default;
@@ -304,11 +401,15 @@ class span {
 template <typename T, std::size_t N>
 span(T (&)[N]) -> span<T, N>;
 
+// A std::array deduces its size as the extent, as std::span's std::array guides
+// do; any other container deduces a dynamic extent.
 template <typename C>
-span(C&) -> span<std::remove_reference_t<decltype(*std::declval<C&>().data())>>;
+span(C&) -> span<std::remove_reference_t<decltype(*std::declval<C&>().data())>,
+                 detail::static_extent_of<C>::value>;
 
 template <typename C>
-span(const C&) -> span<const std::remove_reference_t<decltype(*std::declval<const C&>().data())>>;
+span(const C&) -> span<const std::remove_reference_t<decltype(*std::declval<const C&>().data())>,
+                       detail::static_extent_of<C>::value>;
 
 template <typename T>
 span(T*, std::size_t) -> span<T>;

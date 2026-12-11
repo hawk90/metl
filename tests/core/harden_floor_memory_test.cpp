@@ -497,12 +497,19 @@ int main() {
     CHECK(guarded_against([&] { (void)metl::span<int>(data + 2, data); }));
     CHECK(guarded_against([&] { (void)metl::span<int, 4>(data, data + 2); }));
     CHECK(!guarded_against([&] { (void)metl::span<int, 4>(data, data + 4); }));
+    CHECK(guarded_against([&] { (void)metl::span<int, 4>(data + 4, data); }));
 
     // A fixed extent over a container, or a span, of the wrong size.
     metl::fixed_vector<int, 4> two;
     two.push_back(1);
     two.push_back(2);
     CHECK(guarded_against([&] { (void)metl::span<int, 4>(two); }));
+    CHECK(guarded_against([&] { (void)metl::span<const int, 4>(metl::fixed_vector<int, 4>(two)); }));
+    metl::fixed_vector<int, 4> four(two);
+    four.push_back(3);
+    four.push_back(4);
+    CHECK(!guarded_against([&] { (void)metl::span<int, 4>(four); }));
+    CHECK(!guarded_against([&] { (void)metl::span<const int, 4>(metl::fixed_vector<int, 4>(four)); }));
     CHECK(guarded_against([&] { (void)metl::span<int, 4>(metl::span<int>(data, 2)); }));
     CHECK(!guarded_against([&] { (void)metl::span<int, 4>(all); }));
   }
