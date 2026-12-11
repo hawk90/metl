@@ -27,7 +27,7 @@ METL_DETAIL_ABI_BEGIN
 /// The access goes through a volatile lvalue, so the compiler cannot fold,
 /// reorder, or eliminate it. Force-inlined for interrupt/time-critical paths.
 /// @tparam T Scalar value type (integer, enum or pointer), no wider than
-///         `std::uintptr_t` (#167). A class type cannot be copied from a volatile
+///         `std::uintptr_t`. A class type cannot be copied from a volatile
 ///         lvalue: its copy constructor takes `const T&`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @return The value read from `addr`.
