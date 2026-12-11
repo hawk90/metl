@@ -208,9 +208,9 @@ class scheduler {
     static_assert(one_task_base<Task>,
                   "a task derived from both stepper and protothread has no single address");
     if constexpr (std::is_base_of_v<stepper, Task>) {
-      return static_cast<const void*>(static_cast<const stepper*>(detail::addressof(task)));
+      return static_cast<const void*>(detail::addressof(static_cast<const stepper&>(task)));
     } else if constexpr (reaches_protothread<Task>) {
-      return static_cast<const void*>(static_cast<const protothread*>(detail::addressof(task)));
+      return static_cast<const void*>(detail::addressof(static_cast<const protothread&>(task)));
     } else {
       return static_cast<const void*>(detail::addressof(task));
     }
@@ -230,7 +230,7 @@ class scheduler {
     static_assert(one_task_base<Protothread>,
                   "a task derived from both stepper and protothread has no single address");
     if constexpr (reaches_protothread<Protothread>) {
-      return static_cast<void*>(static_cast<protothread*>(detail::addressof(t)));
+      return static_cast<void*>(detail::addressof(static_cast<protothread&>(t)));
     } else {
       return static_cast<void*>(detail::addressof(t));
     }
@@ -257,15 +257,14 @@ class scheduler {
 
   template <typename Protothread>
   static bool protothread_poll(void* p) noexcept {
-    Protothread* task = nullptr;
-    if constexpr (reaches_protothread<Protothread>) {
-      task = static_cast<Protothread*>(static_cast<protothread*>(p));
-    } else {
-      task = static_cast<Protothread*>(p);
-    }
     // Derived `run()` returns true when done; the scheduler wants
-    // "true == still running", so invert.
-    return !task->run();
+    // "true == still running", so invert. Reference casts: a pointer downcast
+    // would test for null, and GCC warns about the branch it adds.
+    if constexpr (reaches_protothread<Protothread>) {
+      return !static_cast<Protothread&>(*static_cast<protothread*>(p)).run();
+    } else {
+      return !static_cast<Protothread*>(p)->run();
+    }
   }
 
   static bool stepper_poll(void* p) noexcept { return static_cast<stepper*>(p)->poll(); }
