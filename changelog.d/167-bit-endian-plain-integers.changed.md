@@ -4,4 +4,5 @@
   `char32_t` (#167), as `format`/`parse` already refuse them. `popcount(true)` and
   `byteswap(u'a')` compiled. Plain `char` is unsigned on ARM, so `popcount('a')`
   compiled there and not on x86. Cast to the integer type you mean, such as
-  `std::uint16_t` for a UTF-16 code unit. `std::byteswap` still takes them.
+  `std::uint16_t` for a UTF-16 code unit. `std::byteswap` still takes them. C++20's
+  `char8_t` is still taken, as by `format`/`parse`.

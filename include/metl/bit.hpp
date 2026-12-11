@@ -41,9 +41,8 @@ template <typename T>
 // silently truncated `unsigned __int128` (integral under clang) -- wrong counts,
 // and `__builtin_ctz(0)`.
 // is_plain_integer_v: not bool or a character type, which are unsigned
-// integers to the language but not to the caller -- popcount(true) and
-// countl_zero(U'a') compiled (#167). Plain char is unsigned on ARM, so on
-// those targets popcount('a') compiled too, and on x86 it did not.
+// integers to the language but not to the caller. Plain char is refused on
+// every target, though it is unsigned on ARM and signed on x86.
 using enable_if_unsigned_integral_t = std::enable_if_t<is_plain_integer_v<T> && std::is_unsigned_v<T> &&
                                                            (sizeof(T) <= sizeof(unsigned long long)),
                                                        int>;

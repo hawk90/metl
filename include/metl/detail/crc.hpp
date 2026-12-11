@@ -105,10 +105,11 @@ constexpr Crc crc_update_byte_forward(Crc crc, std::uint8_t byte) noexcept {
   return crc;
 }
 
-/// True for a `char` array of any cv-qualification.
+/// True for a `char` or `const char` array. Not a volatile one: the scan reads
+/// it as plain `char`, and `crc_fold` takes no volatile pointer.
 template <typename S>
 inline constexpr bool is_crc_char_array_v =
-    std::is_array_v<S> && std::is_same_v<std::remove_cv_t<std::remove_extent_t<S>>, char>;
+    std::is_array_v<S> && std::is_same_v<std::remove_const_t<std::remove_extent_t<S>>, char>;
 
 /// True for a `char*` or `const char*`.
 template <typename S>
@@ -117,8 +118,8 @@ inline constexpr bool is_crc_char_pointer_v = std::is_same_v<S, const char*> || 
 template <typename S>
 inline constexpr bool crc_text_refused_v = false;
 
-// A pointer has no bound: the scan for its NUL read past a buffer that has
-// none (#167). An array is scanned only up to its extent.
+// A pointer has no bound: a scan for its NUL reads past a buffer that has
+// none. An array is scanned only up to its extent.
 #define METL_DETAIL_CRC_TEXT_MESSAGE                                                             \
   "metl::crc8/crc16/crc32 do not take a char pointer: give the length, as crc32(text, length), " \
   "or pass a span<const std::uint8_t>. A NUL scan reads past an unterminated buffer."

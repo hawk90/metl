@@ -62,9 +62,8 @@ enum class endian {
 namespace detail {
 
 template <typename T>
-// Not bool or a character type (#167): byteswap(true) and byteswap(u'a')
-// compiled, as they do for std::byteswap. Swap a char16_t's code unit as a
-// std::uint16_t.
+// Not bool or a character type, which std::byteswap accepts. Swap a
+// char16_t's code unit as a std::uint16_t.
 using enable_if_integral_t = std::enable_if_t<is_plain_integer_v<T>, int>;
 
 template <typename T>

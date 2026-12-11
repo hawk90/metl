@@ -16,7 +16,7 @@
 /// bounds it by choosing how much to feed in at a time.
 ///
 /// A `char[N]`, string literals included, is checksummed up to its first NUL and
-/// never past N. A `char*` has no such bound, so it is refused (#167): give the
+/// never past N. A `char*` has no such bound, so it is refused: give the
 /// length, as `crc16(text, length)`.
 
 #include "metl/compiler.hpp"
@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -93,19 +94,25 @@ METL_NODISCARD inline std::uint16_t crc16(const void* data,
 /// @param length Number of characters to checksum.
 /// @param params Initial and final-XOR values.
 /// @return The CRC-16 checksum. constexpr and heap-free: `crc16("123456789", 9)`.
-METL_NODISCARD constexpr std::uint16_t crc16(const char* text,
+// A template on the character type, so `crc16(nullptr, 0)` deduces nothing here
+// and still means the `const void*` overload.
+template <typename C, std::enable_if_t<std::is_same_v<C, char>, int> = 0>
+METL_NODISCARD constexpr std::uint16_t crc16(const C* text,
                                              std::size_t length,
                                              crc16_params params = {}) noexcept {
   return detail::crc_fold(text, length, params.initial, params.final_xor, detail::crc16_update_byte);
 }
 
 /// @brief Computes a 16-bit CRC over a `char` array's characters before its first
-///        NUL, never past its end: a literal's terminator is excluded, and an
-///        unterminated buffer is checksummed whole.
+///        NUL, never past its end: a literal's terminator is excluded.
 /// @param text The array.
 /// @param params Initial and final-XOR values.
 /// @return The CRC-16 checksum. constexpr and heap-free.
-/// @note A `char*` or `const char*` is refused (#167): it has no bound. Give the
+/// @warning This is text, not a buffer: a `char` array with a NUL inside is
+///          checksummed only up to that NUL, so `crc16(frame)` and
+///          `crc16(frame, sizeof frame)` differ. Checksum binary data as a
+///          `span<const std::uint8_t>`, or give the length.
+/// @note A `char*` or `const char*` is refused: it has no bound. Give the
 ///       length, as `crc16(text, length)`.
 template <typename S,
           std::enable_if_t<detail::is_crc_char_array_v<S> || detail::is_crc_char_pointer_v<S>, int> = 0>

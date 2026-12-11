@@ -74,6 +74,13 @@ _TRY_ASSIGN = ("it calls fixed_function or fixed_any_invocable::try_assign; #164
 _OVERSIZED_CALLABLE = ("it stores a callable larger than Capacity and expects an assert; #164 makes that "
                        "a compile error")
 
+# The #167 breaks.
+_C_STRING = ("it hashes a char* or const char*; #167 refuses a char pointer in fnv1a_hash and the CRCs, "
+             "because the NUL scan reads past an unterminated buffer")
+_BITFIELD_CONSTANT = ("it checks in a constant expression that bitfield::encode masks a value wider than "
+                      "the field; #167 makes a too-wide constant value a compile error (it is still masked "
+                      "at run time)")
+
 # {tag: {old test source or ctest name: "why it may break (#issue)"}}
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
                    "spelled once, as metl::version_* and METL_VERSION_* in config.hpp")
@@ -175,7 +182,8 @@ EXPECTED_BREAKS = {
         "fuzz/fuzz_flat_set.cpp": _FIND_AND_INSERT,
         "fuzz/fuzz_static_unordered_map.cpp": _FIND_ITERATOR,
         "fuzz/fuzz_unordered_set.cpp": _FIND_AND_INSERT,
-        "tests/bits/hash_by_value_test.cpp": _FIND_ITERATOR,
+        "tests/bits/bitfield_test.cpp": _BITFIELD_CONSTANT,
+        "tests/bits/hash_by_value_test.cpp": _FIND_ITERATOR + "; and " + _C_STRING,
         "tests/conformance/conformance_alias_test.cpp": _FIND_ITERATOR,
         "tests/conformance/conformance_capacity_test.cpp": _INSERT_PAIR,
         "tests/conformance/conformance_copy_test.cpp": _INSERT_PAIR,

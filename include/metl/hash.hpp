@@ -12,7 +12,7 @@
 /// FNV-1a costs one multiply and one xor per byte, and for a `T` hashed by its
 /// object representation the byte count is `sizeof(T)` -- known at compile time.
 ///
-/// A `const char*` is refused (#167): its NUL scan reads past an unterminated
+/// A `const char*` is refused: its NUL scan reads past an unterminated
 /// buffer. Hash a `metl::fixed_string`, a `metl::span<const char>` or a `char[N]`
 /// (scanned up to its first NUL, never past N).
 
@@ -271,7 +271,7 @@ struct identity_hash {
 ///
 /// - a character range (`data()` -> `const char*`, plus `size()`): its `size()` characters. This is
 ///   `metl::fixed_string` of any capacity, `metl::span<const char>` and `std::string_view`.
-/// - a `const char*` or `char*`: refused (#167), as it has no bound. Wrap it in a
+/// - a `const char*` or `char*`: refused, as it has no bound. Wrap it in a
 ///   `metl::span<const char>(text, length)`.
 /// - a `char[N]` or `const char[N]`, including a string literal: the characters up to the first NUL,
 ///   never past N, so an unterminated buffer is safe.
@@ -305,8 +305,8 @@ struct fnv1a_hash {
       }
       return fnv1a(value, len);
     } else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) {
-      // A C string has no bound: the scan for its NUL read past a buffer that
-      // has none (#167). Without this branch a pointer would pass the
+      // A C string has no bound: a scan for its NUL reads past a buffer that
+      // has none. Without this branch a pointer would pass the
       // unique-representation gate and be hashed by its ADDRESS.
       static_assert(detail::hash_char_pointer_refused_v<T>,
                     "fnv1a_hash does not hash a char pointer: its NUL scan reads past an unterminated "
