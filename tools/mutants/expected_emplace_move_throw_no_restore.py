@@ -7,7 +7,7 @@ MUTANT = {
     "why": "when the move that commits a new value throws, the backed-up "
            "error is not put back: a destroyed E under has_value() == false.",
     "kills": "ctest:expected_regression",
-    "old": """        construct_error(static_cast<E&&>(backup));
+    "old": """        detail::restore_backup(error_ptr(), backup);
         state_ = detail::expected_state::error;
         throw;""",
     "new": """        static_cast<void>(backup);
