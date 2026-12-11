@@ -167,60 +167,6 @@ class static_unordered_set
   };
 
  public:
-  /// @brief Forward iterator over occupied slots (skips empty and tombstone slots).
-  class iterator {
-   public:
-    using difference_type = std::ptrdiff_t;
-    using value_type = static_unordered_set::value_type;
-    using pointer = value_type*;
-    using reference = value_type&;
-    using iterator_category = std::forward_iterator_tag;
-
-    iterator() noexcept : set_(nullptr), index_(0) {}
-
-    reference operator*() const noexcept { return *set_->slot_value(index_); }
-    pointer operator->() const noexcept { return detail::addressof(**this); }
-
-    iterator& operator++() noexcept {
-      ++index_;
-      skip_to_occupied();
-      return *this;
-    }
-
-    iterator operator++(int) noexcept {
-      iterator copy(*this);
-      ++(*this);
-      return copy;
-    }
-
-    friend bool operator==(const iterator& lhs, const iterator& rhs) noexcept {
-      return lhs.set_ == rhs.set_ && lhs.index_ == rhs.index_;
-    }
-
-    friend bool operator!=(const iterator& lhs, const iterator& rhs) noexcept { return !(lhs == rhs); }
-
-   private:
-    friend class static_unordered_set;
-
-    iterator(static_unordered_set* set, size_type index) noexcept : set_(set), index_(index) {
-      skip_to_occupied();
-    }
-    // At a slot already known to be occupied, or at the end: no scan.
-    iterator(static_unordered_set* set, size_type index, detail::at_slot_t) noexcept
-        : set_(set), index_(index) {}
-
-    void skip_to_occupied() noexcept {
-      if (set_ == nullptr) {
-        return;
-      }
-
-      index_ = set_->occupied_.find_next_set(index_);
-    }
-
-    static_unordered_set* set_;
-    size_type index_;
-  };
-
   /// @brief Const forward iterator over occupied slots (skips empty and tombstone slots).
   class const_iterator {
    public:
@@ -231,7 +177,6 @@ class static_unordered_set
     using iterator_category = std::forward_iterator_tag;
 
     const_iterator() noexcept : set_(nullptr), index_(0) {}
-    const_iterator(iterator other) noexcept : set_(other.set_), index_(other.index_) {}
 
     reference operator*() const noexcept { return *set_->slot_value(index_); }
     pointer operator->() const noexcept { return detail::addressof(**this); }
@@ -277,6 +222,11 @@ class static_unordered_set
     const static_unordered_set* set_;
     size_type index_;
   };
+
+  /// @brief Elements are read-only, as in std::unordered_set: writing one
+  ///        through an iterator would leave it in the wrong bucket, and a later
+  ///        lookup would miss it (#722).
+  using iterator = const_iterator;
 
   /// @brief Construct an empty set with all slots marked empty.
   /// @note noexcept exactly when default-constructing `Hash` and `KeyEqual` is.
@@ -336,10 +286,7 @@ class static_unordered_set
       : static_unordered_set(empty_with{},
                              detail::functor_move_source(other.hash_tombstones_.functor()),
                              detail::functor_move_source(other.key_equal_size_.functor())) {
-    for (auto& item : other) {
-      emplace(static_cast<Key&&>(item));
-    }
-    other.clear();
+    take_elements_from(other);
   }
 
   /// @brief Destroy all contained elements.
@@ -384,10 +331,7 @@ class static_unordered_set
     clear();
     hash_tombstones_.functor() = detail::functor_move_assign_source(other.hash_tombstones_.functor());
     key_equal_size_.functor() = detail::functor_move_assign_source(other.key_equal_size_.functor());
-    for (auto& item : other) {
-      emplace(static_cast<Key&&>(item));
-    }
-    other.clear();
+    take_elements_from(other);
     return *this;
   }
 
@@ -542,9 +486,6 @@ class static_unordered_set
     return iterator(this, index + 1);
   }
 
-  /// @copydoc erase(const_iterator)
-  iterator erase(iterator pos) noexcept { return erase(const_iterator(pos)); }
-
   /// @brief Remove all elements and reset every slot to empty (size becomes 0).
   void clear() noexcept {
     for (size_type i = 0; i < bucket_count; ++i) {
@@ -590,6 +531,20 @@ class static_unordered_set
   }
 
  private:
+  // Moves every element of `other` in, then empties it. Walks the slots, as the
+  // iterators are read-only. The loop is compiled out at Capacity 0: there
+  // emplace never returns, and MSVC flags the increment as unreachable (C4702
+  // under /W4). The callers' noexcept-specifiers cover what emplace may throw.
+  void take_elements_from(static_unordered_set& other) {
+    if constexpr (Capacity != 0) {
+      for (size_type i = other.occupied_.find_next_set(0); i < bucket_count;
+           i = other.occupied_.find_next_set(i + 1)) {
+        emplace(static_cast<Key&&>(*other.slot_value(i)));
+      }
+    }
+    other.clear();
+  }
+
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(static_unordered_set& other) noexcept(swap_cannot_throw) {
     using std::swap;

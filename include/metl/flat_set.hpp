@@ -85,8 +85,10 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   using difference_type = std::ptrdiff_t;
   using reference = value_type&;
   using const_reference = const value_type&;
-  using iterator = detail::contiguous_iterator<value_type, flat_set>;
+  // Elements are read-only, as in std::set: writing one through an iterator
+  // would break the sort order, and a later lookup would miss it (#722).
   using const_iterator = detail::contiguous_iterator<const value_type, flat_set>;
+  using iterator = const_iterator;
 
  private:
   // Declared ahead of the noexcept-specifiers that name them: GCC 10 and
@@ -230,11 +232,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @note The only positional accessor. There is no positional @c operator[] or @c at, so a
   ///       subscript cannot be mistaken for a key lookup.
   /// @pre @p index < size(); a violation asserts.
-  METL_NODISCARD reference nth(size_type index) noexcept {
-    METL_ASSERT(index < comp_size_.value);
-    return data()[index];
-  }
-
   METL_NODISCARD const_reference nth(size_type index) const noexcept {
     METL_ASSERT(index < comp_size_.value);
     return data()[index];
@@ -451,9 +448,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     return erase_position(pos.operator->());
   }
 
-  /// @copydoc erase(const_iterator)
-  iterator erase(iterator pos) noexcept(relocate_cannot_throw) { return erase_position(pos.operator->()); }
-
   /// @brief Remove all elements (destroys each; size becomes 0).
   /// @note An element's destructor may erase from this container, but must not
   ///       insert into it: clear() and the destructor destroy each element in
@@ -534,8 +528,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     }
   }
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
-    for (auto& item : other) {
-      ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(item));
+    for (size_type i = 0; i < other.comp_size_.value; ++i) {
+      ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
       ++comp_size_.value;
     }
   }
