@@ -11,6 +11,9 @@
 //     live, so a self-unregistering destructor destroyed it a second time; and
 //     a destructor that emplaced could be handed the slot still being torn down.
 //   * object_pool: a pointer into the middle of a slot was accepted as the slot.
+//   * all three: a constructor that reset the arena or cleared the pool freed
+//     the storage of the object being built, which was then handed out again
+//     while live (#745).
 
 #include "metl_check.hpp"
 
@@ -142,6 +145,75 @@ void arena_destructor_resets_then_allocates() {
   CHECK(g_used_inside > 0);     // the nested reset stopped at the object
   CHECK(g_older_alive_inside);  // and did not destroy what lies below it
   CHECK(g_arena.empty());       // the outer reset still released everything
+}
+
+// A constructor that resets the arena (#745). The walk used to release the
+// record of the object being built, so the next allocation was handed its
+// storage while it was live, and its destructor never ran. A reset from the
+// constructor now stops at it, as one from a destructor does.
+int g_builds_destroyed = 0;
+bool g_build_overlapped = false;
+std::size_t g_build_used_inside = 0;
+bool g_build_older_alive = false;
+
+struct resets_on_build {
+  int tag = 7;
+  explicit resets_on_build(older* below = nullptr, bool then_throw = false) {
+    g_arena.reset();
+    g_build_used_inside = g_arena.used();
+    g_build_older_alive = below == nullptr || below->tag == 11;
+    auto* fresh = static_cast<unsigned char*>(g_arena.try_allocate(sizeof(int), alignof(int)));
+    const auto* start = reinterpret_cast<const unsigned char*>(this);
+    g_build_overlapped = fresh != nullptr && fresh < start + sizeof(*this) && start < fresh + sizeof(int);
+#if !METL_NO_EXCEPTIONS
+    if (then_throw) {
+      throw 3;
+    }
+#else
+    (void)then_throw;
+#endif
+  }
+  ~resets_on_build() { ++g_builds_destroyed; }
+};
+
+void arena_constructor_resets() {
+  // Alone in the arena.
+  g_arena.reset();
+  g_builds_destroyed = 0;
+  resets_on_build* r = g_arena.emplace<resets_on_build>();
+  CHECK(!g_build_overlapped);
+  CHECK(g_build_used_inside > 0);  // the reset stopped at the object being built
+  CHECK_EQ(r->tag, 7);
+  CHECK(!g_arena.empty());
+  g_arena.reset();
+  CHECK_EQ(g_builds_destroyed, 1);  // and its destructor still runs
+  CHECK(g_arena.empty());
+
+  // Above an older object, which the reset does not reach either.
+  older* o = g_arena.emplace<older>();
+  (void)g_arena.emplace<resets_on_build>(o);
+  CHECK(!g_build_overlapped);
+  CHECK(g_build_older_alive);
+  CHECK_EQ(o->tag, 11);
+  g_arena.reset();
+  CHECK_EQ(g_builds_destroyed, 2);
+  CHECK(g_arena.empty());
+
+#if !METL_NO_EXCEPTIONS
+  // A constructor that resets and then throws: its record goes back to a
+  // plain allocation, which the next reset releases.
+  bool threw = false;
+  try {
+    (void)g_arena.try_emplace<resets_on_build>(nullptr, true);
+  } catch (int) {
+    threw = true;
+  }
+  CHECK(threw);
+  CHECK_EQ(g_builds_destroyed, 2);  // never built, never destroyed
+  CHECK(!g_arena.empty());
+  g_arena.reset();
+  CHECK(g_arena.empty());
+#endif
 }
 
 // --- object_pool ------------------------------------------------------------
@@ -316,6 +388,91 @@ void handle_pool_destructor_reenters() {
   CHECK_EQ(pool.size(), 1u);
 }
 
+// A constructor that clears its own pool (#745). The slot used to be live
+// while the constructor ran, so clear() ran ~T() on the half-built object and
+// freed its slot, and try_emplace returned it anyway. clear() now passes over
+// the object being built, and ends every other one.
+struct clears_on_build;
+metl::object_pool<clears_on_build, 3>& clearing_pool();
+int g_cleared_destroyed = 0;
+
+struct clears_on_build {
+  bool built = false;
+  explicit clears_on_build(bool clear) {
+    if (clear) {
+      clearing_pool().clear();
+    }
+    built = true;
+  }
+  ~clears_on_build() {
+    CHECK(built);  // never a half-built object
+    ++g_cleared_destroyed;
+  }
+};
+metl::object_pool<clears_on_build, 3>& clearing_pool() {
+  static metl::object_pool<clears_on_build, 3> pool;
+  return pool;
+}
+
+void object_pool_constructor_clears() {
+  auto& pool = clearing_pool();
+  clears_on_build* older_one = pool.try_emplace(false);
+  CHECK(older_one != nullptr);
+  clears_on_build* self = pool.try_emplace(true);
+  CHECK(self != nullptr);
+  CHECK_EQ(g_cleared_destroyed, 1);  // the older one only
+  CHECK(pool.contains(self));
+  CHECK_EQ(pool.size(), 1u);
+  clears_on_build* next = pool.try_emplace(false);
+  CHECK(next != self);  // the slot is not free
+  pool.clear();
+  CHECK_EQ(g_cleared_destroyed, 3);
+  CHECK(pool.empty());
+}
+
+// The same for handle_pool.
+struct h_clears;
+using h_clearing_pool_t = metl::handle_pool<h_clears, 3>;
+h_clearing_pool_t& h_clearing_pool();
+int g_h_cleared_destroyed = 0;
+
+struct h_clears {
+  bool built = false;
+  explicit h_clears(bool clear) {
+    if (clear) {
+      h_clearing_pool().clear();
+    }
+    built = true;
+  }
+  ~h_clears() {
+    CHECK(built);
+    ++g_h_cleared_destroyed;
+  }
+};
+h_clearing_pool_t& h_clearing_pool() {
+  static h_clearing_pool_t pool;
+  return pool;
+}
+
+void handle_pool_constructor_clears() {
+  auto& pool = h_clearing_pool();
+  const auto older_one = pool.try_emplace(false);
+  CHECK(older_one.valid());
+  const auto self = pool.try_emplace(true);
+  CHECK(self.valid());
+  CHECK_EQ(g_h_cleared_destroyed, 1);
+  CHECK(!pool.contains(older_one));
+  CHECK(pool.contains(self));
+  CHECK(pool.get(self) != nullptr);
+  CHECK_EQ(pool.size(), 1u);
+  const auto next = pool.try_emplace(false);
+  CHECK(next.valid());
+  CHECK(next.index() != self.index());
+  pool.clear();
+  CHECK_EQ(g_h_cleared_destroyed, 3);
+  CHECK(pool.empty());
+}
+
 #if !METL_NO_EXCEPTIONS
 struct throws_once {
   static inline bool arm = false;
@@ -405,11 +562,14 @@ int main() {
   arena_constructor_allocates();
   arena_destructor_reenters();
   arena_destructor_resets_then_allocates();
+  arena_constructor_resets();
   object_pool_constructor_emplaces();
   object_pool_destructor_reenters();
   object_pool_interior_pointer();
   handle_pool_constructor_emplaces();
   handle_pool_destructor_reenters();
+  object_pool_constructor_clears();
+  handle_pool_constructor_clears();
 #if !METL_NO_EXCEPTIONS
   a_throwing_constructor_releases_the_claim();
   a_throwing_reentrant_constructor_moves_the_tail();

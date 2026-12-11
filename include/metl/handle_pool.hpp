@@ -107,7 +107,9 @@ class handle_pool_core {
   ///
   /// The slot leaves the free list before T's constructor runs, so a
   /// constructor that emplaces into this pool gets a different slot; if the
-  /// constructor throws, the slot goes back.
+  /// constructor throws, the slot goes back. The object becomes live, for
+  /// `clear`, when its constructor returns: a constructor that calls
+  /// `clear()` ends every other object and keeps its own slot.
   template <typename... Args>
   METL_NODISCARD handle_type try_emplace(Args&&... args) {
     if (free_head_ >= Capacity) {
@@ -116,11 +118,14 @@ class handle_pool_core {
 
     const size_type index = free_head_;
     free_head_ = link(index);
-    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});  // odd: live
+    // Counted but not yet live: off the free list, so nothing is built over
+    // it, and its generation still even, so a clear() from T's constructor
+    // passes it by.
     ++size_;
     return_on_unwind claim{this, index};
     ::new (storage_[index].addr()) T(std::forward<Args>(args)...);
     claim.dismiss();
+    generation_[index] = static_cast<generation_type>(generation_[index] + generation_type{1});  // odd: live
     return handle_type{detail::issued_handle, static_cast<index_type>(index), generation_[index]};
   }
 
@@ -271,7 +276,7 @@ class handle_pool_core {
   }
 
   // Puts a claimed slot back on the free list if T's constructor exits by an
-  // exception. No handle to it was handed out, so the generation goes back.
+  // exception. Its generation never left the even one it had.
   class return_on_unwind {
    public:
     return_on_unwind(handle_pool_core* pool, size_type index) noexcept : pool_(pool), index_(index) {}
@@ -281,9 +286,6 @@ class handle_pool_core {
     return_on_unwind& operator=(return_on_unwind&&) = delete;
     ~return_on_unwind() {
       if (pool_ != nullptr) {
-        // Back to the even generation it had: no handle was issued at the odd one.
-        pool_->generation_[index_] =
-            static_cast<generation_type>(pool_->generation_[index_] - generation_type{1});
         --pool_->size_;
         // To the FRONT: the slot is reused next, as if never claimed.
         if (pool_->free_head_ >= Capacity) {

@@ -122,6 +122,14 @@ import tempfile
 # iteration, about 10 a push_back), push_overwrite 30,298 -> 70,237 (6 -> 14).
 # The old counts were bookkeeping with some or all of the element stores
 # removed; the library code did not change.
+#
+# Raised by #745 (PR #767, its bench-smoke run): object_pool marks a slot live
+# only after T's constructor returns, so a clear() from that constructor passes
+# the slot by. alloc+free went 195,274 / 223,548 / 248,748 -> 205,283 /
+# 237,476 / 262,750 at N = 4 / 64 / 1024: +2.0 / +2.8 / +2.8 instructions per
+# destroy+emplace cycle, the same at every capacity. In the x86-64 clang -O3
+# object the churn function goes from 110 to 119 instructions; #746 does not
+# change it.
 BUDGETS = {
     "metl_bench_containers::crc32 over 1 KiB": 58_915_533,
     "metl_bench_containers::fixed_vector<64> fill + clear": 3_250_299,
@@ -137,9 +145,9 @@ BUDGETS = {
     "metl_bench_pools::handle_pool<4>  alloc+free": 195_315,
     "metl_bench_pools::handle_pool<64> alloc+free": 192_571,
     "metl_bench_pools::handle_pool<64> get()": 40_950,
-    "metl_bench_pools::object_pool<1024> alloc+free": 248_748,
-    "metl_bench_pools::object_pool<4>  alloc+free": 195_274,
-    "metl_bench_pools::object_pool<64> alloc+free": 223_548,
+    "metl_bench_pools::object_pool<1024> alloc+free": 262_750,
+    "metl_bench_pools::object_pool<4>  alloc+free": 205_283,
+    "metl_bench_pools::object_pool<64> alloc+free": 237_476,
     "metl_bench_spsc::push + pop round trip": 129_156,
 }
 

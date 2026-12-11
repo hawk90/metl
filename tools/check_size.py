@@ -223,11 +223,17 @@ import tempfile
 # to 319. 222 fits `movs r2, #imm8`; 319 needs `movw` plus an alignment `nop`,
 # +4 on every core. No instruction other than that constant changed (ARM GCC
 # 14.2.rel1, linked probe, old tree against new).
+#
+# Moved by #745: a pool marks a slot live only after its constructor returns,
+# and the unwind guard no longer undoes the mark. In probe_main the live-bit
+# set moves below the construction and the claim path takes one more branch.
+# M0 +4, M3 +8, M4 +12, M7 +8 (ARM GCC 14.2.rel1, linked probe, old tree
+# against new; #746 alone moves nothing).
 BUDGETS = {
-    "cortex-m0": 4712,
-    "cortex-m3": 4636,
-    "cortex-m4": 4636,
-    "cortex-m7": 4640,
+    "cortex-m0": 4716,
+    "cortex-m3": 4644,
+    "cortex-m4": 4648,
+    "cortex-m7": 4648,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them
