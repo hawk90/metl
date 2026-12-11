@@ -21,6 +21,7 @@
 #include <utility>
 
 #include <metl/attributes.hpp>
+#include <metl/expected.hpp>
 #include <metl/once_flag.hpp>
 
 namespace {
@@ -145,6 +146,18 @@ struct counter {
   void bump(int by) { runs += by; }
 };
 
+// A [[nodiscard]] result (metl::expected is one) is dropped without a
+// warning at the call inside try_call_once; this file builds with -Werror.
+void test_nodiscard_result_is_dropped_quietly() {
+  flag_type flag;
+  int runs = 0;
+  CHECK(metl::try_call_once(flag, [&]() -> metl::expected<int, int> {
+    ++runs;
+    return 1;
+  }));
+  CHECK_EQ(runs, 1);
+}
+
 void test_member_function_through_invoke() {
   flag_type flag;
   counter c;
@@ -192,6 +205,7 @@ int main() {
   test_lock_is_not_held_while_the_initializer_runs();
   test_reentry_from_the_initializer_returns_false();
   test_arguments_are_forwarded_and_the_result_discarded();
+  test_nodiscard_result_is_dropped_quietly();
   test_member_function_through_invoke();
   test_separate_flags_are_independent();
   test_default_irq_lock_flag();

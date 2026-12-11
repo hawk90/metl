@@ -1,6 +1,7 @@
 #include "metl_check.hpp"
 
 #include <functional>
+#include <type_traits>
 #include <utility>
 
 #include <metl/optional.hpp>
@@ -37,6 +38,21 @@ int tracker::destructions = 0;
 
 }  // namespace
 
+// #561: the converting constructor is explicit exactly when the conversion is,
+// as for std::optional.
+namespace {
+struct explicit_from_int {
+  int value;
+  explicit explicit_from_int(int v) : value(v) {}
+};
+static_assert(!std::is_convertible_v<int, metl::optional<explicit_from_int>>);
+static_assert(std::is_constructible_v<metl::optional<explicit_from_int>, int>);
+static_assert(std::is_convertible_v<int, metl::optional<long>>);
+static_assert(std::is_convertible_v<const char*, metl::optional<const char*>>);
+static_assert(std::is_convertible_v<tracker, metl::optional<tracker>>);
+static_assert(!std::is_convertible_v<int, metl::optional<tracker>>);
+}  // namespace
+
 // #316: C++20 three-way comparison, so a struct that defaults its own <=>
 // can hold one of these.
 #if METL_DETAIL_HAS_THREE_WAY
@@ -63,6 +79,11 @@ void three_way_comparison() {
 #endif
 
 int main() {
+  // The explicit converting constructor still constructs (#561).
+  {
+    const metl::optional<explicit_from_int> o(7);
+    CHECK(o.has_value() && o->value == 7);
+  }
 #ifdef METL_TEST_THREE_WAY
   three_way_comparison();
 #endif

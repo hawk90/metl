@@ -147,7 +147,8 @@ METL_NODISCARD bool try_call_once(once_flag<Lock>& flag, Fn&& fn, Args&&... args
   if (seen != access::k_init<Lock>) {
     return seen == access::k_done<Lock>;
   }
-  std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...);
+  // The callable's result is dropped, [[nodiscard]] or not.
+  static_cast<void>(std::invoke(std::forward<Fn>(fn), std::forward<Args>(args)...));
   access::finish(flag);
   return true;
 }

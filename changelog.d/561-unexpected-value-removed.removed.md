@@ -1,0 +1,1 @@
+- **Breaking (source):** `metl::unexpected::value()` is removed (#561). It was a legacy alias of `error()`, which is the only accessor `std::unexpected` has. Replace `u.value()` with `u.error()`. Every old use fails to compile; none changes meaning. `make_unexpected` stays.

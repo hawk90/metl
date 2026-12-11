@@ -299,8 +299,6 @@ class optional : detail::optional_base<T> {
   /// @brief Constructs an empty optional from the nullopt tag.
   constexpr optional(nullopt_t) noexcept {}
 
-  /// @brief Constructs an engaged optional by forwarding a value into `T`.
-  /// @param v The value used to direct-initialize the contained `T`.
   // Converting forwarding constructor. SFINAE prevents hijacking copy/move and
   // in_place_t overloads (e.g. `optional<optional<T>>` should not bind here).
   //
@@ -308,12 +306,30 @@ class optional : detail::optional_base<T> {
   // constructible from `optional<U>` through its explicit operator bool, so the
   // source's has_value() would become the stored value -- an empty
   // optional<int> producing an engaged optional<bool> holding false.
-  template <typename U = T,
-            typename = std::enable_if_t<!std::is_same_v<std::decay_t<U>, optional> &&
-                                        !std::is_same_v<std::decay_t<U>, in_place_t> &&
-                                        !std::is_same_v<std::decay_t<U>, nullopt_t> &&
-                                        !bool_from_optional_v<U> && std::is_constructible_v<T, U>>>
+ private:
+  template <typename U>
+  static constexpr bool converts_from_v =
+      !std::is_same_v<std::decay_t<U>, optional> && !std::is_same_v<std::decay_t<U>, in_place_t> &&
+      !std::is_same_v<std::decay_t<U>, nullopt_t> && !bool_from_optional_v<U> &&
+      std::is_constructible_v<T, U>;
+
+ public:
+  /// @brief Constructs an engaged optional by forwarding a value into `T`.
+  /// @param v The value used to direct-initialize the contained `T`.
+  /// @note Explicit exactly when `U` does not implicitly convert to `T`, as for
+  ///       `std::optional`: `optional<long> o = 1;` compiles, `optional<E> o = 1;`
+  ///       for an `E` with an explicit `E(int)` does not; write `optional<E> o(1);`.
+  // Two overloads stand for C++20's `explicit(!std::is_convertible_v<U, T>)`,
+  // in every standard, so the class is one definition under -std=c++17 and 20.
+  template <typename U = T, std::enable_if_t<converts_from_v<U> && std::is_convertible_v<U, T>, int> = 0>
   constexpr optional(U&& v) {
+    construct(std::forward<U>(v));
+  }
+
+  /// @brief Constructs an engaged optional by forwarding a value into `T`; the
+  ///        explicit form, for a `U` that converts to `T` only explicitly.
+  template <typename U = T, std::enable_if_t<converts_from_v<U> && !std::is_convertible_v<U, T>, int> = 0>
+  constexpr explicit optional(U&& v) {
     construct(std::forward<U>(v));
   }
 

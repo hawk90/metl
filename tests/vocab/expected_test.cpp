@@ -241,6 +241,49 @@ void run_lifetime_checks() {
 
 }  // namespace
 
+// #561: converting from unexpected<G> is explicit exactly when G converts to E
+// only explicitly, as for std::expected.
+namespace {
+struct explicit_error {
+  int code;
+  explicit explicit_error(int c) : code(c) {}
+};
+static_assert(!std::is_convertible_v<metl::unexpected<int>, metl::expected<int, explicit_error>>);
+static_assert(!std::is_convertible_v<const metl::unexpected<int>&, metl::expected<int, explicit_error>>);
+static_assert(std::is_constructible_v<metl::expected<int, explicit_error>, metl::unexpected<int>>);
+static_assert(std::is_constructible_v<metl::expected<int, explicit_error>, const metl::unexpected<int>&>);
+static_assert(std::is_convertible_v<metl::unexpected<int>, metl::expected<int, long>>);
+static_assert(std::is_convertible_v<const metl::unexpected<int>&, metl::expected<int, long>>);
+static_assert(!std::is_convertible_v<metl::unexpected<int>, metl::expected<void, explicit_error>>);
+static_assert(std::is_constructible_v<metl::expected<void, explicit_error>, metl::unexpected<int>>);
+static_assert(std::is_convertible_v<metl::unexpected<int>, metl::expected<void, long>>);
+}  // namespace
+
+// #561: unexpected has error() only, as std::unexpected does; the value() alias is gone.
+namespace {
+template <typename U, typename = void>
+struct has_value_member : std::false_type {};
+template <typename U>
+struct has_value_member<U, std::void_t<decltype(std::declval<U&>().value())>> : std::true_type {};
+static_assert(!has_value_member<metl::unexpected<int>>::value, "unexpected has no value()");
+static_assert(!has_value_member<const metl::unexpected<int>>::value, "unexpected has no value()");
+}  // namespace
+
+namespace {
+// The explicit forms still construct, from an rvalue and from a const lvalue.
+void run_explicit_conversion_checks() {
+  const metl::unexpected<int> lvalue(4);
+  const metl::expected<int, explicit_error> from_rvalue(metl::unexpected<int>(3));
+  const metl::expected<int, explicit_error> from_lvalue(lvalue);
+  CHECK(!from_rvalue.has_value() && from_rvalue.error().code == 3);
+  CHECK(!from_lvalue.has_value() && from_lvalue.error().code == 4);
+  const metl::expected<void, explicit_error> void_from_rvalue(metl::unexpected<int>(5));
+  const metl::expected<void, explicit_error> void_from_lvalue(lvalue);
+  CHECK(!void_from_rvalue.has_value() && void_from_rvalue.error().code == 5);
+  CHECK(!void_from_lvalue.has_value() && void_from_lvalue.error().code == 4);
+}
+}  // namespace
+
 int main() {
   // ------- Original tests --------------------------------------------------
   metl::expected<int, int> ok(7);
@@ -308,7 +351,7 @@ int main() {
   // ------- unexpected wrapper API -----------------------------------------
   {
     metl::unexpected<int> u(metl::in_place, 5);
-    if (u.error() != 5 || u.value() != 5) {
+    if (u.error() != 5) {
       return 12;
     }
 
@@ -662,6 +705,7 @@ int main() {
   }
 
   run_lifetime_checks();
+  run_explicit_conversion_checks();
 #if METL_DETAIL_CONSTEXPR_LIFETIME
   // ------- C++20: created, read and destroyed in a constant expression (#430)
   {

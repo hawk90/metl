@@ -1,3 +1,4 @@
+#include <metl/expected.hpp>
 #include <metl/scope_exit.hpp>
 
 namespace {
@@ -33,6 +34,21 @@ int main() {
   if (g_cleanup_count != 1) {
     return 3;
   }
+
+  // A callable returning a [[nodiscard]] type (metl::expected is one) runs, and
+  // its result is dropped without a warning inside the guard; this file builds
+  // with -Werror.
+  {
+    auto guard = metl::make_scope_exit([]() noexcept -> metl::expected<int, int> {
+      ++g_cleanup_count;
+      return 1;
+    });
+    (void)guard;
+  }
+  if (g_cleanup_count != 2) {
+    return 40;
+  }
+  g_cleanup_count = 1;
 
   // CTAD deduction works on a stack-built guard with function pointer.
   {
