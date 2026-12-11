@@ -20,6 +20,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
+#include "metl/detail/plain_integer.hpp"
 
 #include <climits>
 #include <cstddef>
@@ -39,7 +40,10 @@ template <typename T>
 // At most 64 bits: the builtin paths widen to `unsigned long long`, which
 // silently truncated `unsigned __int128` (integral under clang) -- wrong counts,
 // and `__builtin_ctz(0)`.
-using enable_if_unsigned_integral_t = std::enable_if_t<std::is_integral_v<T> && std::is_unsigned_v<T> &&
+// is_plain_integer_v: not bool or a character type, which are unsigned
+// integers to the language but not to the caller. Plain char is refused on
+// every target, though it is unsigned on ARM and signed on x86.
+using enable_if_unsigned_integral_t = std::enable_if_t<is_plain_integer_v<T> && std::is_unsigned_v<T> &&
                                                            (sizeof(T) <= sizeof(unsigned long long)),
                                                        int>;
 

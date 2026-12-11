@@ -12,6 +12,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
+#include "metl/detail/plain_integer.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -61,7 +62,9 @@ enum class endian {
 namespace detail {
 
 template <typename T>
-using enable_if_integral_t = std::enable_if_t<std::is_integral_v<T>, int>;
+// Not bool or a character type, which std::byteswap accepts. Swap a
+// char16_t's code unit as a std::uint16_t.
+using enable_if_integral_t = std::enable_if_t<is_plain_integer_v<T>, int>;
 
 template <typename T>
 using unsigned_like_t = std::make_unsigned_t<T>;
@@ -86,7 +89,7 @@ constexpr unsigned_like_t<T> byteswap_unsigned(unsigned_like_t<T> value) noexcep
 }  // namespace detail
 
 /// @brief Reverses the byte order of an integral value.
-/// @tparam T An integral type.
+/// @tparam T An integral type other than `bool` and the character types.
 /// @param value The value whose bytes are reversed.
 /// @return `value` with its bytes in reverse order (unchanged for single-byte types). constexpr.
 template <typename T, detail::enable_if_integral_t<T> = 0>
@@ -96,7 +99,7 @@ METL_NODISCARD constexpr T byteswap(T value) noexcept {
 }
 
 /// @brief Converts a host-order integral value to little-endian byte order.
-/// @tparam T An integral type.
+/// @tparam T An integral type other than `bool` and the character types.
 /// @param value The value in native byte order.
 /// @return The value in little-endian order; a no-op on little-endian targets. constexpr.
 template <typename T, detail::enable_if_integral_t<T> = 0>
@@ -109,7 +112,7 @@ METL_NODISCARD constexpr T to_little_endian(T value) noexcept {
 }
 
 /// @brief Converts a host-order integral value to big-endian byte order.
-/// @tparam T An integral type.
+/// @tparam T An integral type other than `bool` and the character types.
 /// @param value The value in native byte order.
 /// @return The value in big-endian order; a no-op on big-endian targets. constexpr.
 template <typename T, detail::enable_if_integral_t<T> = 0>
@@ -122,7 +125,7 @@ METL_NODISCARD constexpr T to_big_endian(T value) noexcept {
 }
 
 /// @brief Converts a little-endian integral value to host byte order.
-/// @tparam T An integral type.
+/// @tparam T An integral type other than `bool` and the character types.
 /// @param value The value in little-endian order.
 /// @return The value in native byte order; a no-op on little-endian targets. constexpr.
 template <typename T, detail::enable_if_integral_t<T> = 0>
@@ -131,7 +134,7 @@ METL_NODISCARD constexpr T from_little_endian(T value) noexcept {
 }
 
 /// @brief Converts a big-endian integral value to host byte order.
-/// @tparam T An integral type.
+/// @tparam T An integral type other than `bool` and the character types.
 /// @param value The value in big-endian order.
 /// @return The value in native byte order; a no-op on big-endian targets. constexpr.
 template <typename T, detail::enable_if_integral_t<T> = 0>

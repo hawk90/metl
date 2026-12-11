@@ -52,6 +52,7 @@ BOOL_ALLOWLIST = {
     "empty": "container state query",
     "full": "container state query",
     "contains": "lookup query",
+    "fits": "bitfield query: whether a value fits the field, which insert and encode would otherwise mask",
     "has_value": "engaged-state query, mirrors std::optional",
     "holds_value": "expected's private state query; false while a member is switched",
     "holds_error": "expected's private state query; false while a member is switched",

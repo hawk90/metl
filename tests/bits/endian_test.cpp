@@ -1,9 +1,23 @@
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 
 #include <metl/endian.hpp>
 
 namespace {
+
+// bool and the character types are refused (#167), as std::byteswap does not.
+template <typename T, typename = void>
+struct byteswap_accepts : std::false_type {};
+template <typename T>
+struct byteswap_accepts<T, std::void_t<decltype(metl::byteswap(std::declval<T>()))>> : std::true_type {};
+static_assert(byteswap_accepts<unsigned char>::value && byteswap_accepts<std::int32_t>::value &&
+                  byteswap_accepts<std::uint64_t>::value,
+              "byteswap takes every integer type");
+static_assert(!byteswap_accepts<bool>::value && !byteswap_accepts<char16_t>::value &&
+                  !byteswap_accepts<char32_t>::value && !byteswap_accepts<char>::value,
+              "byteswap refuses bool and the character types");
 
 constexpr bool static_checks() {
   if (metl::byteswap<std::uint16_t>(0x1234u) != 0x3412u) {

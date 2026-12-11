@@ -49,8 +49,8 @@ cliff is not deterministic; `O(n)` with a compile-time-known `n` is.
 
 **Bounded by the caller.** Some operations walk something the caller supplies,
 so their `n` is not known at compile time:
-- a NUL-terminated string, for the `const char*` overloads of the CRC, `hash`
-  and `fixed_string` functions;
+- a NUL-terminated string, for the `const char*` overloads of the
+  `fixed_string` functions (the CRC and `hash` refuse a `char*`);
 - an input span, for `parse.hpp`;
 - a round limit, for `coro::scheduler::run_until_idle` (`max_rounds`);
 - the elements the caller has linked, for `clear` on the intrusive lists and

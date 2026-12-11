@@ -1,5 +1,7 @@
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 #include <metl/crc8.hpp>
 
@@ -7,10 +9,19 @@ namespace {
 
 constexpr bool constexpr_checks() {
   constexpr char text[] = "123456789";
-  return metl::crc8(text) == 0xF4u;
+  return metl::crc8(text) == 0xF4u && metl::crc8("123456789", 9) == 0xF4u;
 }
 
 static_assert(constexpr_checks(), "crc8 constexpr checks failed");
+
+// Which arguments the one-argument form takes: a char array, and not a
+// volatile one, which it cannot read as plain char.
+template <typename T, typename = void>
+struct takes_text : std::false_type {};
+template <typename T>
+struct takes_text<T, std::void_t<decltype(metl::crc8(std::declval<T&>()))>> : std::true_type {};
+static_assert(takes_text<const char[4]>::value && takes_text<char[4]>::value, "a char array is text");
+static_assert(!takes_text<volatile char[4]>::value, "a volatile char array is not taken");
 
 }  // namespace
 
@@ -63,6 +74,36 @@ int main() {
         return 90;
       }
     }
+  }
+
+  // An unterminated array is checksummed up to its end, never past it (#167).
+  // It is followed by a known byte, so a read past the end changes the result
+  // even without ASan.
+  struct frame {
+    char digits[9];
+    char after;
+  };
+  const frame unterminated = {{'1', '2', '3', '4', '5', '6', '7', '8', '9'}, 'x'};
+  if (metl::crc8(unterminated.digits) != metl::crc8("123456789")) {
+    return 6;
+  }
+
+  // A char* with its length. nullptr with 0 is still the empty const void*
+  // buffer, not an ambiguous call.
+  char mutable_text[] = "123456789";
+  char* text_pointer = mutable_text;
+  if (metl::crc8(text_pointer, 9) != metl::crc8("123456789")) {
+    return 7;
+  }
+  if (metl::crc8(nullptr, 0) != metl::crc8(static_cast<const void*>(mutable_text), 0)) {
+    return 8;
+  }
+
+  // Text, not a buffer: an array stops at a NUL inside it, the length form
+  // does not.
+  const char with_nul[4] = {'a', '\0', 'b', 'c'};
+  if (metl::crc8(with_nul) != metl::crc8("a") || metl::crc8(with_nul, sizeof(with_nul)) == metl::crc8("a")) {
+    return 9;
   }
 
   return 0;

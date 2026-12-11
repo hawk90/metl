@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <type_traits>
 
 #include <metl/bitfield.hpp>
 
@@ -45,10 +46,6 @@ constexpr bool static_checks() {
 
   // encode: shift a value to the field's position, masked.
   if (mode_field::encode(0xau) != 0xa0000000u) {
-    return false;
-  }
-  // Extra high bits in the input must be discarded by the mask.
-  if (mode_field::encode(0xffu) != 0xf0000000u) {
     return false;
   }
 
@@ -114,6 +111,37 @@ constexpr bool enum_checks() {
 
 static_assert(enum_checks(), "bitfield enum checks failed");
 
+// fits: the boundary on both sides, and a full-width field, where every value
+// fits.
+using narrow_field = metl::bitfield_u32<4, 3>;
+using full_word_field = metl::bitfield_u32<0, 32>;
+static_assert(narrow_field::fits(0u) && narrow_field::fits(7u), "a value within Width fits");
+static_assert(!narrow_field::fits(8u) && !narrow_field::fits(0xffffffffu), "a value past Width does not fit");
+static_assert(full_word_field::fits(0xffffffffu), "every value fits a full-width field");
+
+// A too-wide value is not a constant expression (#167): substituted into a
+// template argument, insert and encode drop the overload instead of masking.
+template <std::uint32_t V, typename = std::integral_constant<std::uint32_t, narrow_field::insert(0u, V)>>
+constexpr bool insert_is_constant(int) {
+  return true;
+}
+template <std::uint32_t>
+constexpr bool insert_is_constant(long) {
+  return false;
+}
+template <std::uint32_t V, typename = std::integral_constant<std::uint32_t, narrow_field::encode(V)>>
+constexpr bool encode_is_constant(int) {
+  return true;
+}
+template <std::uint32_t>
+constexpr bool encode_is_constant(long) {
+  return false;
+}
+static_assert(insert_is_constant<7u>(0) && encode_is_constant<7u>(0),
+              "a value that fits is a constant expression");
+static_assert(!insert_is_constant<8u>(0) && !encode_is_constant<9u>(0),
+              "a too-wide value must not be a constant expression");
+
 }  // namespace
 
 int main() {
@@ -149,6 +177,23 @@ int main() {
   }
   if (mode_field::encode(mode_field::extract(reg)) != 0x30000000u) {
     return 7;
+  }
+
+  // At run time a too-wide value is masked, as before, at every hardening
+  // level: bitfield<4, 3>::insert(0, 9) keeps the field's low 3 bits, 1.
+  volatile std::uint32_t wide = 9u;
+  if (narrow_field::insert(0u, wide) != 0x10u || narrow_field::encode(wide) != 0x10u) {
+    return 8;
+  }
+  if (narrow_field::fits(wide)) {
+    return 9;
+  }
+  // fits is a run-time check too, before an insert that would mask: at the
+  // boundary, and on a full-width field, where every value fits.
+  volatile std::uint32_t widest_narrow = 7u;
+  volatile std::uint32_t all_ones = 0xffffffffu;
+  if (!narrow_field::fits(widest_narrow) || !full_word_field::fits(all_ones)) {
+    return 10;
   }
 
   return 0;

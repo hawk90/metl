@@ -29,6 +29,14 @@ include/metl/bit.hpp
         if (width >= detail::bit_width_v<T>) {
         return 0;
 
+include/metl/bitfield.hpp
+    unreachable: the too-wide check is taken only in a constant evaluation, where the call to the non-constexpr function is the compile error; at run time in_constant_evaluation() is false and the value is masked
+        inline void bitfield_value_too_wide() noexcept {}
+        if (detail::in_constant_evaluation() && !fits(field_val)) {
+        detail::bitfield_value_too_wide();
+        if (detail::in_constant_evaluation() && !fits(field_val)) {
+        detail::bitfield_value_too_wide();
+
 include/metl/coro/stepper.hpp
     unreachable: the class-scope operator delete exists so the virtual destructor's deleting form does not link the global one (#548); delete through a stepper does not compile, so nothing calls it
         static void operator delete(void*) noexcept {}
@@ -44,6 +52,7 @@ include/metl/detail/constant_init.hpp
     compile-time: Clang folds in_constant_evaluation() to its constant at each call; the callers' run-time arms run
         METL_NODISCARD constexpr bool in_constant_evaluation() noexcept {
         return std::is_constant_evaluated();
+        return __builtin_is_constant_evaluated();
         return __builtin_is_constant_evaluated();
         return false;
     compile-time: zeroes storage only during constant evaluation
@@ -75,13 +84,6 @@ include/metl/detail/crc.hpp
         : static_cast<Crc>(value << 1u);
         table.entries[index] = value;
         return table;
-
-include/metl/detail/low_bits.hpp
-    compile-time: low_bits is called only in constant expressions
-        constexpr U low_bits(std::size_t count) noexcept {
-        if (count >= sizeof(U) * 8) {
-        return static_cast<U>(~U{0});
-        return static_cast<U>(static_cast<U>(U{1} << count) - U{1});
 
 include/metl/detail/ring_core.hpp
     unreachable: the iterator `==`'s container side: comparing iterators of different containers is outside `==`'s domain

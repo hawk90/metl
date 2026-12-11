@@ -643,9 +643,9 @@ Five things that are decisions rather than omissions:
 
 - **The input is a `span`, never a `const char*`.** METL can bound a span. It
   cannot bound a `const char*` — the scan ends at the caller's NUL, and wire data
-  has none. The `const char*` overloads elsewhere in METL (`hash`, `fixed_string`,
-  the CRC headers) say so in their progress guarantees; the parsers avoid the
-  question by not accepting one.
+  has none. The CRC headers and `hash` refuse a `char*` for the same reason;
+  `fixed_string`'s `const char*` overloads say so in their progress guarantees.
+  The parsers avoid the question by not accepting one.
 - **Overflow is reported, never wrapped.** `try_parse_uint<std::uint8_t>` on
   `"256"` is `out_of_range`, not `0`. A parser that wraps turns a corrupt packet
   into a plausible reading.

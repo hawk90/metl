@@ -16,6 +16,7 @@
 #include "metl/detail/abi.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <type_traits>
 
 namespace metl {
@@ -25,8 +26,9 @@ METL_DETAIL_ABI_BEGIN
 ///
 /// The access goes through a volatile lvalue, so the compiler cannot fold,
 /// reorder, or eliminate it. Force-inlined for interrupt/time-critical paths.
-/// @tparam T Scalar value type (integer, enum or pointer). A class type cannot be
-///         copied from a volatile lvalue: its copy constructor takes `const T&`.
+/// @tparam T Scalar value type (integer, enum or pointer), no wider than
+///         `std::uintptr_t`. A class type cannot be copied from a volatile
+///         lvalue: its copy constructor takes `const T&`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @return The value read from `addr`.
 template <typename T>
@@ -34,6 +36,9 @@ METL_NODISCARD METL_FORCE_INLINE T read_once(const volatile T* addr) noexcept {
   static_assert(std::is_scalar_v<T>,
                 "read_once requires a scalar type (an integer, enum or pointer): a class has no copy from a "
                 "volatile lvalue");
+  static_assert(sizeof(T) <= sizeof(std::uintptr_t),
+                "read_once accesses at most a machine word: a wider T is two bus accesses, which a latching "
+                "register sees torn. Access the halves as two word registers.");
   return *addr;
 }
 
@@ -46,6 +51,9 @@ METL_FORCE_INLINE void write_once(volatile T* addr, T value) noexcept {
   static_assert(std::is_scalar_v<T>,
                 "write_once requires a scalar type (an integer, enum or pointer): a class has no copy from a "
                 "volatile lvalue");
+  static_assert(sizeof(T) <= sizeof(std::uintptr_t),
+                "write_once accesses at most a machine word: a wider T is two bus accesses, which a latching "
+                "register sees torn. Access the halves as two word registers.");
   *addr = value;
 }
 

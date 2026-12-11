@@ -8,16 +8,13 @@
 ///   | `hash_mix`, hashing an integral, enum, or pointer | wait-free, bounded |
 ///   | hashing a character range (`fixed_string`, `span<const char>`) | wait-free, bounded by `size()` |
 ///   | hashing an object by its bytes | wait-free, bounded by `sizeof(T)` |
-///   | hashing a `const char*` | **bounded by the caller's NUL, not by METL** |
 ///
 /// FNV-1a costs one multiply and one xor per byte, and for a `T` hashed by its
 /// object representation the byte count is `sizeof(T)` -- known at compile time.
 ///
-/// The `const char*` overload is the exception, and it is the same one
-/// `metl::fixed_string` documents: the scan ends at the caller's NUL terminator, so
-/// a longer string costs more and a buffer without a terminator reads past its end.
-/// Hash a `metl::fixed_string` or a `metl::span<const char>` when the length must
-/// be bounded by something you control.
+/// A `const char*` is refused: its NUL scan reads past an unterminated
+/// buffer. Hash a `metl::fixed_string`, a `metl::span<const char>` or a `char[N]`
+/// (scanned up to its first NUL, never past N).
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
@@ -223,6 +220,9 @@ struct is_char_range<
     : std::is_same<std::remove_cv_t<std::remove_pointer_t<decltype(std::declval<const T&>().data())>>, char> {
 };
 
+template <typename T>
+inline constexpr bool hash_char_pointer_refused_v = false;
+
 // Widens an integral or enum value to 64 bits by VALUE, so equal values of
 // different integer types widen identically. Conversion to an unsigned type is
 // modular, so a negative value sign-extends: -1 becomes 2^64 - 1 from any width.
@@ -271,7 +271,8 @@ struct identity_hash {
 ///
 /// - a character range (`data()` -> `const char*`, plus `size()`): its `size()` characters. This is
 ///   `metl::fixed_string` of any capacity, `metl::span<const char>` and `std::string_view`.
-/// - a `const char*` or `char*`: the characters up to its NUL.
+/// - a `const char*` or `char*`: refused, as it has no bound. Wrap it in a
+///   `metl::span<const char>(text, length)`.
 /// - a `char[N]` or `const char[N]`, including a string literal: the characters up to the first NUL,
 ///   never past N, so an unterminated buffer is safe.
 ///
@@ -304,14 +305,14 @@ struct fnv1a_hash {
       }
       return fnv1a(value, len);
     } else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) {
-      // A C string: the characters up to its NUL. A pointer passes the
-      // unique-representation gate, so without this branch it would be hashed
-      // by its ADDRESS.
-      std::size_t len = 0;
-      while (value[len] != '\0') {
-        ++len;
-      }
-      return fnv1a(value, len);
+      // A C string has no bound: a scan for its NUL reads past a buffer that
+      // has none. Without this branch a pointer would pass the
+      // unique-representation gate and be hashed by its ADDRESS.
+      static_assert(detail::hash_char_pointer_refused_v<T>,
+                    "fnv1a_hash does not hash a char pointer: its NUL scan reads past an unterminated "
+                    "buffer. Hash a metl::span<const char>(text, length), a metl::fixed_string or a "
+                    "char array instead.");
+      return 0;
     } else if constexpr (detail::is_char_range<T>::value) {
       // Not the object representation: metl::fixed_string keeps stale bytes
       // past its terminator, so two equal strings can differ there.
