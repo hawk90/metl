@@ -67,6 +67,8 @@ _TYPED_DETACH = ("it passes a pointer to scheduler::detach or is_attached; #164 
                  "are detach_raw and is_attached_raw")
 _LISTENER_ID = ("it builds an event_dispatcher::listener_id from an integer or reads its value; #164 "
                 "makes the id opaque, so only the dispatcher issues one")
+_SUBSCRIBE_ID = ("it uses event_dispatcher::subscribe's result as an optional; #155 makes subscribe "
+                 "the asserting form, returning the listener_id, and try_subscribe keeps the optional")
 _TRY_ASSIGN = ("it calls fixed_function or fixed_any_invocable::try_assign; #164 rejects an oversized "
                "callable at compile time, removes try_assign and adds fits<F>")
 _OVERSIZED_CALLABLE = ("it stores a callable larger than Capacity and expects an assert; #164 makes that "
@@ -167,6 +169,7 @@ EXPECTED_BREAKS = {
                                                     "noexcept, as #317 decided for 2.0",
     },
     "v2.0.0-alpha.2": {
+        "examples/callbacks.cpp": _SUBSCRIBE_ID,
         "examples/containers.cpp": _FIND_AND_INSERT,
         "fuzz/fuzz_flat_map.cpp": _FIND_ITERATOR,
         "fuzz/fuzz_flat_set.cpp": _FIND_AND_INSERT,
@@ -204,13 +207,13 @@ EXPECTED_BREAKS = {
         "tests/containers/unordered_erase_iteration_test.cpp": _FIND_AND_INSERT,
         "tests/containers/unordered_reclaim_test.cpp": _FIND_AND_INSERT,
         "tests/containers/unordered_wide_key_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/zero_capacity_test.cpp": _LISTENER_ID,
+        "tests/containers/zero_capacity_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
         "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
-        "tests/control/control_contracts_test.cpp": _TYPED_DETACH,
+        "tests/control/control_contracts_test.cpp": _TYPED_DETACH + "; and " + _SUBSCRIBE_ID,
         "tests/control/coro_scheduler_reentrancy_test.cpp": _TYPED_DETACH,
         "tests/control/coro_scheduler_test.cpp": _TYPED_DETACH,
-        "tests/control/event_dispatcher_reentrancy_test.cpp": _LISTENER_ID,
-        "tests/control/event_dispatcher_test.cpp": _LISTENER_ID,
+        "tests/control/event_dispatcher_reentrancy_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
+        "tests/control/event_dispatcher_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
         "tests/control/r1_forms_test.cpp": _TYPED_DETACH,
         "tests/core/harden_floor_memory_test.cpp": _FIND_AND_INSERT,
         "tests/core/hostile_types_test.cpp": _FIND_ITERATOR,
