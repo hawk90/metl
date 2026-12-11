@@ -632,8 +632,8 @@ caller runs for its effect, such as `erase`, `fsm::dispatch` and
 `coro::stepper::poll` -- must not be `METL_NODISCARD`. Every other entry is a
 query that does nothing else and must be `METL_NODISCARD`, including private
 helpers. The checker enforces both halves (#510). `atomic_ref`'s
-`compare_exchange_weak`/`_strong` are the one exemption: they shipped without
-it in 1.x, as `std::atomic_ref`'s do, so they wait for 2.0.0.
+`compare_exchange_weak`/`_strong` are `METL_NODISCARD` since 2.0.0 (#166),
+although `std::atomic_ref`'s are not.
 
 ### R5 — where `try_pop` belongs
 

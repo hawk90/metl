@@ -162,14 +162,7 @@ DISCARDABLE = {"erase", "destroy", "unsubscribe", "detach", "detach_raw", "detac
 
 # R4 exemptions from "a query is METL_NODISCARD", by (header file name, function
 # name), each with its reason. An entry no header still needs is reported.
-QUERY_EXEMPT = {
-    ("atomic_ref.hpp", "compare_exchange_strong"): (
-        "shipped without METL_NODISCARD in 1.x, as std::atomic_ref's is; adding it "
-        "warns at existing call sites, so it waits for 2.0.0"),
-    ("atomic_ref.hpp", "compare_exchange_weak"): (
-        "shipped without METL_NODISCARD in 1.x, as std::atomic_ref's is; adding it "
-        "warns at existing call sites, so it waits for 2.0.0"),
-}
+QUERY_EXEMPT = {}
 
 # R2 for the other ways to report "did not happen": a plain-named public function
 # returning a pointer, an optional or a handle. Each name has its reason.
@@ -486,12 +479,17 @@ def self_test():
     caught = {rule for _, _, rule, _ in check_text(CANARY_R4_QUERY, "<canary-R4-query>")}
     if "R4" not in caught:
         failures.append("R4 query canary was NOT reported -- the query METL_NODISCARD check is dead")
-    # An exemption covers its own header and name only.
+    # An exemption covers its own header and name only. The table may be empty
+    # (#166 retired its last entries), so the canary brings its own.
+    saved_exempt = dict(QUERY_EXEMPT)
+    QUERY_EXEMPT[("atomic_ref.hpp", "compare_exchange_weak")] = "self-test canary"
     cas = "bool compare_exchange_weak(T& expected, T desired) noexcept;"
     if check_text(cas, "include/metl/atomic_ref.hpp"):
         failures.append("R4 flagged a declaration QUERY_EXEMPT excuses")
     if "R4" not in {r for _, _, r, _ in check_text(cas, "include/metl/atomic_handle.hpp")}:
         failures.append("R4 let QUERY_EXEMPT excuse a header it does not name")
+    QUERY_EXEMPT.clear()
+    QUERY_EXEMPT.update(saved_exempt)
     # A discardable answer may go without METL_NODISCARD: that is R4's other half.
     if check_text("bool poll() noexcept;", "<canary-discardable>"):
         failures.append("R4 required METL_NODISCARD on a DISCARDABLE answer")
