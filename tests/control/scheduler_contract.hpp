@@ -45,11 +45,11 @@ struct array_policy {
   }
   template <typename S, typename T>
   static bool detach(S& s, T& task) noexcept {
-    return s.detach(&task);
+    return s.detach(task);
   }
   template <typename S, typename T>
   static bool is_attached(const S& s, T& task) noexcept {
-    return s.is_attached(&task);
+    return s.is_attached(task);
   }
 };
 

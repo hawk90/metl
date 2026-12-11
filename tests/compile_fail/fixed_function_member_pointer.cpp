@@ -22,8 +22,8 @@ inline int control() {
 }
 
 #ifdef METL_COMPILE_FAIL
-inline bool stores_a_member_pointer() {
+inline void stores_a_member_pointer() {
   metl::fixed_function<int(widget&)> f;
-  return f.try_assign(&widget::get);
+  f.assign(&widget::get);
 }
 #endif

@@ -8,5 +8,5 @@ MUTANT = {
            "loses the new attachment.",
     "kills": "ctest:coro_scheduler_reentrancy",
     "old": "      remove(e.attachment);",
-    "new": "      (void)detach(e.slot.task);",
+    "new": "      (void)detach_address(e.slot.task);",
 }

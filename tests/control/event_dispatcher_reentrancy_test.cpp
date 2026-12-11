@@ -17,7 +17,7 @@ dispatcher_t* g_dispatcher = nullptr;
 int g_newcomer_events = 0;
 int g_newcomer_last = 0;
 int g_victim_events = 0;
-dispatcher_t::listener_id g_victim_id{0};
+dispatcher_t::listener_id g_victim_id{};
 bool g_subscribed = false;
 
 void newcomer(int value) {

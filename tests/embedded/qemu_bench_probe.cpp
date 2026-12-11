@@ -210,7 +210,7 @@ __attribute__((noinline)) void scheduler_attach_detach() noexcept {
       sink(g_array_scheduler<N>.try_attach(&g_array_tasks[t], &poll_array_task) ? 1u : 0u);
     }
     for (std::size_t t = 0; t < N; ++t) {
-      sink(g_array_scheduler<N>.detach(&g_array_tasks[t]) ? 1u : 0u);
+      sink(g_array_scheduler<N>.detach(g_array_tasks[t]) ? 1u : 0u);
     }
   }
 }
@@ -224,7 +224,7 @@ __attribute__((noinline)) void scheduler_run_once() noexcept {
     sink(static_cast<u32>(g_array_scheduler<N>.run_once()));
   }
   for (std::size_t t = 0; t < N; ++t) {
-    sink(g_array_scheduler<N>.detach(&g_array_tasks[t]) ? 1u : 0u);
+    sink(g_array_scheduler<N>.detach(g_array_tasks[t]) ? 1u : 0u);
   }
 }
 

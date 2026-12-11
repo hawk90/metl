@@ -24,24 +24,26 @@ using dispatcher3 = metl::event_dispatcher<void(int), 3>;
 // listener short of 2^64 subscriptions. A size_t id wraps after 2^32 on a 32-bit
 // target; there is no hook to start the counter near the wrap, so the width is
 // what is pinned.
-static_assert(std::is_same<decltype(dispatcher3::listener_id{}.value), std::uint64_t>::value,
+static_assert(sizeof(dispatcher3::listener_id) == sizeof(std::uint64_t),
               "listener_id must be 64-bit on every target");
+// The default id is the invalid one, and ids compare (#164).
+static_assert(dispatcher3::listener_id{} == dispatcher3::listener_id{});
 
-// Ids are non-zero and strictly increasing (so distinct) across many
-// subscribe/unsubscribe cycles; id 0 is refused; a stale id does not remove the
+// Ids are valid and distinct from the last one across many
+// subscribe/unsubscribe cycles; the invalid id is refused; a stale id does not remove the
 // listener that reused its slot.
 int id_checks() {
   dispatcher3 dispatcher;
   recorder sink{0};
   const auto listener = metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(sink);
 
-  std::uint64_t last = 0;
+  dispatcher3::listener_id last{};
   for (int i = 0; i < 100000; ++i) {
     auto id = dispatcher.subscribe(listener);
-    if (!id || id.value().value == 0 || id.value().value <= last) {
+    if (!id || id.value() == dispatcher3::listener_id{} || id.value() == last) {
       return 20;
     }
-    last = id.value().value;
+    last = id.value();
     if (!dispatcher.unsubscribe(id.value())) {
       return 21;
     }
@@ -56,8 +58,8 @@ int id_checks() {
     return 23;
   }
 
-  // Free slots hold id 0; it was never issued, so it must not match one.
-  if (dispatcher.unsubscribe(dispatcher3::listener_id{0}) || dispatcher.size() != 1) {
+  // Free slots hold the invalid id; it was never issued, so it must not match one.
+  if (dispatcher.unsubscribe(dispatcher3::listener_id{}) || dispatcher.size() != 1) {
     return 24;
   }
   return 0;

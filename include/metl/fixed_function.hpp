@@ -127,7 +127,7 @@ void destroy_object(void* storage) noexcept {
   std::launder(static_cast<F*>(storage))->~F();
 }
 
-// What the storage and the noexcept moves need from a callable. try_assign
+// What the storage and the noexcept moves need from a callable. assign
 // static_asserts each condition with its own message; the converting
 // constructors and assignments also require it, so traits and overload
 // resolution see an unsupported callable instead of a hard error inside them.
@@ -145,6 +145,11 @@ template <typename F>
 struct is_storable_callable
     : std::bool_constant<alignof(F) <= alignof(std::max_align_t) && std::is_nothrow_move_constructible_v<F>> {
 };
+
+// The size condition, kept out of is_storable_callable so that assign can
+// static_assert it with its own message, as it does the others.
+template <typename F, std::size_t Capacity>
+struct fits_capacity : std::bool_constant<sizeof(F) <= Capacity> {};
 
 // Per-callable ops tables, specialized on noexcept-ness because a function
 // pointer of `R(...) noexcept` is not convertible to `R(...)` in initializer
@@ -223,6 +228,12 @@ inline constexpr bool is_fixed_callable_v =
 template <bool IsNoexcept, std::size_t Capacity, typename R, typename... Args>
 class fixed_function_impl {
  public:
+  /// Whether a callable of type `F` fits the inline storage: its size is at
+  /// most `Capacity` and its alignment at most `std::max_align_t`'s.
+  template <typename F>
+  static constexpr bool fits =
+      sizeof(std::decay_t<F>) <= Capacity && alignof(std::decay_t<F>) <= alignof(std::max_align_t);
+
   using ops_type = copyable_ops<IsNoexcept, R, Args...>;
 
   constexpr fixed_function_impl() noexcept : ops_(nullptr) { zero_for_constant_init(storage_); }
@@ -327,7 +338,7 @@ class fixed_function_impl {
 
  protected:
   template <typename F>
-  METL_NODISCARD bool try_assign_callable(F&& function) {
+  void assign_callable(F&& function) {
     using decayed_type = std::decay_t<F>;
 
     static_assert(std::is_invocable_r_v<R, decayed_type&, Args...>,
@@ -338,6 +349,8 @@ class fixed_function_impl {
                   "noexcept fixed_function requires a noexcept-invocable callable");
     static_assert(alignof(decayed_type) <= alignof(std::max_align_t),
                   "callable alignment exceeds fixed_function storage alignment");
+    static_assert(sizeof(decayed_type) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
 
     if constexpr (std::is_pointer_v<decayed_type>) {
       // Every function pointer arrives here, of the exact signature or of one
@@ -354,12 +367,8 @@ class fixed_function_impl {
       // called.
       if (!function) {
         reset();
-        return true;
+        return;
       }
-    }
-
-    if (sizeof(decayed_type) > Capacity) {
-      return false;
     }
 
     // Build the new target before releasing the old one: `function` may live
@@ -369,7 +378,6 @@ class fixed_function_impl {
     reset();
     ::new (storage_ptr()) decayed_type(static_cast<decayed_type&&>(incoming));
     ops_ = &copyable_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value;
-    return true;
   }
 
   void* storage_ptr() noexcept { return static_cast<void*>(&storage_[0]); }
@@ -393,6 +401,12 @@ class fixed_function_impl {
 template <bool IsNoexcept, std::size_t Capacity, typename R, typename... Args>
 class fixed_any_invocable_impl {
  public:
+  /// Whether a callable of type `F` fits the inline storage: its size is at
+  /// most `Capacity` and its alignment at most `std::max_align_t`'s.
+  template <typename F>
+  static constexpr bool fits =
+      sizeof(std::decay_t<F>) <= Capacity && alignof(std::decay_t<F>) <= alignof(std::max_align_t);
+
   using ops_type = moveonly_ops<IsNoexcept, R, Args...>;
 
   constexpr fixed_any_invocable_impl() noexcept : ops_(nullptr) { zero_for_constant_init(storage_); }
@@ -477,7 +491,7 @@ class fixed_any_invocable_impl {
 
  protected:
   template <typename F>
-  METL_NODISCARD bool try_assign_callable(F&& function) {
+  void assign_callable(F&& function) {
     using decayed_type = std::decay_t<F>;
 
     static_assert(std::is_invocable_r_v<R, decayed_type&, Args...>,
@@ -488,6 +502,9 @@ class fixed_any_invocable_impl {
                   "noexcept fixed_any_invocable requires a noexcept-invocable callable");
     static_assert(alignof(decayed_type) <= alignof(std::max_align_t),
                   "callable alignment exceeds fixed_any_invocable storage alignment");
+    static_assert(
+        sizeof(decayed_type) <= Capacity,
+        "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
 
     if constexpr (std::is_pointer_v<decayed_type>) {
       // Every function pointer arrives here, of the exact signature or of one
@@ -504,12 +521,8 @@ class fixed_any_invocable_impl {
       // called.
       if (!function) {
         reset();
-        return true;
+        return;
       }
-    }
-
-    if (sizeof(decayed_type) > Capacity) {
-      return false;
     }
 
     // Build the new target before releasing the old one: `function` may live
@@ -519,7 +532,6 @@ class fixed_any_invocable_impl {
     reset();
     ::new (storage_ptr()) decayed_type(static_cast<decayed_type&&>(incoming));
     ops_ = &moveonly_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value;
-    return true;
   }
 
   void* storage_ptr() noexcept { return static_cast<void*>(&storage_[0]); }
@@ -551,9 +563,9 @@ class fixed_any_invocable_impl {
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
-/// @warning A callable larger than `Capacity` cannot be stored: `try_assign`
-///          returns false, while the converting constructor / `assign` assert.
-///          Alignment stricter than std::max_align_t fails a static_assert.
+/// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
+///          answers the question at compile time. Alignment stricter than std::max_align_t fails a
+///          static_assert.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
 ///       another signature or capacity gives an empty one, as `std::function`
 ///       does; an engaged one is stored as a callable like any other.
@@ -575,6 +587,7 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
 
  public:
   using base::operator bool;
+  using base::fits;
   using base::has_value;
   using base::reset;
   using base::swap;
@@ -585,11 +598,11 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
   constexpr fixed_function(std::nullptr_t) noexcept : base(nullptr) {}
 
   /// @brief Constructs from a function pointer.
-  /// @pre `function` is non-null and fits in `Capacity` (else asserts).
+  /// @pre `function` is non-null. It must fit `Capacity`, checked at compile time.
   fixed_function(R (*function)(Args...)) : base() { assign(function); }
 
   /// @brief Constructs from any compatible copy-constructible callable.
-  /// @pre The decayed callable fits within `Capacity` bytes (else asserts).
+  /// The decayed callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<
@@ -597,7 +610,8 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -625,7 +639,8 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -638,14 +653,10 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
   }
 
-  /// @brief Stores a function pointer if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
-  METL_NODISCARD bool try_assign(R (*function)(Args...)) { return this->try_assign_callable(function); }
-
-  /// @brief Stores any compatible callable if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
+  /// @brief Stores any compatible callable.
+  /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
-  METL_NODISCARD bool try_assign(F&& function) {
+  void assign(F&& function) {
     // Every public way of storing a callable comes through here. The wrapper's
     // own move, move-assignment and swap are noexcept and relocate the callable
     // through a type-erased move; a callable whose move throws there would
@@ -657,30 +668,18 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_function requires a callable that is nothrow move constructible");
+    static_assert(sizeof(std::decay_t<F>) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_function returns a reference, and the callable's result would bind it to a "
                   "temporary that dies inside the call: return a reference, or change the signature "
                   "to return by value");
-    return this->try_assign_callable(std::forward<F>(function));
+    this->assign_callable(std::forward<F>(function));
   }
 
   /// @brief Stores a function pointer.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  void assign(R (*function)(Args...)) {
-    const bool assigned = try_assign(function);
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
-
-  /// @brief Stores any compatible callable.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  template <typename F>
-  void assign(F&& function) {
-    const bool assigned = try_assign(std::forward<F>(function));
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
+  void assign(R (*function)(Args...)) { this->assign_callable(function); }
 };
 
 // ---- noexcept signature -----------------------------------------------------
@@ -696,6 +695,7 @@ class fixed_function<R(Args...) noexcept, Capacity>
 
  public:
   using base::operator bool;
+  using base::fits;
   using base::has_value;
   using base::reset;
   using base::swap;
@@ -706,11 +706,11 @@ class fixed_function<R(Args...) noexcept, Capacity>
   constexpr fixed_function(std::nullptr_t) noexcept : base(nullptr) {}
 
   /// @brief Constructs from a noexcept function pointer.
-  /// @pre `function` is non-null and fits in `Capacity` (else asserts).
+  /// @pre `function` is non-null. It must fit `Capacity`, checked at compile time.
   fixed_function(R (*function)(Args...) noexcept) : base() { assign(function); }
 
   /// @brief Constructs from any compatible noexcept-invocable callable.
-  /// @pre The decayed callable fits within `Capacity` bytes (else asserts).
+  /// The decayed callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<
@@ -718,7 +718,8 @@ class fixed_function<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -746,7 +747,8 @@ class fixed_function<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_copy_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_function& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -759,16 +761,10 @@ class fixed_function<R(Args...) noexcept, Capacity>
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
   }
 
-  /// @brief Stores a noexcept function pointer if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
-  METL_NODISCARD bool try_assign(R (*function)(Args...) noexcept) {
-    return this->try_assign_callable(function);
-  }
-
-  /// @brief Stores any compatible callable if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
+  /// @brief Stores any compatible callable.
+  /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
-  METL_NODISCARD bool try_assign(F&& function) {
+  void assign(F&& function) {
     // Every public way of storing a callable comes through here. The wrapper's
     // own move, move-assignment and swap are noexcept and relocate the callable
     // through a type-erased move; a callable whose move throws there would
@@ -780,30 +776,18 @@ class fixed_function<R(Args...) noexcept, Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_function requires a callable that is nothrow move constructible");
+    static_assert(sizeof(std::decay_t<F>) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_function returns a reference, and the callable's result would bind it to a "
                   "temporary that dies inside the call: return a reference, or change the signature "
                   "to return by value");
-    return this->try_assign_callable(std::forward<F>(function));
+    this->assign_callable(std::forward<F>(function));
   }
 
   /// @brief Stores a noexcept function pointer.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  void assign(R (*function)(Args...) noexcept) {
-    const bool assigned = try_assign(function);
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
-
-  /// @brief Stores any compatible callable.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  template <typename F>
-  void assign(F&& function) {
-    const bool assigned = try_assign(std::forward<F>(function));
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
+  void assign(R (*function)(Args...) noexcept) { this->assign_callable(function); }
 };
 
 // ---- nullptr comparison / swap (fixed_function) -----------------------------
@@ -848,8 +832,8 @@ inline void swap(fixed_function<Sig, Cap>& lhs, fixed_function<Sig, Cap>& rhs) n
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
-/// @warning A callable larger than `Capacity` cannot be stored: `try_assign`
-///          returns false, while the converting constructor / `assign` assert.
+/// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
+///          answers the question at compile time.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
 ///       another signature or capacity gives an empty one, as `std::function`
 ///       does; an engaged one is stored as a callable like any other.
@@ -872,6 +856,7 @@ class fixed_any_invocable<R(Args...), Capacity>
 
  public:
   using base::operator bool;
+  using base::fits;
   using base::has_value;
   using base::reset;
   using base::swap;
@@ -882,11 +867,11 @@ class fixed_any_invocable<R(Args...), Capacity>
   constexpr fixed_any_invocable(std::nullptr_t) noexcept : base(nullptr) {}
 
   /// @brief Constructs from a function pointer.
-  /// @pre `function` is non-null and fits in `Capacity` (else asserts).
+  /// @pre `function` is non-null. It must fit `Capacity`, checked at compile time.
   fixed_any_invocable(R (*function)(Args...)) : base() { assign(function); }
 
   /// @brief Constructs from any compatible move-constructible callable.
-  /// @pre The decayed callable fits within `Capacity` bytes (else asserts).
+  /// The decayed callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<
@@ -894,7 +879,8 @@ class fixed_any_invocable<R(Args...), Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -922,7 +908,8 @@ class fixed_any_invocable<R(Args...), Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -935,14 +922,10 @@ class fixed_any_invocable<R(Args...), Capacity>
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
   }
 
-  /// @brief Stores a function pointer if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
-  METL_NODISCARD bool try_assign(R (*function)(Args...)) { return this->try_assign_callable(function); }
-
-  /// @brief Stores any compatible callable if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
+  /// @brief Stores any compatible callable.
+  /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
-  METL_NODISCARD bool try_assign(F&& function) {
+  void assign(F&& function) {
     // Every public way of storing a callable comes through here. The wrapper's
     // own move, move-assignment and swap are noexcept and relocate the callable
     // through a type-erased move; a callable whose move throws there would
@@ -954,30 +937,19 @@ class fixed_any_invocable<R(Args...), Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_any_invocable requires a callable that is nothrow move constructible");
+    static_assert(
+        sizeof(std::decay_t<F>) <= Capacity,
+        "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_any_invocable returns a reference, and the callable's result would bind it to a "
                   "temporary that dies inside the call: return a reference, or change the signature "
                   "to return by value");
-    return this->try_assign_callable(std::forward<F>(function));
+    this->assign_callable(std::forward<F>(function));
   }
 
   /// @brief Stores a function pointer.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  void assign(R (*function)(Args...)) {
-    const bool assigned = try_assign(function);
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
-
-  /// @brief Stores any compatible callable.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  template <typename F>
-  void assign(F&& function) {
-    const bool assigned = try_assign(std::forward<F>(function));
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
+  void assign(R (*function)(Args...)) { this->assign_callable(function); }
 };
 
 // ---- noexcept signature -----------------------------------------------------
@@ -993,6 +965,7 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
 
  public:
   using base::operator bool;
+  using base::fits;
   using base::has_value;
   using base::reset;
   using base::swap;
@@ -1003,11 +976,11 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
   constexpr fixed_any_invocable(std::nullptr_t) noexcept : base(nullptr) {}
 
   /// @brief Constructs from a noexcept function pointer.
-  /// @pre `function` is non-null and fits in `Capacity` (else asserts).
+  /// @pre `function` is non-null. It must fit `Capacity`, checked at compile time.
   fixed_any_invocable(R (*function)(Args...) noexcept) : base() { assign(function); }
 
   /// @brief Constructs from any compatible noexcept-invocable, movable callable.
-  /// @pre The decayed callable fits within `Capacity` bytes (else asserts).
+  /// The decayed callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<
@@ -1015,7 +988,8 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable(F&& function) : base() {
     assign(std::forward<F>(function));
   }
@@ -1043,7 +1017,8 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                                    std::negation<std::is_member_pointer<Decayed>>,
                                    detail::is_nothrow_invocable_r_without_temporary<R, Decayed&, Args...>,
                                    std::is_move_constructible<Decayed>,
-                                   detail::is_storable_callable<Decayed>>>>
+                                   detail::is_storable_callable<Decayed>,
+                                   detail::fits_capacity<Decayed, Capacity>>>>
   fixed_any_invocable& operator=(F&& function) {
     assign(std::forward<F>(function));
     return *this;
@@ -1056,16 +1031,10 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
   }
 
-  /// @brief Stores a noexcept function pointer if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
-  METL_NODISCARD bool try_assign(R (*function)(Args...) noexcept) {
-    return this->try_assign_callable(function);
-  }
-
-  /// @brief Stores any compatible callable if it fits.
-  /// @return true on success; false if the callable exceeds `Capacity`.
+  /// @brief Stores any compatible callable.
+  /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
-  METL_NODISCARD bool try_assign(F&& function) {
+  void assign(F&& function) {
     // Every public way of storing a callable comes through here. The wrapper's
     // own move, move-assignment and swap are noexcept and relocate the callable
     // through a type-erased move; a callable whose move throws there would
@@ -1077,30 +1046,19 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
                   "their target as f(args...). Wrap it in a lambda");
     static_assert(std::is_nothrow_move_constructible_v<std::decay_t<F>>,
                   "fixed_any_invocable requires a callable that is nothrow move constructible");
+    static_assert(
+        sizeof(std::decay_t<F>) <= Capacity,
+        "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
     static_assert(!std::conjunction_v<std::is_invocable<std::decay_t<F>&, Args...>,
                                       detail::invoke_binds_temporary<R, std::decay_t<F>&, Args...>>,
                   "fixed_any_invocable returns a reference, and the callable's result would bind it to a "
                   "temporary that dies inside the call: return a reference, or change the signature "
                   "to return by value");
-    return this->try_assign_callable(std::forward<F>(function));
+    this->assign_callable(std::forward<F>(function));
   }
 
   /// @brief Stores a noexcept function pointer.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  void assign(R (*function)(Args...) noexcept) {
-    const bool assigned = try_assign(function);
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
-
-  /// @brief Stores any compatible callable.
-  /// @pre The callable fits within `Capacity` (else asserts).
-  template <typename F>
-  void assign(F&& function) {
-    const bool assigned = try_assign(std::forward<F>(function));
-    METL_ASSERT(assigned);
-    (void)assigned;
-  }
+  void assign(R (*function)(Args...) noexcept) { this->assign_callable(function); }
 };
 
 // ---- nullptr comparison / swap (fixed_any_invocable) ------------------------

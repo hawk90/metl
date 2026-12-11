@@ -19,6 +19,7 @@
 /// the dispatch. If the machine drives something with a deadline, the bound lives
 /// in the handlers.
 
+#include "metl/attributes.hpp"
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
 #include "metl/delegate.hpp"
@@ -26,6 +27,7 @@
 
 #include <array>
 #include <cstddef>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -66,6 +68,24 @@ template <typename State,
           std::size_t EntryHookCount = 0,
           std::size_t ExitHookCount = 0>
 class fsm {
+ private:
+  // Not constructible from anything: stands in for the rvalue overloads of a
+  // zero-length table, which has nothing to dangle.
+  template <typename T>
+  class no_rvalue_table {
+    struct tag {};
+
+   public:
+    explicit no_rvalue_table(tag) noexcept {}
+  };
+  template <typename T, std::size_t N>
+  using rvalue_table = std::conditional_t<N == 0, no_rvalue_table<T>, const std::array<T, N>&&>;
+  // A constructor's table parameter. A zero-length table is taken by value:
+  // the machine keeps nothing of it, so `{}` must not look like a dangling
+  // temporary to METL_LIFETIME_BOUND.
+  template <typename T, std::size_t N>
+  using table_param = std::conditional_t<N == 0, std::array<T, 0>, const std::array<T, N>&>;
+
  public:
   using state_type = State;
   using event_type = Event;
@@ -74,25 +94,43 @@ class fsm {
 
   /// @brief Construct with an initial state and transition table (no hooks).
   /// @param initial_state The starting state.
-  /// @param transitions The transition rule table.
-  constexpr fsm(State initial_state, const std::array<transition_type, TransitionCount>& transitions) noexcept
-      : current_state_(initial_state), transitions_(transitions), entry_hooks_{}, exit_hooks_{} {}
+  /// @param transitions The transition rule table. Referenced, not copied: it
+  ///        must outlive the machine, so it is usually a `static const` (or
+  ///        `constexpr`) table that stays in flash. The compiler rejects a
+  ///        temporary, and clang warns about some dangling locals, but a table
+  ///        that dies first through a reference passed along, or one changed
+  ///        after construction, goes unnoticed: the machine reads it as it is
+  ///        at each dispatch.
+  /// @note Only for a machine without hooks (both hook counts 0).
+  /// @note The initial state's entry hook never runs: a machine starts in it,
+  ///       it does not enter it.
+  template <std::size_t Entry = EntryHookCount,
+            std::size_t Exit = ExitHookCount,
+            std::enable_if_t<Entry == 0 && Exit == 0, int> = 0>
+  constexpr fsm(State initial_state,
+                table_param<transition_type, TransitionCount> transitions METL_LIFETIME_BOUND) noexcept
+      : current_state_(initial_state),
+        transitions_(transitions),
+        entry_hooks_(std::array<state_hook_type, 0>{}),
+        exit_hooks_(std::array<state_hook_type, 0>{}) {}
 
   /// @brief Construct with an initial state, transition table, and entry/exit hooks.
   /// @param initial_state The starting state.
   /// @param transitions The transition rule table.
   /// @param entry_hooks Hooks run when a state is entered.
   /// @param exit_hooks Hooks run when a state is exited.
+  /// All three tables are referenced, not copied, and must outlive the machine,
+  /// as the two-argument constructor describes.
   constexpr fsm(State initial_state,
-                const std::array<transition_type, TransitionCount>& transitions,
-                const std::array<state_hook_type, EntryHookCount>& entry_hooks,
-                const std::array<state_hook_type, ExitHookCount>& exit_hooks) noexcept
+                table_param<transition_type, TransitionCount> transitions METL_LIFETIME_BOUND,
+                table_param<state_hook_type, EntryHookCount> entry_hooks METL_LIFETIME_BOUND,
+                table_param<state_hook_type, ExitHookCount> exit_hooks METL_LIFETIME_BOUND) noexcept
       : current_state_(initial_state),
         transitions_(transitions),
         entry_hooks_(entry_hooks),
         exit_hooks_(exit_hooks) {}
 
-  /// Neither copyable nor movable (#319, #164). Hooks and actions are
+  /// Neither copyable nor movable. Hooks and actions are
   /// delegates, usually bound to the object that owns the machine; a copy or
   /// move of that owner would keep calling the original.
   fsm(const fsm&) = delete;
@@ -100,6 +138,22 @@ class fsm {
   fsm(fsm&&) = delete;
   fsm& operator=(fsm&&) = delete;
   ~fsm() = default;
+
+  // A temporary table would dangle as soon as the constructor returns. A
+  // zero-length one holds nothing, so `{}` stays fine there.
+  fsm(State, rvalue_table<transition_type, TransitionCount>) = delete;
+  fsm(State,
+      rvalue_table<transition_type, TransitionCount>,
+      const std::array<state_hook_type, EntryHookCount>&,
+      const std::array<state_hook_type, ExitHookCount>&) = delete;
+  fsm(State,
+      const std::array<transition_type, TransitionCount>&,
+      rvalue_table<state_hook_type, EntryHookCount>,
+      const std::array<state_hook_type, ExitHookCount>&) = delete;
+  fsm(State,
+      const std::array<transition_type, TransitionCount>&,
+      const std::array<state_hook_type, EntryHookCount>&,
+      rvalue_table<state_hook_type, ExitHookCount>) = delete;
 
   /// @brief The current state. @return The state the machine is currently in.
   METL_NODISCARD constexpr State current_state() const noexcept { return current_state_; }
@@ -203,11 +257,14 @@ class fsm {
   bool entered_ = true;
   // True while an exit hook runs; `dispatch` asserts it is false.
   bool exiting_ = false;
-  // A zero-length table is an empty type, not std::array<T, 0>, which libc++
-  // makes as big as one element (#696).
-  detail::array_or_empty_t<transition_type, TransitionCount> transitions_;
-  detail::array_or_empty_t<state_hook_type, EntryHookCount> entry_hooks_;
-  detail::array_or_empty_t<state_hook_type, ExitHookCount> exit_hooks_;
+  // The tables are referenced, so a static table exists once, in flash. A
+  // zero-length table is an empty type and holds no reference.
+  template <typename T, std::size_t N>
+  using table_ref = std::conditional_t<N == 0, detail::empty_array<T>, const std::array<T, N>&>;
+
+  table_ref<transition_type, TransitionCount> transitions_;
+  table_ref<state_hook_type, EntryHookCount> entry_hooks_;
+  table_ref<state_hook_type, ExitHookCount> exit_hooks_;
 };
 
 METL_DETAIL_ABI_END

@@ -29,7 +29,7 @@ struct one_step : metl::coro::stepper {
   }
 };
 
-struct one_run {
+struct one_run : metl::coro::protothread {
   int runs = 0;
   bool run() noexcept {
     ++runs;
@@ -45,9 +45,9 @@ void attach_forms_poll_their_task() {
   scheduler.attach(&task, &one_poll);
   scheduler.attach_stepper(stepper);
   scheduler.attach_protothread(protothread);
-  CHECK(scheduler.is_attached(&task));
-  CHECK(scheduler.is_attached(&stepper));
-  CHECK(scheduler.is_attached(&protothread));
+  CHECK(scheduler.is_attached(task));
+  CHECK(scheduler.is_attached(stepper));
+  CHECK(scheduler.is_attached(protothread));
   (void)scheduler.run_once();
   CHECK_EQ(polled, 1);
   CHECK_EQ(stepper.steps, 1);

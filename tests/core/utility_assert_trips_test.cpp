@@ -131,7 +131,7 @@ struct waiting_stepper : metl::coro::stepper {
   metl::coro::step_result step() noexcept override { return metl::coro::step_result::yield; }
 };
 
-struct waiting_protothread {
+struct waiting_protothread : metl::coro::protothread {
   bool run() noexcept { return false; }
 };
 

@@ -541,12 +541,12 @@ int main() {
     metl::function_ref<int(long)> empty_ref;
     CHECK(guarded_against([&] { (void)empty_ref(1); }));
 
-    // try_assign of a null pointer of the exact signature.
+    // assign of a null pointer of the exact signature.
     metl::fixed_function<int(int)> assigned;
-    CHECK(guarded_against([&] { (void)assigned.try_assign(null_exact); }));
+    CHECK(guarded_against([&] { assigned.assign(null_exact); }));
     CHECK(!assigned);
     metl::fixed_any_invocable<int(int)> assigned_invocable;
-    CHECK(guarded_against([&] { (void)assigned_invocable.try_assign(null_exact); }));
+    CHECK(guarded_against([&] { assigned_invocable.assign(null_exact); }));
     CHECK(!assigned_invocable);
 
     metl::fixed_function<int(long)> bound(&widen);
@@ -602,7 +602,7 @@ int main() {
     CHECK_EQ(scheduler.size(), std::size_t{1});
     CHECK(!guarded_against([&] { CHECK(scheduler.try_attach(&other, poll)); }));
     // Once detached it may be attached again.
-    CHECK(scheduler.detach(&task));
+    CHECK(scheduler.detach(task));
     CHECK(!guarded_against([&] { CHECK(scheduler.try_attach(&task, poll)); }));
     CHECK_EQ(scheduler.size(), std::size_t{2});
     // A null poll would be called by run_once: a jump to address 0 (#570).

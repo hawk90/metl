@@ -162,10 +162,16 @@ int main() {
     int operator()(int value) const { return value; }
   };
 
-  metl::fixed_function<int(int), 16> small;
-  if (small.try_assign(too_large{})) {
-    return 9;
-  }
+  // An oversized callable is a compile error (#164); fits<> answers the question.
+  static_assert(!metl::fixed_function<int(int), 16>::fits<too_large>);
+  static_assert(metl::fixed_function<int(int), 64>::fits<too_large>);
+  // The constructors and operator= say so to traits and overload resolution,
+  // so generic code can pick another path instead of a hard error.
+  static_assert(!std::is_constructible_v<metl::fixed_function<int(int), 16>, too_large>);
+  static_assert(!std::is_convertible_v<too_large, metl::fixed_function<int(int), 16>>);
+  static_assert(!std::is_assignable_v<metl::fixed_function<int(int), 16>&, too_large>);
+  static_assert(std::is_constructible_v<metl::fixed_function<int(int), 64>, too_large>);
+  static_assert(std::is_assignable_v<metl::fixed_function<int(int), 64>&, too_large>);
 
   // ---- nullptr comparison --------------------------------------------------
   metl::fixed_function<int(int), 16> empty;
@@ -291,16 +297,14 @@ int main() {
       return 30;
     }
 
-    // try_assign with move-only callable should also succeed.
+    // assign with a move-only callable.
     metl::fixed_any_invocable<int(int), 32> any_assigned;
-    if (!any_assigned.try_assign(move_only_adder{3})) {
-      return 31;
-    }
+    any_assigned.assign(move_only_adder{3});
     if (any_assigned(4) != 7) {
       return 32;
     }
 
-    // try_assign with too-large callable returns false.
+    // A too-large callable does not fit, at compile time.
     struct big_move_only {
       char pad[64];
       int extra;
@@ -313,10 +317,9 @@ int main() {
 
       int operator()(int v) const { return v; }
     };
-    metl::fixed_any_invocable<int(int), 16> tight;
-    if (tight.try_assign(big_move_only{})) {
-      return 33;
-    }
+    static_assert(!metl::fixed_any_invocable<int(int), 16>::fits<big_move_only>);
+    static_assert(!std::is_constructible_v<metl::fixed_any_invocable<int(int), 16>, big_move_only>);
+    static_assert(!std::is_assignable_v<metl::fixed_any_invocable<int(int), 16>&, big_move_only>);
   }
 
   // ---- fixed_any_invocable: noexcept signature -----------------------------

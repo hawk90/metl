@@ -51,6 +51,9 @@ ALLOWED_CHANGES: dict[str, dict[str, str]] = {
         "metl::static_unordered_map<std::uint32_t, std::uint32_t, 8>": _EMPTY_FUNCTOR,
         "metl::static_unordered_set<std::uint32_t, 8>": _EMPTY_FUNCTOR,
     },
+    "v2.0.0-alpha.2": {
+        "metl::fsm<layout_state, layout_event, 1>": "#164: references its transition table instead of copying it",
+    },
 }
 
 # A name that proves the header's type is recorded, where it is not the stem.

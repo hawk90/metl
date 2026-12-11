@@ -53,34 +53,19 @@ void optional_accessors_trip_when_empty() {
 
 // ---- fixed_function / fixed_any_invocable -------------------------------------------
 
-int plain() {
-  return 1;
-}
-int plain_noexcept() noexcept {
-  return 1;
-}
-
 // Larger than the one byte the wrappers below hold.
 struct too_big {
   unsigned char bytes[64] = {};
   int operator()() const noexcept { return bytes[0]; }
 };
 
-template <typename Wrapper, typename Function>
-void assign_trips_when_it_does_not_fit(Function function) {
-  static Wrapper pointer_target;  // no function pointer fits in one byte
-  static Wrapper callable_target;
-  CHECK(trips([&] { pointer_target.assign(function); }));
-  CHECK(trips([&] { callable_target.assign(too_big{}); }));
-}
-
-void fixed_function_assign_trips_when_it_does_not_fit() {
-  static_assert(sizeof(int (*)()) > 1, "a function pointer must not fit the one-byte wrapper");
-  assign_trips_when_it_does_not_fit<metl::fixed_function<int(), 1>>(&plain);
-  assign_trips_when_it_does_not_fit<metl::fixed_function<int() noexcept, 1>>(&plain_noexcept);
-  assign_trips_when_it_does_not_fit<metl::fixed_any_invocable<int(), 1>>(&plain);
-  assign_trips_when_it_does_not_fit<metl::fixed_any_invocable<int() noexcept, 1>>(&plain_noexcept);
-}
+// An oversized callable no longer asserts at run time: it fails to compile
+// (#164, tests/compile_fail/*_oversized_callable.cpp). fits<> is the question.
+static_assert(sizeof(int (*)()) > 1, "a function pointer must not fit the one-byte wrapper");
+static_assert(!metl::fixed_function<int(), 1>::fits<int (*)()>);
+static_assert(!metl::fixed_function<int() noexcept, 1>::fits<too_big>);
+static_assert(!metl::fixed_any_invocable<int(), 1>::fits<int (*)()>);
+static_assert(!metl::fixed_any_invocable<int() noexcept, 1>::fits<too_big>);
 
 // ---- intrusive_ptr -------------------------------------------------------------------
 
@@ -116,7 +101,6 @@ int main() {
     return metl_test::skip("vocab_assert_trips_test", "METL_ASSERT is stripped at this hardening level");
   }
   optional_accessors_trip_when_empty();
-  fixed_function_assign_trips_when_it_does_not_fit();
   intrusive_ptr_trips_on_null();
   span_trips_out_of_range();
   return metl_test::exit_code();

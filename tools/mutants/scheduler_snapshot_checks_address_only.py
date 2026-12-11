@@ -8,5 +8,5 @@ MUTANT = {
            "the storage holds a different object.",
     "kills": "ctest:coro_scheduler_reentrancy",
     "old": "    if (!holds(e.attachment)) {",
-    "new": "    if (!is_attached(e.slot.task)) {",
+    "new": "    if (!holds_address(e.slot.task)) {",
 }

@@ -61,8 +61,25 @@ class event_dispatcher<R(Args...), Capacity> {
   using size_type = std::size_t;
 
   /// @brief Opaque handle identifying a subscribed listener.
-  struct listener_id {
-    std::uint64_t value;
+  ///
+  /// Only the dispatcher makes a valid one. A default-constructed id is the
+  /// invalid id, which no listener has and `unsubscribe` ignores. Ids compare
+  /// with `==` and `!=` and carry nothing else.
+  class listener_id {
+   public:
+    constexpr listener_id() noexcept = default;
+
+    METL_NODISCARD friend constexpr bool operator==(listener_id lhs, listener_id rhs) noexcept {
+      return lhs.value_ == rhs.value_;
+    }
+    METL_NODISCARD friend constexpr bool operator!=(listener_id lhs, listener_id rhs) noexcept {
+      return lhs.value_ != rhs.value_;
+    }
+
+   private:
+    friend class event_dispatcher;
+    constexpr explicit listener_id(std::uint64_t value) noexcept : value_(value) {}
+    std::uint64_t value_ = 0;
   };
 
   /// @brief Constructs an empty dispatcher with no listeners.
@@ -100,7 +117,7 @@ class event_dispatcher<R(Args...), Capacity> {
     }
 
     for (size_type i = 0; i < Capacity; ++i) {
-      if (slots_[i].id.value == 0) {
+      if (slots_[i].id.value_ == 0) {
         slots_[i].listener = listener;
         slots_[i].id = listener_id{next_id_++};
         if (next_id_ == 0) {
@@ -120,11 +137,11 @@ class event_dispatcher<R(Args...), Capacity> {
   ///       answers "was it there", it does not report a failure (SCOPE.md
   ///       section 9, R4).
   bool unsubscribe(listener_id id) noexcept {
-    if (id.value == 0) {
+    if (id.value_ == 0) {
       return false;  // never issued; would otherwise match a free slot
     }
     for (size_type i = 0; i < Capacity; ++i) {
-      if (slots_[i].id.value == id.value) {
+      if (slots_[i].id.value_ == id.value_) {
         slots_[i].id = listener_id{0};
         slots_[i].listener = delegate_type();
         return true;
@@ -149,7 +166,7 @@ class event_dispatcher<R(Args...), Capacity> {
   METL_NODISCARD size_type size() const noexcept {
     size_type count = 0;
     for (size_type i = 0; i < Capacity; ++i) {
-      if (slots_[i].id.value != 0) {
+      if (slots_[i].id.value_ != 0) {
         ++count;
       }
     }
@@ -173,7 +190,7 @@ class event_dispatcher<R(Args...), Capacity> {
     // subscriptions, the bound the id scheme already rests on.
     const std::uint64_t first_unheard = next_id_;
     for (size_type i = 0; i < Capacity; ++i) {
-      const std::uint64_t id = slots_[i].id.value;
+      const std::uint64_t id = slots_[i].id.value_;
       if (id != 0 && id < first_unheard) {
         slots_[i].listener(args...);
       }
@@ -209,8 +226,11 @@ class event_dispatcher<R(Args...), 0> {
   using delegate_type = delegate<R(Args...)>;
   using size_type = std::size_t;
 
-  struct listener_id {
-    std::uint64_t value;
+  class listener_id {
+   public:
+    constexpr listener_id() noexcept = default;
+    METL_NODISCARD friend constexpr bool operator==(listener_id, listener_id) noexcept { return true; }
+    METL_NODISCARD friend constexpr bool operator!=(listener_id, listener_id) noexcept { return false; }
   };
 
   constexpr event_dispatcher() noexcept = default;
