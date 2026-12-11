@@ -218,11 +218,16 @@ import tempfile
 # destroy instead of move-assigning, and the probe's insert and erase paths
 # shrink. M0 -76, M3 -20, M4 -24, M7 -20, measured with ARM GCC 14.2.rel1 on
 # the linked probe, old tree against new.
+#
+# Moved by #161: span.hpp grew, so span::operator[]'s assert line went from 222
+# to 319. 222 fits `movs r2, #imm8`; 319 needs `movw` plus an alignment `nop`,
+# +4 on every core. No instruction other than that constant changed (ARM GCC
+# 14.2.rel1, linked probe, old tree against new).
 BUDGETS = {
-    "cortex-m0": 4708,
-    "cortex-m3": 4632,
-    "cortex-m4": 4632,
-    "cortex-m7": 4636,
+    "cortex-m0": 4712,
+    "cortex-m3": 4636,
+    "cortex-m4": 4636,
+    "cortex-m7": 4640,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them

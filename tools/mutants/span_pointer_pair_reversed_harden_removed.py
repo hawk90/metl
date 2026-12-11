@@ -7,6 +7,8 @@ MUTANT = {
     "why": "a reversed pointer pair makes a span whose size() wraps to "
            "nearly SIZE_MAX.",
     "kills": "ctest:harden_floor_memory",
-    "old": "    METL_HARDEN(last >= first);",
-    "new": "",
+    # The dynamic-extent overload: harden_floor_memory reverses a pair for span<int>.
+    "old": "  constexpr span(pointer first, Last last) noexcept : storage_(first, static_cast<size_type>(last - first)) {\n"
+           "    METL_HARDEN(last >= first);",
+    "new": "  constexpr span(pointer first, Last last) noexcept : storage_(first, static_cast<size_type>(last - first)) {",
 }
