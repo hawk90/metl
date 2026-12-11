@@ -141,6 +141,24 @@ static_assert(std::is_constructible_v<metl::span<int, 4>, int*, std::size_t> &&
                   !std::is_convertible_v<int*, metl::span<int, 4>>,
               "pointer and count to a fixed span: explicit");
 
+// The pointer constructors take only a qualification conversion, as std::span
+// (#753, #761): `last` may be less qualified than T, and no pointer may be to
+// a derived class, which the span would index by sizeof(T). Checked at run
+// time, not by static_assert, so that a mutant reopening one still builds and
+// fails the test.
+namespace {
+struct span_base {
+  int b;
+};
+struct span_derived : span_base {
+  int d;
+};
+struct converts_to_pointer {
+  int* p;
+  operator int*() const { return p; }  // NOLINT(google-explicit-constructor)
+};
+}  // namespace
+
 // CTAD from std::array deduces its size as the extent, as std::span's guides.
 constexpr bool std_array_ctad() {
   std::array<int, 3> a{};
@@ -212,6 +230,43 @@ void span_cxx20_ranges_and_rvalues() {
                 "a span of non-const elements still does not bind an rvalue");
 }
 
+template <typename S, typename... Args>
+constexpr bool builds = std::is_constructible_v<S, Args...>;
+
+void span_pointer_constructors_take_qualification_only() {
+  CHECK((builds<metl::span<const int>, int*, int*>));
+  CHECK((builds<metl::span<const int, 3>, int*, int*>));
+  CHECK((builds<metl::span<const int>, const int*, int*>));
+  CHECK((builds<metl::span<const int>, int*, const int*>));
+  // never dropping const
+  CHECK((!builds<metl::span<int>, int*, const int*>));
+  CHECK((!builds<metl::span<int>, const int*, std::size_t>));
+  // a pointer to a derived class is refused
+  CHECK((!builds<metl::span<span_base>, span_derived*, std::size_t>));
+  CHECK((!builds<metl::span<span_base, 3>, span_derived*, std::size_t>));
+  CHECK((!builds<metl::span<span_base>, span_derived*, span_derived*>));
+  CHECK((!builds<metl::span<span_base>, span_derived*, span_base*>));
+  CHECK((!builds<metl::span<span_base>, span_base*, span_derived*>));
+  CHECK((!builds<metl::span<span_base, 3>, span_derived*, span_base*>));
+  // other conversions to the pointer still reach the count form
+  CHECK((builds<metl::span<int>, std::nullptr_t, std::size_t>));
+  CHECK((builds<metl::span<int>, converts_to_pointer, std::size_t>));
+  CHECK((builds<metl::span<int>, int*, int>));
+}
+
+void span_pointer_pair_adds_const() {
+  int values[] = {1, 2, 3};
+  int* first = values;
+  const metl::span<const int> view(first, first + 3);
+  CHECK_EQ(view.size(), std::size_t{3});
+  CHECK(view.data() == values);
+  CHECK_EQ(view[2], 3);
+  const metl::span<const int, 3> fixed(first, first + 3);
+  CHECK(fixed.data() == values);
+  const metl::span<const int> none(first, first);
+  CHECK(none.empty());
+}
+
 // #444: subspan<Offset>() with the count left to default, run rather than
 // constant-evaluated. fixed_extent_checks() covers it only at compile time and
 // only over a fixed extent; over a dynamic extent the count is size() - Offset
@@ -238,6 +293,8 @@ void span_subspan_default_count() {
 int main() {
   span_cxx20_ranges_and_rvalues();
   span_subspan_default_count();
+  span_pointer_pair_adds_const();
+  span_pointer_constructors_take_qualification_only();
   int values[] = {10, 20, 30};
   metl::span<int> writable(values);
   metl::span<const int> readable(writable);
