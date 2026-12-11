@@ -1,4 +1,5 @@
 #include <array>
+#include <type_traits>
 
 #include <metl/fsm.hpp>
 
@@ -36,6 +37,15 @@ struct recorder {
     }
   }
 };
+
+// A machine with hooks has no constructor without hook tables: that form left
+// the hooks empty.
+using hooked_machine = metl::fsm<state, event, 1, 1, 1>;
+using transition_table = std::array<metl::fsm_transition<state, event>, 1>;
+static_assert(!std::is_constructible_v<hooked_machine, state, const transition_table&>,
+              "a hooked machine takes its hook tables");
+static_assert(std::is_constructible_v<metl::fsm<state, event, 1>, state, const transition_table&>,
+              "a machine without hooks takes the transition table alone");
 
 }  // namespace
 

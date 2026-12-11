@@ -19,6 +19,7 @@
 /// the dispatch. If the machine drives something with a deadline, the bound lives
 /// in the handlers.
 
+#include "metl/attributes.hpp"
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
 #include "metl/delegate.hpp"
@@ -79,6 +80,11 @@ class fsm {
   };
   template <typename T, std::size_t N>
   using rvalue_table = std::conditional_t<N == 0, no_rvalue_table<T>, const std::array<T, N>&&>;
+  // A constructor's table parameter. A zero-length table is taken by value:
+  // the machine keeps nothing of it, so `{}` must not look like a dangling
+  // temporary to METL_LIFETIME_BOUND.
+  template <typename T, std::size_t N>
+  using table_param = std::conditional_t<N == 0, std::array<T, 0>, const std::array<T, N>&>;
 
  public:
   using state_type = State;
@@ -88,36 +94,43 @@ class fsm {
 
   /// @brief Construct with an initial state and transition table (no hooks).
   /// @param initial_state The starting state.
-  /// @param transitions The transition rule table. Referenced, not copied
-  ///        (#164): it must outlive the machine, so it is usually a `static
-  ///        const` (or `constexpr`) table that stays in flash.
+  /// @param transitions The transition rule table. Referenced, not copied: it
+  ///        must outlive the machine, so it is usually a `static const` (or
+  ///        `constexpr`) table that stays in flash. The compiler rejects a
+  ///        temporary, and clang warns about some dangling locals, but a table
+  ///        that dies first through a reference passed along, or one changed
+  ///        after construction, goes unnoticed: the machine reads it as it is
+  ///        at each dispatch.
+  /// @note Only for a machine without hooks (both hook counts 0).
   /// @note The initial state's entry hook never runs: a machine starts in it,
   ///       it does not enter it.
-  constexpr fsm(State initial_state, const std::array<transition_type, TransitionCount>& transitions) noexcept
+  template <std::size_t Entry = EntryHookCount,
+            std::size_t Exit = ExitHookCount,
+            std::enable_if_t<Entry == 0 && Exit == 0, int> = 0>
+  constexpr fsm(State initial_state,
+                table_param<transition_type, TransitionCount> transitions METL_LIFETIME_BOUND) noexcept
       : current_state_(initial_state),
         transitions_(transitions),
         entry_hooks_(std::array<state_hook_type, 0>{}),
-        exit_hooks_(std::array<state_hook_type, 0>{}) {
-    static_assert(EntryHookCount == 0 && ExitHookCount == 0,
-                  "an fsm with hooks takes its hook tables in the constructor; pass them");
-  }
+        exit_hooks_(std::array<state_hook_type, 0>{}) {}
 
   /// @brief Construct with an initial state, transition table, and entry/exit hooks.
   /// @param initial_state The starting state.
   /// @param transitions The transition rule table.
   /// @param entry_hooks Hooks run when a state is entered.
   /// @param exit_hooks Hooks run when a state is exited.
-  /// All three tables are referenced, not copied, and must outlive the machine.
+  /// All three tables are referenced, not copied, and must outlive the machine,
+  /// as the two-argument constructor describes.
   constexpr fsm(State initial_state,
-                const std::array<transition_type, TransitionCount>& transitions,
-                const std::array<state_hook_type, EntryHookCount>& entry_hooks,
-                const std::array<state_hook_type, ExitHookCount>& exit_hooks) noexcept
+                table_param<transition_type, TransitionCount> transitions METL_LIFETIME_BOUND,
+                table_param<state_hook_type, EntryHookCount> entry_hooks METL_LIFETIME_BOUND,
+                table_param<state_hook_type, ExitHookCount> exit_hooks METL_LIFETIME_BOUND) noexcept
       : current_state_(initial_state),
         transitions_(transitions),
         entry_hooks_(entry_hooks),
         exit_hooks_(exit_hooks) {}
 
-  /// Neither copyable nor movable (#319, #164). Hooks and actions are
+  /// Neither copyable nor movable. Hooks and actions are
   /// delegates, usually bound to the object that owns the machine; a copy or
   /// move of that owner would keep calling the original.
   fsm(const fsm&) = delete;
@@ -244,9 +257,8 @@ class fsm {
   bool entered_ = true;
   // True while an exit hook runs; `dispatch` asserts it is false.
   bool exiting_ = false;
-  // The tables are referenced (#164): a copy put a second one in RAM next to
-  // the static one in flash. A zero-length table is an empty type and holds
-  // no reference (#696).
+  // The tables are referenced, so a static table exists once, in flash. A
+  // zero-length table is an empty type and holds no reference.
   template <typename T, std::size_t N>
   using table_ref = std::conditional_t<N == 0, detail::empty_array<T>, const std::array<T, N>&>;
 
