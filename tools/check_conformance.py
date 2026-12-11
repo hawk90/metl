@@ -55,7 +55,7 @@ EXEMPT = {
     "in_place.hpp": "empty tag types",
     "metl.hpp": "umbrella header; its types are registered under their own headers",
     "optimization.hpp": "hint macros",
-    "type_traits.hpp": "compile-time traits",
+    "type_traits.hpp": "remove_cvref_t, and storage_for, raw storage",
     "bit.hpp": "functions on integers",
     "bitfield.hpp": "functions on integers",
     "crc8.hpp": "functions on bytes",

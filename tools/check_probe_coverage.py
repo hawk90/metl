@@ -46,7 +46,7 @@ NOT_LINKED = {
     "in_place.hpp": "empty tag types: no code of its own",
     "metl.hpp": "the umbrella: it only includes the others",
     "optimization.hpp": "optimization hint macros: no heap or exception path to find",
-    "type_traits.hpp": "compile-time traits and storage_for, used by the containers in the probes",
+    "type_traits.hpp": "remove_cvref_t and storage_for, used by the containers in the probes",
 }
 
 

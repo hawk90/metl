@@ -22,10 +22,10 @@ namespace detail {
 /// @c static_unordered_set, @c flat_map, and @c flat_set, so none of them carries
 /// its own copy of this SFINAE idiom.
 template <typename T, typename = void>
-struct has_is_transparent : false_type {};
+struct has_is_transparent : std::false_type {};
 
 template <typename T>
-struct has_is_transparent<T, void_t<typename T::is_transparent>> : true_type {};
+struct has_is_transparent<T, std::void_t<typename T::is_transparent>> : std::true_type {};
 
 template <typename T>
 inline constexpr bool has_is_transparent_v = has_is_transparent<T>::value;

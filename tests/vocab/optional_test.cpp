@@ -78,7 +78,26 @@ void three_way_comparison() {
 #define METL_TEST_THREE_WAY 1
 #endif
 
+// #561 (LWG 3886): the converting constructor's U defaults to remove_cv_t<T>,
+// so a braced list for an optional<const T> builds a T and moves it in.
+namespace {
+struct copy_move_count {
+  int copies = 0;
+  int moves = 0;
+  copy_move_count(int, int) {}
+  copy_move_count(const copy_move_count& other) : copies(other.copies + 1), moves(other.moves) {}
+  copy_move_count(copy_move_count&& other) noexcept : copies(other.copies), moves(other.moves + 1) {}
+  copy_move_count& operator=(const copy_move_count&) = delete;
+  copy_move_count& operator=(copy_move_count&&) = delete;
+  ~copy_move_count() = default;
+};
+}  // namespace
+
 int main() {
+  {
+    const metl::optional<const copy_move_count> braced({1, 2});
+    CHECK(braced.has_value() && braced->copies == 0 && braced->moves == 1);
+  }
   // The explicit converting constructor still constructs (#561).
   {
     const metl::optional<explicit_from_int> o(7);

@@ -95,8 +95,8 @@ Core types
   [CHOOSING.md](docs/CHOOSING.md#i-need-to-return-something-that-might-not-exist-or-might-fail)
   shows how to check before `std::get` without exceptions.
 - [`in_place`](include/metl/in_place.hpp) — in-place construction tags.
-- [`type_traits`](include/metl/type_traits.hpp) — trait helpers and
-  `storage_for<T>`.
+- [`type_traits`](include/metl/type_traits.hpp) — `storage_for<T>` and
+  `remove_cvref_t<T>`.
 - [`hash`](include/metl/hash.hpp) — FNV-1a hashing and `hash_combine`.
 
 Error handling without exceptions — worked example:

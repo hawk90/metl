@@ -329,46 +329,46 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
   // ---- Heterogeneous lookup overloads (enabled when Compare is transparent) ----
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator lower_bound(const K& key) noexcept(compare_cannot_throw<K>) {
     return iterator_at(lower_bound_index(key));
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator lower_bound(const K& key) const noexcept(compare_cannot_throw<K>) {
     return iterator_at(lower_bound_index(key));
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator upper_bound(const K& key) noexcept(compare_cannot_throw<K>) {
     return iterator_at(upper_bound_index(key));
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator upper_bound(const K& key) const noexcept(compare_cannot_throw<K>) {
     return iterator_at(upper_bound_index(key));
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD std::pair<iterator, iterator> equal_range(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type lo = lower_bound_index(key);
     const size_type hi = upper_bound_index_from(key, lo);
     return {iterator_at(lo), iterator_at(hi)};
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD std::pair<const_iterator, const_iterator> equal_range(const K& key) const
       noexcept(compare_cannot_throw<K>) {
     const size_type lo = lower_bound_index(key);
@@ -376,17 +376,17 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return {iterator_at(lo), iterator_at(hi)};
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD bool contains(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
     return index < comp_size_.value && !comp_size_.functor()(key, data()[index].key);
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator find(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
     if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
@@ -395,9 +395,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return end();
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator find(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
     if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
@@ -406,9 +406,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return end();
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD mapped_type* find_value(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
     if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
@@ -417,9 +417,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return nullptr;
   }
 
-  template <
-      typename K,
-      typename = enable_if_t<detail::has_is_transparent_v<Compare> && !std::is_same_v<decay_t<K>, key_type>>>
+  template <typename K,
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const mapped_type* find_value(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
     if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
@@ -429,9 +429,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
   template <typename K,
-            typename = enable_if_t<detail::has_is_transparent_v<Compare> &&
-                                   !(std::is_same_v<decay_t<K>, key_type> ||
-                                     std::is_convertible_v<const K&, const_iterator>)>>
+            typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
+                                        !(std::is_same_v<std::decay_t<K>, key_type> ||
+                                          std::is_convertible_v<const K&, const_iterator>)>>
   bool erase(const K& key) noexcept(compare_cannot_throw<K> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
     if (index >= comp_size_.value || comp_size_.functor()(key, data()[index].key)) {

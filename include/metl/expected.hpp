@@ -129,24 +129,30 @@ namespace detail {
 /// @brief Detects whether `R` is a specialization of `metl::expected`.
 /// @note Callers should strip cv/ref (e.g. via `remove_cvref_t`) before probing.
 template <typename R>
-struct is_metl_expected : false_type {};
+struct is_metl_expected : std::false_type {};
 
 template <typename T, typename E>
-struct is_metl_expected<expected<T, E>> : true_type {};
+struct is_metl_expected<expected<T, E>> : std::true_type {};
+
+template <typename R>
+struct is_metl_unexpected : std::false_type {};
+
+template <typename E>
+struct is_metl_unexpected<unexpected<E>> : std::true_type {};
 
 /// @brief True if `R` is a `metl::expected` whose error type is exactly `E`.
 template <typename R, typename E>
-struct is_metl_expected_with_error : false_type {};
+struct is_metl_expected_with_error : std::false_type {};
 
 template <typename U, typename E>
-struct is_metl_expected_with_error<expected<U, E>, E> : true_type {};
+struct is_metl_expected_with_error<expected<U, E>, E> : std::true_type {};
 
 /// @brief True if `R` is a `metl::expected` whose value type is exactly `T`.
 template <typename R, typename T>
-struct is_metl_expected_with_value : false_type {};
+struct is_metl_expected_with_value : std::false_type {};
 
 template <typename T, typename G>
-struct is_metl_expected_with_value<expected<T, G>, T> : true_type {};
+struct is_metl_expected_with_value<expected<T, G>, T> : std::true_type {};
 
 // Which member an expected holds. `switching` is the stretch in which the old
 // member is being destroyed and the new one is not built yet, so neither is
@@ -923,6 +929,12 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
   static_assert(std::is_object_v<E> && !std::is_array_v<E>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+  // As std::expected mandates: with any of these as T, a constructor argument
+  // could not say whether it is the value or the error.
+  static_assert(!std::is_same_v<std::remove_cv_t<T>, in_place_t> &&
+                    !std::is_same_v<std::remove_cv_t<T>, unexpect_t> &&
+                    !detail::is_metl_unexpected<std::remove_cv_t<T>>::value,
+                "expected<T, E>: T must not be in_place_t, unexpect_t or an unexpected<G>");
 
  public:
   using value_type = T;
@@ -939,10 +951,40 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   template <typename U = T, typename = std::enable_if_t<std::is_default_constructible_v<U>>>
   constexpr expected() : members(detail::expected_state::value, in_place) {}
 
-  /// @brief Constructs a value-state expected from a copied value.
-  constexpr expected(const T& value) : members(detail::expected_state::value, in_place, value) {}
-  /// @brief Constructs a value-state expected from a moved value.
-  constexpr expected(T&& value) : members(detail::expected_state::value, in_place, static_cast<T&&>(value)) {}
+ private:
+  // The converting constructor's constraints, as std::expected's: not a tag,
+  // not an expected of this type, not an unexpected, and T constructible from
+  // U. Not for `expected<bool, E>` from another expected (as LWG 3836 for
+  // optional): bool is constructible from it through its explicit operator
+  // bool, so the source's has_value() would become the stored value.
+  template <typename U>
+  static constexpr bool converts_from_v =
+      !std::is_same_v<std::remove_cv_t<std::remove_reference_t<U>>, in_place_t> &&
+      !std::is_same_v<std::remove_cv_t<std::remove_reference_t<U>>, unexpect_t> &&
+      !std::is_same_v<std::remove_cv_t<std::remove_reference_t<U>>, expected> &&
+      !detail::is_metl_unexpected<std::remove_cv_t<std::remove_reference_t<U>>>::value &&
+      !(std::is_same_v<std::remove_cv_t<T>, bool> &&
+        detail::is_metl_expected<std::remove_cv_t<std::remove_reference_t<U>>>::value) &&
+      std::is_constructible_v<T, U>;
+
+ public:
+  /// @brief Constructs a value-state expected from anything `T` can be built
+  ///        from: `return "abc";` from a function returning
+  ///        `expected<fixed_string<8>, E>`.
+  /// @note Explicit exactly when `U` does not implicitly convert to `T`, as for
+  ///       `std::expected`.
+  // Two overloads stand for C++20's `explicit(!std::is_convertible_v<U, T>)`
+  // in every standard, so the class is one definition under C++17 and C++20.
+  template <typename U = std::remove_cv_t<T>,
+            std::enable_if_t<converts_from_v<U> && std::is_convertible_v<U, T>, int> = 0>
+  constexpr expected(U&& value) : members(detail::expected_state::value, in_place, std::forward<U>(value)) {}
+
+  /// @brief Constructs a value-state expected from a `U` that converts to `T`
+  ///        only explicitly.
+  template <typename U = std::remove_cv_t<T>,
+            std::enable_if_t<converts_from_v<U> && !std::is_convertible_v<U, T>, int> = 0>
+  constexpr explicit expected(U&& value)
+      : members(detail::expected_state::value, in_place, std::forward<U>(value)) {}
 
   /// @brief Constructs an error-state expected from an unexpected wrapper.
   /// @note Explicit exactly when the error does not implicitly convert to `E`,

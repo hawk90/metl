@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <metl/expected.hpp>
+#include <metl/fixed_string.hpp>
 
 namespace {
 
@@ -281,6 +282,50 @@ void run_explicit_conversion_checks() {
   const metl::expected<void, explicit_error> void_from_lvalue(lvalue);
   CHECK(!void_from_rvalue.has_value() && void_from_rvalue.error().code == 5);
   CHECK(!void_from_lvalue.has_value() && void_from_lvalue.error().code == 4);
+}
+}  // namespace
+
+// #561: the converting constructor builds T from anything T is built from,
+// explicit exactly when the conversion is, as std::expected's.
+namespace {
+struct explicit_value {
+  explicit explicit_value(int input) : value(input) {}
+  int value;
+};
+metl::expected<metl::fixed_string<8>, int> name_of(int code) {
+  if (code != 0) {
+    return metl::unexpected<int>(code);
+  }
+  return "abc";
+}
+static_assert(std::is_convertible_v<const char*, metl::expected<metl::fixed_string<8>, int>>);
+static_assert(!std::is_convertible_v<int, metl::expected<explicit_value, int>>);
+static_assert(std::is_constructible_v<metl::expected<explicit_value, int>, int>);
+// bool from another expected would store its has_value(); refused, as for optional.
+static_assert(!std::is_constructible_v<metl::expected<bool, int>, metl::expected<int, int>>);
+// An unexpected never becomes the value, even for a T built from anything.
+struct from_anything {
+  template <typename U>
+  from_anything(U&&) {}  // NOLINT(bugprone-forwarding-reference-overload)
+};
+struct derived_unexpected : metl::unexpected<int> {
+  using metl::unexpected<int>::unexpected;
+};
+void converting_constructor() {
+  const auto named = name_of(0);
+  CHECK(named.has_value() && named->size() == 3);
+  CHECK(!name_of(4).has_value() && name_of(4).error() == 4);
+  const metl::expected<explicit_value, int> built(7);
+  CHECK(built.has_value() && built->value == 7);
+  const metl::expected<long, int> widened = 5;
+  CHECK(widened.has_value() && *widened == 5);
+  const metl::expected<from_anything, int> greedy = metl::unexpected<int>(6);
+  CHECK(!greedy.has_value() && greedy.error() == 6);
+  // Only unexpected<G> itself is excluded: a class derived from it is a value,
+  // as for std::expected.
+  const derived_unexpected derived(8);
+  const metl::expected<from_anything, int> from_derived(derived);
+  CHECK(from_derived.has_value());
 }
 }  // namespace
 
@@ -706,6 +751,7 @@ int main() {
 
   run_lifetime_checks();
   run_explicit_conversion_checks();
+  converting_constructor();
 #if METL_DETAIL_CONSTEXPR_LIFETIME
   // ------- C++20: created, read and destroyed in a constant expression (#430)
   {

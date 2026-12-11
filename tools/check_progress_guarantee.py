@@ -52,7 +52,7 @@ EXEMPT = {
     "in_place.hpp": "empty tag types, no operations",
     "metl.hpp": "umbrella header; every operation belongs to an included header",
     "optimization.hpp": "branch/inline hint macros, no operations",
-    "type_traits.hpp": "compile-time traits, and storage_for's addr(), which only returns an address",
+    "type_traits.hpp": "remove_cvref_t, and storage_for's addr(), which only returns an address",
 }
 
 # Headers that predate the gate. MAY ONLY SHRINK -- see the module docstring.
