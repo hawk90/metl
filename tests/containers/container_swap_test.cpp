@@ -129,7 +129,10 @@ std::vector<int> values_of(const C& c) {
 }
 
 // Both forms of swap, `a.swap(b)` and the ADL `swap(a, b)`, for one pair.
-template <typename C, typename Fill, typename Read>
+// An element both hold is swapped in place, which moves nothing, unless it
+// has a const key (a map's, #722): then it is relocated through a local, three
+// moves.
+template <typename C, int CommonMoves = 0, typename Fill, typename Read>
 void check_swaps(Fill fill, Read read, const std::vector<int>& left, const std::vector<int>& right) {
   for (int form = 0; form < 2; ++form) {
     C a;
@@ -144,7 +147,9 @@ void check_swaps(Fill fill, Read read, const std::vector<int>& left, const std::
       swap(a, b);
     }
     const std::size_t longer = left.size() > right.size() ? left.size() : right.size();
-    CHECK(counted::moves() <= static_cast<int>(longer));
+    const std::size_t common = left.size() < right.size() ? left.size() : right.size();
+    CHECK(counted::moves() <=
+          static_cast<int>(longer - common + (CommonMoves == 0 ? common : CommonMoves * common)));
     CHECK(read(a) == right);
     CHECK(read(b) == left);
 
@@ -157,11 +162,11 @@ void check_swaps(Fill fill, Read read, const std::vector<int>& left, const std::
 
 const std::vector<std::vector<int>> kContents = {{}, {1}, {1, 2, 3}, {4, 5, 6, 7}};
 
-template <typename C, typename Fill, typename Read>
+template <typename C, int CommonMoves = 0, typename Fill, typename Read>
 void check_all_pairs(Fill fill, Read read) {
   for (const auto& left : kContents) {
     for (const auto& right : kContents) {
-      check_swaps<C>(fill, read, left, right);
+      check_swaps<C, CommonMoves>(fill, read, left, right);
     }
   }
 }
@@ -246,7 +251,7 @@ void sequences() {
 // ---- associative ---------------------------------------------------------------
 
 void associative() {
-  check_all_pairs<metl::flat_map<int, counted, 4>>(
+  check_all_pairs<metl::flat_map<int, counted, 4>, 3>(
       [](auto& c, const std::vector<int>& values) {
         for (const int v : values) {
           c.emplace(v, counted(v));
@@ -301,7 +306,8 @@ void associative() {
           using std::swap;
           swap(a, b);
         }
-        CHECK(counted::moves() <= static_cast<int>(left.size() + right.size()));
+        // A slot both hold is relocated through a local, three moves (#722).
+        CHECK(counted::moves() <= static_cast<int>(3 * (left.size() + right.size())));
         std::vector<int> in_a;
         for (const auto& entry : a) {
           in_a.push_back(entry.value.value);
@@ -434,9 +440,16 @@ static_assert(nothrow_exactly_when_element<deque_of>());
 static_assert(nothrow_exactly_when_element<queue_of>());
 static_assert(nothrow_exactly_when_element<stack_of>());
 static_assert(nothrow_exactly_when_element<heap_of>());
-static_assert(nothrow_exactly_when_element<flat_map_of>());
+// A map's key is const, so swap relocates its elements rather than swapping
+// them, and only the element's move decides (#722).
+template <template <typename> class C>
+constexpr bool nothrow_exactly_when_element_moves() {
+  return std::is_nothrow_swappable_v<C<counted>> && !std::is_nothrow_swappable_v<C<throwing_move>> &&
+         std::is_nothrow_swappable_v<C<throwing_swap>>;
+}
+static_assert(nothrow_exactly_when_element_moves<flat_map_of>());
 static_assert(nothrow_exactly_when_element<flat_set_of>());
-static_assert(nothrow_exactly_when_element<unordered_map_of>());
+static_assert(nothrow_exactly_when_element_moves<unordered_map_of>());
 static_assert(std::is_nothrow_swappable_v<metl::static_unordered_set<counted, 4, counted_hash>>);
 static_assert(!std::is_nothrow_swappable_v<metl::static_unordered_set<throwing_move, 4, throwing_move_hash>>);
 static_assert(std::is_nothrow_swappable_v<metl::fixed_string<8>>);

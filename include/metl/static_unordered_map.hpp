@@ -48,7 +48,10 @@
 /// The rebuild relocates every element in place, which cannot be undone half
 /// way. It therefore runs only when the element's move cannot throw; for any
 /// other type the tombstones are simply never reclaimed -- lookups stay bounded
-/// by `bucket_count` probes, only misses get slower under churn. A hasher that
+/// by `bucket_count` probes, only misses get slower under churn. The key is
+/// const, so moving an element copies its key: a key whose copy can throw,
+/// such as one that allocates (`std::string`), never has its tombstones
+/// reclaimed. A hasher that
 /// throws during the rebuild empties the table and propagates.
 ///
 /// @par Iterator invalidation
@@ -138,10 +141,18 @@ class static_unordered_map
     : detail::no_implicit_copy_move<static_unordered_map<Key, T, Capacity, Hash, KeyEqual>> {
   static_assert(std::is_object_v<Key> && !std::is_array_v<Key>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+  static_assert(std::is_copy_constructible_v<Key>,
+                "static_unordered_map<Key, T>: Key must be copy constructible; the key is const, so "
+                "relocating an element copies it");
 
  public:
+  // The key is const, as std::unordered_map's is: writing it in place would
+  // leave the element in the wrong bucket, and a later lookup would miss it
+  // (#722). A relocated element copies its key: `const Key&&` binds to the
+  // copy constructor.
   struct value_type {
-    Key key;
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members): const is the contract above
+    const Key key;
     T value;
   };
 
@@ -169,11 +180,10 @@ class static_unordered_map
       detail::nothrow_unary_call_v<Hash, const K&> &&
       detail::nothrow_binary_call_v<KeyEqual, const key_type&, const K&>;
   static constexpr bool hash_cannot_throw = detail::nothrow_unary_call_v<Hash, const key_type&>;
-  // swap swaps the elements in slots both tables hold and relocates the rest.
-  static constexpr bool swap_cannot_throw =
-      std::is_nothrow_move_constructible_v<value_type> && std::is_nothrow_swappable_v<Key> &&
-      std::is_nothrow_swappable_v<T> && std::is_nothrow_swappable_v<Hash> &&
-      std::is_nothrow_swappable_v<KeyEqual>;
+  // swap relocates every element: a const key cannot be swapped in place.
+  static constexpr bool swap_cannot_throw = std::is_nothrow_move_constructible_v<value_type> &&
+                                            std::is_nothrow_swappable_v<Hash> &&
+                                            std::is_nothrow_swappable_v<KeyEqual>;
 
   enum class slot_state : unsigned char {
     empty = 0,
@@ -352,7 +362,7 @@ class static_unordered_map
                              detail::functor_move_source(other.hash_tombstones_.functor()),
                              detail::functor_move_source(other.key_equal_size_.functor())) {
     for (auto& item : other) {
-      emplace(static_cast<Key&&>(item.key), static_cast<T&&>(item.value));
+      emplace(item.key, static_cast<T&&>(item.value));
     }
     other.clear();
   }
@@ -400,7 +410,7 @@ class static_unordered_map
     hash_tombstones_.functor() = detail::functor_move_assign_source(other.hash_tombstones_.functor());
     key_equal_size_.functor() = detail::functor_move_assign_source(other.key_equal_size_.functor());
     for (auto& item : other) {
-      emplace(static_cast<Key&&>(item.key), static_cast<T&&>(item.value));
+      emplace(item.key, static_cast<T&&>(item.value));
     }
     other.clear();
     return *this;
@@ -696,10 +706,10 @@ class static_unordered_map
   /// @brief Swaps contents, hashers and key comparisons with @p other, slot by slot.
   ///
   /// Both tables have the same `bucket_count`, so each element keeps its slot and
-  /// changes table: an element in a slot both hold is swapped in place, one in a slot
-  /// only one holds is moved across, and empty slots and tombstones are exchanged
+  /// changes table: elements in a slot both hold are exchanged through a temporary, one in a
+  /// slot only one holds is moved across, and empty slots and tombstones are exchanged
   /// as they are. Invalidates every iterator, pointer and reference into either.
-  /// @note If an element's move or swap, or the hashers' or key comparisons' swap,
+  /// @note If an element's move, or the hashers' or key comparisons' swap,
   ///       throws part-way, neither table's probe runs hold any more, so both are
   ///       cleared before the exception propagates.
   void swap(static_unordered_map& other) noexcept(swap_cannot_throw) {
@@ -735,8 +745,26 @@ class static_unordered_map
       const bool mine = state(i) == slot_state::occupied;
       const bool theirs = other.state(i) == slot_state::occupied;
       if (mine && theirs) {
-        swap(slot_value(i)->key, other.slot_value(i)->key);
-        swap(slot_value(i)->value, other.slot_value(i)->value);
+        // Relocated through a local. When a move can throw, each slot is
+        // marked empty while it holds no element, so a throw leaves swap's
+        // clear exactly the live ones; when none can, both stay occupied.
+        value_type held(static_cast<value_type&&>(*slot_value(i)));
+        slot_value(i)->~value_type();
+        if constexpr (!swap_cannot_throw) {
+          set_state(i, slot_state::empty);
+        }
+        ::new (storage_.items[i].addr()) value_type(static_cast<value_type&&>(*other.slot_value(i)));
+        if constexpr (!swap_cannot_throw) {
+          set_state(i, slot_state::occupied);
+        }
+        other.slot_value(i)->~value_type();
+        if constexpr (!swap_cannot_throw) {
+          other.set_state(i, slot_state::empty);
+        }
+        ::new (other.storage_.items[i].addr()) value_type(static_cast<value_type&&>(held));
+        if constexpr (!swap_cannot_throw) {
+          other.set_state(i, slot_state::occupied);
+        }
       } else if (mine || theirs) {
         static_unordered_map& from = mine ? *this : other;
         static_unordered_map& to = mine ? other : *this;
@@ -1039,15 +1067,16 @@ class static_unordered_map
 };
 
 /// @brief Swaps the contents of two static_unordered_maps of the same type and capacity.
-/// Declared only when the elements, the hasher and the key comparison are
-/// swappable; otherwise `using std::swap; swap(a, b)` still finds std::swap,
-/// which moves both whole containers.
+/// Declared only when the elements are move constructible and the hasher and
+/// the key comparison are swappable, as member swap needs; otherwise
+/// `using std::swap; swap(a, b)` still finds std::swap, which moves both whole
+/// containers.
 template <typename Key,
           typename T,
           std::size_t N,
           typename Hash,
           typename KeyEqual,
-          std::enable_if_t<std::is_swappable_v<Key> && std::is_swappable_v<T> && std::is_swappable_v<Hash> &&
+          std::enable_if_t<std::is_move_constructible_v<T> && std::is_swappable_v<Hash> &&
                                std::is_swappable_v<KeyEqual>,
                            int> = 0>
 inline void swap(static_unordered_map<Key, T, N, Hash, KeyEqual>& a,

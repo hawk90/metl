@@ -780,6 +780,15 @@ int main() {
     };
     check_swap_throw<metl::flat_map<int, armed, 8>>(keyed, true);
     check_swap_throw<metl::static_unordered_map<int, armed, 8>>(keyed, true);
+    // The same keys in both tables, so they sit in the same slots and swap
+    // relocates each pair through a temporary, the path a throw must not leave
+    // a slot destroyed but still marked occupied on.
+    const auto same_keys = [](auto& c, int first, int count) {
+      for (int i = 0; i < count; ++i) {
+        c.emplace(i, armed(first + i));
+      }
+    };
+    check_swap_throw<metl::static_unordered_map<int, armed, 8>>(same_keys, true);
   }
 
   return metl_test::exit_code();

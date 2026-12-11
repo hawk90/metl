@@ -161,6 +161,7 @@ if(METL_BUILD_TESTS)
     containers/associative_find
     containers/associative_insert_result
     containers/associative_read_only_key
+    containers/associative_read_only_map
     containers/container_assert_trips containers/container_swap containers/moved_from_contract
     containers/intrusive_forward_list containers/intrusive_list containers/copy_move_traits
     containers/constinit_size containers/zero_length containers/zero_capacity containers/functor_ebo
