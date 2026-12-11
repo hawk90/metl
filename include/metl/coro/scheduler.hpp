@@ -91,17 +91,15 @@ class scheduler {
   scheduler& operator=(const scheduler&) = delete;
 
   /// @brief Attach a protothread-derived task exposing `bool run() noexcept`.
-  /// @param t The task; must outlive its attachment. A type not derived from
-  ///        `protothread`, or whose `run()` is not `noexcept`, fails to compile.
+  /// @param t The task; must outlive its attachment. A `run()` that is not
+  ///        `noexcept` fails to compile.
   /// @pre The task is not already attached; attaching it twice aborts.
   /// @return true if attached, false if the scheduler is full.
   template <typename Protothread>
   METL_NODISCARD bool try_attach_protothread(Protothread& t) noexcept {
-    static_assert(std::is_base_of_v<protothread, Protothread>,
-                  "attach_protothread takes a class derived from metl::coro::protothread");
     static_assert(noexcept(std::declval<Protothread&>().run()),
                   "a protothread's run() must be noexcept: the scheduler calls it from a noexcept poll");
-    return try_attach_impl(static_cast<void*>(detail::addressof(t)), &protothread_poll<Protothread>);
+    return try_attach_impl(stored_address(t), &protothread_poll<Protothread>);
   }
 
   /// @brief Attach a `stepper`-derived task.
@@ -126,11 +124,9 @@ class scheduler {
   ///      and aborts. Use `try_attach_protothread` where full is recoverable.
   template <typename Protothread>
   void attach_protothread(Protothread& t) noexcept {
-    static_assert(std::is_base_of_v<protothread, Protothread>,
-                  "attach_protothread takes a class derived from metl::coro::protothread");
     static_assert(noexcept(std::declval<Protothread&>().run()),
                   "a protothread's run() must be noexcept: the scheduler calls it from a noexcept poll");
-    attach_checked(static_cast<void*>(detail::addressof(t)), &protothread_poll<Protothread>);
+    attach_checked(stored_address(t), &protothread_poll<Protothread>);
   }
 
   /// @brief `try_attach_stepper`, where "full" is a programming error.
@@ -144,9 +140,11 @@ class scheduler {
   void attach(void* task, poll_fn fn) noexcept { attach_checked(task, fn); }
 
   /// @brief Detach a task (linear search, O(N)).
-  /// @param task The task, as it was attached: a `stepper`-derived task by its
-  ///        `stepper` subobject (as `attach_stepper` stored it), any other by its
-  ///        own address (as `attach_protothread` and `attach(&task, fn)` stored it).
+  /// @param task A task attached with `attach_stepper` or `attach_protothread`:
+  ///        the object itself, or its `stepper` or `protothread` base. A
+  ///        reference to another base class names another address, and finds
+  ///        nothing. A task attached with `attach(void*, fn)` is detached with
+  ///        `detach_raw`.
   /// @return true if it was attached and removed.
   /// @note Safe to call from within a task's own poll (see `run_once`).
   template <typename Task>
@@ -165,9 +163,10 @@ class scheduler {
   }
 
   /// @brief Detach by the exact pointer given to `attach(void*, fn)` (O(N)).
-  /// @note A `T*` converts to `void*` silently, and for a task whose `stepper`
+  /// @note Only for tasks attached with `attach(void*, fn)`. A `T*` converts
+  ///       to `void*` silently, and for a task whose `stepper` or `protothread`
   ///       base is not its first subobject it names a different address than
-  ///       `attach_stepper` stored (#164). Prefer `detach(task)`.
+  ///       `attach_stepper` or `attach_protothread` stored.
   /// @return true if it was attached and removed.
   bool detach_raw(void* task) noexcept { return detach_address(task); }
 
@@ -201,14 +200,39 @@ class scheduler {
   METL_NODISCARD static constexpr size_type capacity() noexcept { return Capacity; }
 
  private:
-  // The address a task is attached under: attach_stepper stores the stepper
-  // subobject, every other form the address it is given.
+  // The address a typed attach stores, and so the one detach(task) looks for:
+  // the stepper or protothread subobject, which every reference to the task
+  // reaches whatever base class it names. Other types: the object itself.
   template <typename Task>
   static const void* task_address(const Task& task) noexcept {
+    static_assert(one_task_base<Task>,
+                  "a task derived from both stepper and protothread has no single address");
     if constexpr (std::is_base_of_v<stepper, Task>) {
       return static_cast<const void*>(static_cast<const stepper*>(detail::addressof(task)));
+    } else if constexpr (reaches_protothread<Task>) {
+      return static_cast<const void*>(static_cast<const protothread*>(detail::addressof(task)));
     } else {
       return static_cast<const void*>(detail::addressof(task));
+    }
+  }
+
+  template <typename Task>
+  static constexpr bool one_task_base =
+      !(std::is_base_of_v<stepper, Task> && std::is_base_of_v<protothread, Task>);
+
+  // A protothread base the scheduler can convert to; a private one is not, and
+  // such a task is attached and looked up by its own address.
+  template <typename Task>
+  static constexpr bool reaches_protothread = std::is_convertible_v<const Task*, const protothread*>;
+
+  template <typename Protothread>
+  static void* stored_address(Protothread& t) noexcept {
+    static_assert(one_task_base<Protothread>,
+                  "a task derived from both stepper and protothread has no single address");
+    if constexpr (reaches_protothread<Protothread>) {
+      return static_cast<void*>(static_cast<protothread*>(detail::addressof(t)));
+    } else {
+      return static_cast<void*>(detail::addressof(t));
     }
   }
 
@@ -233,7 +257,12 @@ class scheduler {
 
   template <typename Protothread>
   static bool protothread_poll(void* p) noexcept {
-    auto* task = static_cast<Protothread*>(p);
+    Protothread* task = nullptr;
+    if constexpr (reaches_protothread<Protothread>) {
+      task = static_cast<Protothread*>(static_cast<protothread*>(p));
+    } else {
+      task = static_cast<Protothread*>(p);
+    }
     // Derived `run()` returns true when done; the scheduler wants
     // "true == still running", so invert.
     return !task->run();

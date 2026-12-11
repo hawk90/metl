@@ -1,3 +1,3 @@
-- `coro::scheduler::attach_protothread` and `try_attach_protothread` require a class derived from
-  `coro::protothread` whose `run()` is `noexcept` (#164). A look-alike class with a `bool run()`, or a
-  `run()` that may throw, no longer compiles. `run()` still returns true when done.
+- `coro::scheduler::attach_protothread` and `try_attach_protothread` require a `noexcept` `run()` (#164).
+  A `run()` that may throw no longer compiles. `run()` still returns true when done, and a class with a
+  `bool run()` that does not derive from `coro::protothread` still attaches.
