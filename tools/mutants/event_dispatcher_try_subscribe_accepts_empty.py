@@ -3,8 +3,10 @@
 MUTANT = {
     "name": "event_dispatcher_try_subscribe_accepts_empty",
     "file": "include/metl/event_dispatcher.hpp",
-    "why": "try_subscribe stores an empty delegate, which takes a slot and returns an id for a listener that does not exist.",
-    "kills": "ctest:metl_r1_forms_test",
+    "why": "where METL_ASSERT is compiled out, try_subscribe stores an empty "
+           "delegate, which takes a slot and returns an id for a listener that "
+           "does not exist.",
+    "kills": "ctest:harden_floor_none",
     "old": '    if (!listener) {\n      return nullopt;\n    }\n',
     "new": '',
 }

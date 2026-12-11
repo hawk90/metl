@@ -20,6 +20,7 @@
 #include <metl/coro/deadline_scheduler.hpp>
 #include <metl/coro/scheduler.hpp>
 #include <metl/coro/stepper.hpp>
+#include <metl/event_dispatcher.hpp>
 #include <metl/format.hpp>
 #include <metl/handle_pool.hpp>
 #include <metl/lock.hpp>
@@ -148,6 +149,26 @@ void scheduler_trips() {
   CHECK(trips([] { scheduler.attach_protothread(protothread); }));
 }
 
+void heard(int) noexcept {}
+
+// subscribe asserts when full, and both forms assert on an empty listener
+// (#155, #164); neither stores anything.
+void dispatcher_trips() {
+  using dispatcher_type = metl::event_dispatcher<void(int), 1>;
+  static dispatcher_type dispatcher;
+  static const auto listener = dispatcher_type::delegate_type::from_function<&heard>();
+  CHECK(trips([] { (void)dispatcher.subscribe(dispatcher_type::delegate_type{}); }));
+  CHECK(trips([] { (void)dispatcher.try_subscribe(dispatcher_type::delegate_type{}); }));
+  CHECK_EQ(dispatcher.size(), std::size_t{0});
+  (void)dispatcher.subscribe(listener);
+  CHECK(trips([] { (void)dispatcher.subscribe(listener); }));
+  CHECK_EQ(dispatcher.size(), std::size_t{1});
+
+  static metl::event_dispatcher<void(int), 0> none;
+  CHECK(trips([] { (void)none.subscribe(listener); }));
+  CHECK(trips([] { (void)none.try_subscribe(dispatcher_type::delegate_type{}); }));
+}
+
 }  // namespace
 
 int main() {
@@ -162,5 +183,6 @@ int main() {
   tick_extender_trips();
   deadline_scheduler_trips();
   scheduler_trips();
+  dispatcher_trips();
   return metl_test::exit_code();
 }

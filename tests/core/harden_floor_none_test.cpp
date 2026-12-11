@@ -16,6 +16,8 @@
 #include <csetjmp>
 
 #include <metl/assert.hpp>
+#include <metl/delegate.hpp>
+#include <metl/event_dispatcher.hpp>
 #include <metl/static_unordered_map.hpp>
 
 namespace {
@@ -32,6 +34,8 @@ using Map = metl::static_unordered_map<int, int, 8>;
 Map g_map;  // outside main: setjmp leaves a modified local indeterminate
 int g_inserted = 0;
 
+void on_event(int /*value*/) noexcept {}
+
 }  // namespace
 
 int main() {
@@ -46,5 +50,31 @@ int main() {
   CHECK(g_fired);  // reached without it only if METL_HARDEN did NOT fire
   CHECK_EQ(g_inserted, static_cast<int>(g_map.capacity()));
   CHECK_EQ(g_map.size(), g_map.capacity());
+
+  // event_dispatcher::subscribe's preconditions are METL_ASSERTs, compiled out
+  // here. A full dispatcher or an empty listener then gives the invalid id and
+  // stores nothing, and try_subscribe reports an empty listener as nullopt.
+  g_fired = false;
+  {
+    using dispatcher = metl::event_dispatcher<void(int), 1>;
+    const auto listener = dispatcher::delegate_type::from_function<&on_event>();
+    dispatcher d;
+    // An empty listener, with a slot free: nothing is stored.
+    CHECK(d.subscribe(dispatcher::delegate_type{}) == dispatcher::listener_id{});
+    CHECK(!d.try_subscribe(dispatcher::delegate_type{}).has_value());
+    CHECK(d.empty());
+    const dispatcher::listener_id first = d.subscribe(listener);
+    CHECK(first != dispatcher::listener_id{});
+    CHECK(d.subscribe(listener) == dispatcher::listener_id{});  // full
+    CHECK_EQ(d.size(), 1U);
+    CHECK(!d.unsubscribe(dispatcher::listener_id{}));
+    CHECK(d.unsubscribe(first));
+
+    using no_room = metl::event_dispatcher<void(int), 0>;
+    no_room none;
+    CHECK(none.subscribe(listener) == no_room::listener_id{});
+    CHECK(!none.try_subscribe(no_room::delegate_type{}).has_value());
+  }
+  CHECK(!g_fired);
   return metl_test::exit_code();
 }

@@ -156,8 +156,10 @@ int main() {
   {
     metl::event_dispatcher<void(int), 0> dispatcher;
     const auto listener = metl::delegate<void(int)>::from_function<&hear>();
-    CHECK(!dispatcher.subscribe(listener).has_value());
     CHECK(!dispatcher.try_subscribe(listener).has_value());
+    if (metl_test::asserts_active) {
+      CHECK(metl_test::trips([&] { (void)dispatcher.subscribe(listener); }));
+    }
     CHECK(!dispatcher.unsubscribe({}));
     dispatcher.dispatch(5);
     CHECK_EQ(heard, 0);

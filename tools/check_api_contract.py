@@ -211,12 +211,10 @@ VALUE_ALLOWLIST_BY_HEADER = {
     ("monotonic_buffer.hpp", "allocate"): _ASSERTING_VALUE,
 }
 
-# Known R2 violations, each named with the issue that fixes it. They break user
-# code to change, so they wait for 2.0.0. An entry no header still needs is
-# reported.
-R2_EXEMPT = {
-    ("event_dispatcher.hpp", "subscribe"): "returns an empty optional when full; #155 makes it assert in 2.0.0",
-}
+# Known R2 violations, each named with the issue that fixes it, for a fix that
+# breaks user code and so waits for a major version. None is left. An entry no
+# header still needs is reported.
+R2_EXEMPT: dict[tuple[str, str], str] = {}
 
 DECL_VALUE = re.compile(
     r"^\s*(?:template\s*<.*>\s*)?"
@@ -552,9 +550,16 @@ def self_test():
         if check_text(text, "<canary-value-clean>"):
             failures.append(f"R2 flagged {text!r}")
     allocate = "METL_NODISCARD void* allocate(size_type bytes) noexcept;"
-    subscribe = "METL_NODISCARD optional<listener_id> subscribe(listener_type listener) noexcept;"
-    if check_text(subscribe, "include/metl/event_dispatcher.hpp"):
-        failures.append("R2 flagged a declaration R2_EXEMPT excuses")
+    # R2_EXEMPT is empty, so the self-test adds an entry of its own for the check.
+    stash = "METL_NODISCARD optional<int> stash() noexcept;"
+    R2_EXEMPT[("stash.hpp", "stash")] = "self-test"
+    try:
+        if check_text(stash, "include/metl/stash.hpp"):
+            failures.append("R2 flagged a declaration R2_EXEMPT excuses")
+        if "R2" not in {r for _, _, r, _ in check_text(stash, "include/metl/other.hpp")}:
+            failures.append("R2 let an R2_EXEMPT entry apply to a header it does not name")
+    finally:
+        del R2_EXEMPT[("stash.hpp", "stash")]
     if check_text(allocate, "include/metl/arena_allocator.hpp"):
         failures.append("R2 flagged a declaration VALUE_ALLOWLIST_BY_HEADER excuses")
     if "R2" not in {r for _, _, r, _ in check_text(allocate, "include/metl/other_allocator.hpp")}:

@@ -35,7 +35,7 @@ void filler(int) {}
 void subscriber(int) {
   if (!g_subscribed) {
     g_subscribed = true;
-    CHECK(g_dispatcher->subscribe(delegate_t::from_function<&newcomer>()).has_value());
+    CHECK(g_dispatcher->try_subscribe(delegate_t::from_function<&newcomer>()).has_value());
   }
 }
 
@@ -43,7 +43,7 @@ void subscriber(int) {
 void nested_subscriber(int value) {
   if (!g_subscribed) {
     g_subscribed = true;
-    CHECK(g_dispatcher->subscribe(delegate_t::from_function<&newcomer>()).has_value());
+    CHECK(g_dispatcher->try_subscribe(delegate_t::from_function<&newcomer>()).has_value());
     g_dispatcher->dispatch(value + 100);
   }
 }
@@ -72,8 +72,8 @@ int main() {
   // It used to be called for the current event; now it is not.
   {
     reset(dispatcher);
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&subscriber>()).has_value());  // slot 0
-    dispatcher.dispatch(1);                                                             // newcomer -> slot 1
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&subscriber>()).has_value());  // slot 0
+    dispatcher.dispatch(1);  // newcomer -> slot 1
     CHECK_EQ(g_newcomer_events, 0);
     dispatcher.dispatch(2);
     CHECK_EQ(g_newcomer_events, 1);
@@ -84,10 +84,10 @@ int main() {
   // current event, and still is not: both placements now agree.
   {
     reset(dispatcher);
-    const auto hole = dispatcher.subscribe(delegate_t::from_function<&filler>());       // slot 0
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&subscriber>()).has_value());  // slot 1
-    CHECK(dispatcher.unsubscribe(hole.value()));                                        // slot 0 free
-    dispatcher.dispatch(1);                                                             // newcomer -> slot 0
+    const auto hole = dispatcher.try_subscribe(delegate_t::from_function<&filler>());       // slot 0
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&subscriber>()).has_value());  // slot 1
+    CHECK(dispatcher.unsubscribe(hole.value()));                                            // slot 0 free
+    dispatcher.dispatch(1);  // newcomer -> slot 0
     CHECK_EQ(g_newcomer_events, 0);
     dispatcher.dispatch(2);
     CHECK_EQ(g_newcomer_events, 1);
@@ -96,8 +96,8 @@ int main() {
   // Unsubscribing a listener whose turn has not come: it is not called.
   {
     reset(dispatcher);
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&unsubscriber>()).has_value());  // slot 0
-    g_victim_id = dispatcher.subscribe(delegate_t::from_function<&victim>()).value();     // slot 1
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&unsubscriber>()).has_value());  // slot 0
+    g_victim_id = dispatcher.try_subscribe(delegate_t::from_function<&victim>()).value();     // slot 1
     dispatcher.dispatch(1);
     CHECK_EQ(g_victim_events, 0);
     CHECK_EQ(dispatcher.size(), std::size_t{1});
@@ -107,9 +107,9 @@ int main() {
   // victim is gone; the newcomer arrived after the event began.
   {
     reset(dispatcher);
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&unsubscriber>()).has_value());  // slot 0
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&subscriber>()).has_value());    // slot 1
-    g_victim_id = dispatcher.subscribe(delegate_t::from_function<&victim>()).value();     // slot 2
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&unsubscriber>()).has_value());  // slot 0
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&subscriber>()).has_value());    // slot 1
+    g_victim_id = dispatcher.try_subscribe(delegate_t::from_function<&victim>()).value();     // slot 2
     // slot 0 frees slot 2; slot 1 then subscribes the newcomer, which takes slot 2.
     dispatcher.dispatch(1);
     CHECK_EQ(g_victim_events, 0);
@@ -120,7 +120,7 @@ int main() {
   // subscribed before it began hears it, and not the outer event.
   {
     reset(dispatcher);
-    CHECK(dispatcher.subscribe(delegate_t::from_function<&nested_subscriber>()).has_value());  // slot 0
+    CHECK(dispatcher.try_subscribe(delegate_t::from_function<&nested_subscriber>()).has_value());  // slot 0
     dispatcher.dispatch(1);  // newcomer -> slot 1, then dispatch(101) from inside
     CHECK_EQ(g_newcomer_events, 1);
     CHECK_EQ(g_newcomer_last, 101);

@@ -59,14 +59,28 @@ void on_event(int) noexcept {}
 void try_subscribe_reports_and_changes_nothing() {
   using dispatcher_type = metl::event_dispatcher<void(int), 1>;
   dispatcher_type dispatcher;
-  CHECK(!dispatcher.try_subscribe(dispatcher_type::delegate_type{}));
-  CHECK_EQ(dispatcher.size(), 0u);
   const auto id = dispatcher.try_subscribe(dispatcher_type::delegate_type::from_function<&on_event>());
   CHECK(id.has_value());
   CHECK_EQ(dispatcher.size(), 1u);
   CHECK(!dispatcher.try_subscribe(dispatcher_type::delegate_type::from_function<&on_event>()));
   CHECK_EQ(dispatcher.size(), 1u);
   CHECK(dispatcher.unsubscribe(id.value()));
+}
+
+// The asserting subscribe returns the id itself, and it is the same kind of id
+// try_subscribe gives: either unsubscribes the listener (#155).
+void subscribe_returns_the_id() {
+  using dispatcher_type = metl::event_dispatcher<void(int), 2>;
+  dispatcher_type dispatcher;
+  const dispatcher_type::listener_id id =
+      dispatcher.subscribe(dispatcher_type::delegate_type::from_function<&on_event>());
+  const auto other = dispatcher.try_subscribe(dispatcher_type::delegate_type::from_function<&on_event>());
+  CHECK(other.has_value());
+  CHECK_EQ(dispatcher.size(), 2u);
+  CHECK(dispatcher.unsubscribe(id));
+  CHECK(!dispatcher.unsubscribe(id));
+  CHECK(dispatcher.unsubscribe(other.value()));
+  CHECK(dispatcher.empty());
 }
 
 struct move_only {
@@ -93,6 +107,7 @@ void ring_buffer_push_back_appends() {
 int main() {
   attach_forms_poll_their_task();
   try_subscribe_reports_and_changes_nothing();
+  subscribe_returns_the_id();
   ring_buffer_push_back_appends();
   return metl_test::exit_code();
 }

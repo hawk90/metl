@@ -1,3 +1,5 @@
+#include "assert_trip.hpp"
+
 #include <cstdint>
 #include <type_traits>
 
@@ -39,7 +41,7 @@ int id_checks() {
 
   dispatcher3::listener_id last{};
   for (int i = 0; i < 100000; ++i) {
-    auto id = dispatcher.subscribe(listener);
+    auto id = dispatcher.try_subscribe(listener);
     if (!id || id.value() == dispatcher3::listener_id{} || id.value() == last) {
       return 20;
     }
@@ -49,11 +51,11 @@ int id_checks() {
     }
   }
 
-  auto stale = dispatcher.subscribe(listener);
+  auto stale = dispatcher.try_subscribe(listener);
   if (!stale || !dispatcher.unsubscribe(stale.value())) {
     return 22;
   }
-  auto fresh = dispatcher.subscribe(listener);  // reuses the slot stale held
+  auto fresh = dispatcher.try_subscribe(listener);  // reuses the slot stale held
   if (!fresh || dispatcher.unsubscribe(stale.value()) || dispatcher.size() != 1) {
     return 23;
   }
@@ -81,10 +83,11 @@ int main() {
   recorder first{0};
   recorder second{0};
 
-  auto free_id = dispatcher.subscribe(metl::delegate<void(int)>::from_function<&capture_free>());
-  auto first_id = dispatcher.subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(first));
+  auto free_id = dispatcher.try_subscribe(metl::delegate<void(int)>::from_function<&capture_free>());
+  auto first_id =
+      dispatcher.try_subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(first));
   auto second_id =
-      dispatcher.subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_scaled>(second));
+      dispatcher.try_subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_scaled>(second));
 
   if (!free_id || !first_id || !second_id || dispatcher.size() != 3) {
     return 2;
@@ -105,12 +108,16 @@ int main() {
   }
 
   auto reused_id =
-      dispatcher.subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(first));
+      dispatcher.try_subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(first));
   if (!reused_id || dispatcher.size() != 3) {
     return 6;
   }
 
-  if (dispatcher.subscribe(metl::delegate<void(int)>()).has_value()) {
+  // An empty listener is a precondition violation, not "full": it asserts, and
+  // stores nothing.
+  if (metl_test::asserts_active && (!metl_test::trips([&] {
+        (void)dispatcher.try_subscribe(metl::delegate<void(int)>());
+      }) || dispatcher.size() != 3)) {
     return 7;
   }
 
