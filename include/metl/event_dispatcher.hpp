@@ -114,8 +114,8 @@ class event_dispatcher<R(Args...), Capacity> {
   /// @pre `listener` is not empty; an empty one asserts, as in `subscribe`.
   /// @return The new listener's id, or nullopt if the dispatcher is at capacity.
   METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
-    // An empty listener is a programming error, not "full" (#164): reporting it
-    // as nullopt made the two indistinguishable.
+    // An empty listener is a programming error, not "full": nullopt means only
+    // that the dispatcher is full.
     METL_ASSERT(static_cast<bool>(listener));
     if (!listener) {
       return nullopt;
@@ -246,11 +246,12 @@ class event_dispatcher<R(Args...), 0> {
   ~event_dispatcher() = default;
 
   // Always full: subscribe asserts, and gives the invalid id where the assert
-  // is compiled out.
+  // is compiled out. The shape of the primary template's, with nothing after a
+  // constant-false assert for MSVC to call unreachable (C4702).
   METL_NODISCARD listener_id subscribe(delegate_type listener) noexcept {
-    METL_ASSERT(static_cast<bool>(listener));
-    METL_ASSERT(false);
-    return listener_id{};
+    const optional<listener_id> id = try_subscribe(listener);
+    METL_ASSERT(id.has_value());
+    return id.has_value() ? *id : listener_id{};
   }
   METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
     METL_ASSERT(static_cast<bool>(listener));
