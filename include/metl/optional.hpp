@@ -273,6 +273,13 @@ using optional_base = enable_copy_move<optional_move_assign<T>,
 template <typename T>
 class optional : detail::optional_base<T> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+  // As std::optional mandates: `optional<in_place_t>(in_place)` would be
+  // engaged and `optional<nullopt_t>(nullopt)` empty, whatever was meant, so
+  // `transform` with a function returning either could not keep the result
+  // engaged.
+  static_assert(!std::is_same_v<std::remove_cv_t<T>, in_place_t> &&
+                    !std::is_same_v<std::remove_cv_t<T>, nullopt_t>,
+                "optional<T>: T must not be in_place_t or nullopt_t");
 
   using base = detail::optional_base<T>;
   using base::assign_or_construct;
@@ -642,12 +649,16 @@ class optional : detail::optional_base<T> {
   }
 
   /// @brief Returns `*this` if engaged, otherwise the optional produced by `f`.
-  /// @param f Callable returning an optional; called only when empty.
+  /// @param f Callable returning this same optional type (static_assert);
+  ///          called only when empty.
   template <typename F>
   METL_NODISCARD constexpr optional or_else(F&& f) const& {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
-    static_assert(detail::is_metl_optional<result_t>::value,
-                  "optional::or_else(F): F must return a metl::optional");
+    // The same type, as std::optional mandates: another optional would be
+    // converted, and an optional<U> that T is built from would become an
+    // engaged *this holding it, even when it is empty.
+    static_assert(std::is_same_v<result_t, optional>,
+                  "optional::or_else(F): F must return this same optional type");
     if (engaged) {
       return *this;
     }
@@ -657,8 +668,11 @@ class optional : detail::optional_base<T> {
   template <typename F>
   METL_NODISCARD constexpr optional or_else(F&& f) && {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
-    static_assert(detail::is_metl_optional<result_t>::value,
-                  "optional::or_else(F): F must return a metl::optional");
+    // The same type, as std::optional mandates: another optional would be
+    // converted, and an optional<U> that T is built from would become an
+    // engaged *this holding it, even when it is empty.
+    static_assert(std::is_same_v<result_t, optional>,
+                  "optional::or_else(F): F must return this same optional type");
     if (engaged) {
       return optional(static_cast<T&&>(**this));
     }

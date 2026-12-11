@@ -1,4 +1,4 @@
-// EXPECT-ERROR: optional::or_else(F): F must return a metl::optional
+// EXPECT-ERROR: optional::or_else(F): F must return this same optional type
 //
 // `or_else` supplies a REPLACEMENT optional when this one is empty, so its
 // callable must return the same kind of thing it is replacing. A callable
