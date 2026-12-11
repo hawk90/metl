@@ -59,11 +59,13 @@ int main() {
     using dispatcher = metl::event_dispatcher<void(int), 1>;
     const auto listener = dispatcher::delegate_type::from_function<&on_event>();
     dispatcher d;
+    // An empty listener, with a slot free: nothing is stored.
+    CHECK(d.subscribe(dispatcher::delegate_type{}) == dispatcher::listener_id{});
+    CHECK(!d.try_subscribe(dispatcher::delegate_type{}).has_value());
+    CHECK(d.empty());
     const dispatcher::listener_id first = d.subscribe(listener);
     CHECK(first != dispatcher::listener_id{});
-    CHECK(d.subscribe(listener) == dispatcher::listener_id{});                     // full
-    CHECK(d.subscribe(dispatcher::delegate_type{}) == dispatcher::listener_id{});  // empty
-    CHECK(!d.try_subscribe(dispatcher::delegate_type{}).has_value());
+    CHECK(d.subscribe(listener) == dispatcher::listener_id{});  // full
     CHECK_EQ(d.size(), 1U);
     CHECK(!d.unsubscribe(dispatcher::listener_id{}));
     CHECK(d.unsubscribe(first));
