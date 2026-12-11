@@ -188,6 +188,13 @@ int main() {
   if (narrow_field::fits(wide)) {
     return 9;
   }
+  // fits is a run-time check too, before an insert that would mask: at the
+  // boundary, and on a full-width field, where every value fits.
+  volatile std::uint32_t widest_narrow = 7u;
+  volatile std::uint32_t all_ones = 0xffffffffu;
+  if (!narrow_field::fits(widest_narrow) || !full_word_field::fits(all_ones)) {
+    return 10;
+  }
 
   return 0;
 }

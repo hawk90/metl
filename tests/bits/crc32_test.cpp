@@ -78,12 +78,17 @@ int main() {
 
   // An unterminated array is checksummed up to its end, never past it (#167).
   // It is followed by a known byte, so a read past the end changes the result
-  // even without ASan.
+  // even without ASan. Filled at run time, as `received` is, so the scan stops
+  // at the extent at run time and not only in a constant evaluation.
   struct frame {
     char digits[9];
     char after;
   };
-  const frame unterminated = {{'1', '2', '3', '4', '5', '6', '7', '8', '9'}, 'x'};
+  frame unterminated{};
+  for (std::size_t i = 0; i < 9; ++i) {
+    unterminated.digits[i] = static_cast<char>('1' + i);
+  }
+  unterminated.after = 'x';
   if (metl::crc32(unterminated.digits) != metl::crc32("123456789")) {
     return 6;
   }
