@@ -8,7 +8,12 @@
 //   (5) the same rollbacks with the throw in the other member: the error's
 //       move, for value -> error and for swap, and the final move of a
 //       same-state emplace.
+//   (6) a switch that cannot be undone -- the rollback's move throws too, or
+//       a non-movable member's constructor throws after the old one is gone
+//       -- stops at METL_HARDEN instead of throwing on with a destroyed
+//       member.
 
+#include "assert_trip.hpp"
 #include "metl_check.hpp"
 
 #include <metl/expected.hpp>
@@ -134,6 +139,85 @@ struct fused_move {
 };
 
 int fused_move::fuse = 0;
+// Its move throws once `moves_left` moves have run, and on every move after
+// that, so the rollback's move throws too (-1 = never). Trivially
+// destructible: a trip longjmps over frames that hold one.
+struct spent_move {
+  static int moves_left;
+  int x;
+  explicit spent_move(int v) noexcept : x(v) {}
+  spent_move(const spent_move&) = delete;
+  spent_move(spent_move&& o) noexcept(false) : x(o.x) {
+    if (moves_left == 0) {
+      throw 7;
+    }
+    if (moves_left > 0) {
+      --moves_left;
+    }
+  }
+  spent_move& operator=(const spent_move&) = delete;
+  spent_move& operator=(spent_move&&) = default;
+  ~spent_move() = default;
+};
+int spent_move::moves_left = -1;
+// Cannot be moved; its constructor can be armed to throw.
+struct pinned_throw {
+  static bool arm;
+  int x;
+  explicit pinned_throw(int v) noexcept(false) : x(v) {
+    if (arm) {
+      arm = false;
+      throw 7;
+    }
+  }
+  pinned_throw(const pinned_throw&) = delete;
+  pinned_throw(pinned_throw&&) = delete;
+  pinned_throw& operator=(const pinned_throw&) = delete;
+  pinned_throw& operator=(pinned_throw&&) = delete;
+  ~pinned_throw() = default;
+};
+bool pinned_throw::arm = false;
+
+// Runs `f`, which throws, and reports whether METL_HARDEN stopped it first.
+// Without the stop the exception is caught here and the trip is missing.
+template <typename F>
+bool stops(F f) {
+  return metl_test::trips([&] {
+    try {
+      f();
+    } catch (int) {
+    }
+  });
+}
+
+// (6). Each expected is left mid-switch by its trip, so each lives in static
+// storage and is never touched again.
+void undo_that_fails_stops() {
+  using both = metl::expected<spent_move, spent_move>;
+  // error -> value by assignment: the new value is moved in aside (1), the
+  // error set aside (2); the value's move into place throws, and so does the
+  // error's move back.
+  static both assigned(metl::unexpect, 1);
+  spent_move::moves_left = 2;
+  CHECK(stops([] { assigned = spent_move(2); }));
+  // value -> error by emplace_error: the value is set aside (1); the error's
+  // move into place throws, and so does the value's move back.
+  static both emplaced(metl::in_place, 1);
+  spent_move::moves_left = 1;
+  CHECK(stops([] { emplaced.emplace_error(2); }));
+  // Same-state emplace, with a nothrow error: the old value is set aside (1);
+  // the new one's move into place throws, and so does the move back.
+  static metl::expected<spent_move, int> same(metl::in_place, 1);
+  spent_move::moves_left = 1;
+  CHECK(stops([] { same.emplace(2); }));
+  spent_move::moves_left = -1;
+  // Same-state emplace of a non-movable value: the old one is destroyed
+  // first, and the new one's constructor throws.
+  static metl::expected<pinned_throw, int> pinned(metl::in_place, 1);
+  pinned_throw::arm = true;
+  CHECK(stops([] { pinned.emplace(2); }));
+  pinned_throw::arm = false;
+}
 
 }  // namespace
 
@@ -413,6 +497,8 @@ int main() {
     CHECK(e.has_value());
     CHECK_EQ(e->x, 3);
   }
+
+  undo_that_fails_stops();
 
   return metl_test::exit_code();
 }

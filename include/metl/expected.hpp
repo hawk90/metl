@@ -167,6 +167,27 @@ inline METL_DETAIL_CONSTEXPR20 void require_settled(expected_state state) noexce
   METL_HARDEN(state != expected_state::switching);
 }
 
+#if !METL_NO_EXCEPTIONS
+// A switch that threw and cannot be undone: the old member is gone and nothing
+// can put it back, so the expected would hold a destroyed member. Stop here,
+// at the cause, rather than let the exception carry that expected away.
+inline void undo_failed() noexcept {
+  constexpr bool undone = false;
+  METL_HARDEN(undone);
+}
+
+// Puts the old member back after the switch to the new one threw. Its move
+// is the last step that can fail: if it throws too, stop.
+template <typename U>
+void restore_backup(U* slot, U& backup) noexcept {
+  try {
+    ::new (static_cast<void*>(slot)) U(static_cast<U&&>(backup));
+  } catch (...) {
+    undo_failed();
+  }
+}
+#endif
+
 struct expected_empty {};
 
 // Tags for the storage constructors that copy or move another expected's
@@ -440,7 +461,7 @@ class expected_core {
       try {
         construct_value(std::forward<Args>(args)...);
       } catch (...) {
-        construct_error(static_cast<E&&>(backup));  // restore the previous state
+        detail::restore_backup(error_ptr(), backup);  // restore the previous state
         state_ = detail::expected_state::error;
         throw;
       }
@@ -468,7 +489,7 @@ class expected_core {
       try {
         construct_value(std::move(incoming));
       } catch (...) {
-        construct_error(static_cast<E&&>(backup));
+        detail::restore_backup(error_ptr(), backup);
         state_ = detail::expected_state::error;
         throw;
       }
@@ -503,7 +524,7 @@ class expected_core {
       try {
         construct_error(std::forward<Args>(args)...);
       } catch (...) {
-        construct_value(static_cast<T&&>(backup));  // restore the previous state
+        detail::restore_backup(value_ptr(), backup);  // restore the previous state
         state_ = detail::expected_state::value;
         throw;
       }
@@ -531,7 +552,7 @@ class expected_core {
       try {
         construct_error(std::move(incoming));
       } catch (...) {
-        construct_value(static_cast<T&&>(backup));
+        detail::restore_backup(value_ptr(), backup);
         state_ = detail::expected_state::value;
         throw;
       }
@@ -834,10 +855,18 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
   if constexpr (!std::is_move_constructible_v<U>) {
     // Nothing can be built aside or set aside for a rollback -- std::expected::
     // emplace rejects such a U outright; METL keeps accepting it, without the
-    // aliasing support or the guarantee.
+    // aliasing support, and stops if its constructor throws.
     state = expected_state::switching;
     slot->~U();
+#if !METL_NO_EXCEPTIONS
+    try {
+      ::new (static_cast<void*>(slot)) U(std::forward<Args>(args)...);
+    } catch (...) {
+      undo_failed();
+    }
+#else
     ::new (static_cast<void*>(slot)) U(std::forward<Args>(args)...);
+#endif
     state = settled;
   } else if constexpr (std::is_nothrow_move_constructible_v<U> || METL_NO_EXCEPTIONS) {
     // Only the constructor can throw, and it runs while the old value is intact.
@@ -857,7 +886,7 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
     try {
       ::new (static_cast<void*>(slot)) U(static_cast<U&&>(incoming));
     } catch (...) {
-      ::new (static_cast<void*>(slot)) U(static_cast<U&&>(backup));
+      restore_backup(slot, backup);
       state = settled;
       throw;
     }
@@ -893,6 +922,18 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// a switch between value and error (by assignment, `emplace`/`emplace_error`
 /// or `swap`), an `emplace` within the same state (which replaces it), or
 /// destruction. Assignment within the same state assigns to the same object.
+/// @par Exceptions
+/// A switch between value and error, or an `emplace`, that throws leaves the
+/// expected as it was: the new member is built aside first, and the old one is
+/// set aside and moved back if moving the new one into place throws. When that
+/// move back throws too, or when the constructor of a member that cannot be
+/// moved throws after the old member was destroyed, nothing is left to restore,
+/// and the operation stops at METL_HARDEN instead of throwing. Only a type whose
+/// move or constructor can throw gets there. std::expected refuses these cases
+/// at compile time instead: it has no copy or move assignment when both `T` and
+/// `E` have a move that can throw, and `emplace` needs a constructor that
+/// cannot throw. METL accepts them, so code built with `-fno-exceptions`, where
+/// none of this can happen, keeps its assignment and `emplace`.
 ///
 /// @tparam T The expected (success) value type.
 /// @tparam E The error type.
