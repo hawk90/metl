@@ -31,9 +31,24 @@
 #include "metl/span.hpp"
 
 #include <cstddef>
+#include <type_traits>
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
+
+namespace detail {
+
+// Exactly a C text type: a char pointer or a one-dimensional char array.
+// Taken by deduction, so a char array binds as an array and keeps its bound
+// instead of decaying to a pointer.
+template <typename Text>
+struct is_c_text
+    : std::integral_constant<bool,
+                             std::is_same_v<Text, const char*> || std::is_same_v<Text, char*> ||
+                                 (std::is_array_v<Text> && std::rank_v<Text> == 1 &&
+                                  std::is_same_v<std::remove_cv_t<std::remove_extent_t<Text>>, char>)> {};
+
+}  // namespace detail
 
 /// Null-terminated character string with a compile-time FIXED capacity.
 ///
@@ -300,48 +315,63 @@ class fixed_string {
   /// Returns true if the strings differ in length or any character.
   friend bool operator!=(const fixed_string& lhs, const fixed_string& rhs) noexcept { return !(lhs == rhs); }
 
-  /// @name Comparison with a null-terminated string
-  /// Compares in place, reading `text` no further than its terminator. Without
-  /// these a literal converted through the constructor, which asserts when the
-  /// literal is longer than Capacity: `s == "too long"` aborted instead of
-  /// returning false.
-  /// @pre `text` is not null.
+  /// @name Comparison with C text
+  /// Compares in place. A `const char*` or `char*` is read up to its
+  /// terminator. A `char[N]` or `const char[N]`, string literals included, is
+  /// read up to its first NUL and never past N, as `fnv1a_hash` reads it, so
+  /// a lookup with an unterminated array key hashes and compares the same
+  /// characters. Without these overloads a literal converted through the
+  /// constructor, which asserts when the literal is longer than Capacity:
+  /// `s == "too long"` aborted instead of returning false.
+  /// @pre A pointer `text` is not null and is NUL-terminated.
   /// @{
-  friend bool operator==(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) == 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator==(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) == 0;
   }
-  friend bool operator==(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) == 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator==(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) == 0;
   }
-  friend bool operator!=(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) != 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator!=(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) != 0;
   }
-  friend bool operator!=(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) != 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator!=(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) != 0;
   }
-  friend bool operator<(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) < 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator<(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) < 0;
   }
-  friend bool operator<(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) > 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator<(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) > 0;
   }
-  friend bool operator>(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) > 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator>(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) > 0;
   }
-  friend bool operator>(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) < 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator>(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) < 0;
   }
-  friend bool operator<=(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) <= 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator<=(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) <= 0;
   }
-  friend bool operator<=(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) >= 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator<=(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) >= 0;
   }
-  friend bool operator>=(const fixed_string& lhs, const char* text) noexcept {
-    return lhs.compare_c(text) >= 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator>=(const fixed_string& lhs, const Text& text) noexcept {
+    return lhs.compare_text(text) >= 0;
   }
-  friend bool operator>=(const char* text, const fixed_string& rhs) noexcept {
-    return rhs.compare_c(text) <= 0;
+  template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
+  friend bool operator>=(const Text& text, const fixed_string& rhs) noexcept {
+    return rhs.compare_text(text) <= 0;
   }
   /// @}
 
@@ -356,12 +386,22 @@ class fixed_string {
     return true;
   }
 
+  template <typename Text>
+  int compare_text(const Text& text) const noexcept {
+    if constexpr (std::is_array_v<Text>) {
+      return compare_c(text, std::extent_v<Text>);
+    } else {
+      return compare_c(text, static_cast<size_type>(-1));
+    }
+  }
+
   // <0, 0 or >0 as *this orders before, equal to or after `text`, comparing as
-  // unsigned char like the fixed_string operators. Stops at text's terminator.
-  int compare_c(const char* text) const noexcept {
+  // unsigned char like the fixed_string operators. Reads `text` up to its
+  // terminator and never at or past `bound`.
+  int compare_c(const char* text, size_type bound) const noexcept {
     METL_HARDEN(text != nullptr);
     for (size_type i = 0; i < size_; ++i) {
-      if (text[i] == '\0') {
+      if (i == bound || text[i] == '\0') {
         return 1;  // text is a proper prefix of *this
       }
       const auto mine = static_cast<unsigned char>(storage_[i]);
@@ -370,7 +410,7 @@ class fixed_string {
         return mine < theirs ? -1 : 1;
       }
     }
-    return text[size_] == '\0' ? 0 : -1;  // *this is a proper prefix of text
+    return (size_ == bound || text[size_] == '\0') ? 0 : -1;  // else *this is a proper prefix of text
   }
 
   static size_type string_length(const char* text) noexcept {

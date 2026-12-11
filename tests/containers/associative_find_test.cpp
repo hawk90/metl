@@ -19,8 +19,10 @@
 #include <type_traits>
 #include <utility>
 
+#include <metl/fixed_string.hpp>
 #include <metl/flat_map.hpp>
 #include <metl/flat_set.hpp>
+#include <metl/hash.hpp>
 #include <metl/lookup_table.hpp>
 #include <metl/static_unordered_map.hpp>
 #include <metl/static_unordered_set.hpp>
@@ -217,6 +219,53 @@ void heterogeneous() {
   CHECK(um.find_value(absent) == nullptr && cum.find_value(absent) == nullptr);
 }
 
+// A fixed-width char field as a lookup key (#726). fnv1a_hash reads a char[N]
+// no further than N, so the comparison in the same lookup must too. The byte
+// after the field is not a NUL: a comparison that reads one past the array
+// sees 'd' and reports "abc" as unequal, with or without a sanitizer.
+struct field_then_more {
+  char key[3];
+  char after;
+};
+
+// A field shorter than the string, followed by the rest of the string: read
+// past its bound, the field would equal "abc".
+struct short_field_then_rest {
+  char key[2];
+  char rest[2];
+};
+
+void unterminated_array_key() {
+  using text = metl::fixed_string<7>;
+  field_then_more field{{'a', 'b', 'c'}, 'd'};
+  const field_then_more cfield{{'a', 'b', 'c'}, 'd'};
+  const char shorter[2] = {'a', 'b'};
+
+  const text abc("abc");
+  CHECK(abc == field.key && field.key == abc && !(abc != field.key));
+  CHECK(abc == cfield.key && !(abc < cfield.key) && !(abc > cfield.key));
+  CHECK(abc != shorter && shorter < abc && abc > shorter);
+  const short_field_then_rest ab_then_c{{'a', 'b'}, {'c', '\0'}};
+  CHECK(abc != ab_then_c.key && ab_then_c.key < abc && abc > ab_then_c.key);
+  // A terminated array and a literal read as before: up to the first NUL.
+  const char embedded[5] = {'a', 'b', 'c', '\0', 'x'};
+  CHECK(abc == embedded && abc == "abc" && abc != "ab" && abc < "abd");
+
+  metl::static_unordered_map<text, int, 8, metl::fnv1a_hash, std::equal_to<>> um;
+  CHECK(um.try_emplace(abc, 1).second);
+  CHECK(um.contains(field.key) && um.contains(cfield.key) && !um.contains(shorter));
+  CHECK(!um.contains(ab_then_c.key));
+  CHECK(um.find(field.key) != um.end());
+  CHECK_DEREF_EQ(um.find_value(cfield.key), 1);
+
+  metl::flat_map<text, int, 4, std::less<>> fm;
+  CHECK(fm.try_emplace(abc, 2).second);
+  CHECK(fm.contains(field.key) && fm.contains(cfield.key) && !fm.contains(shorter));
+  CHECK(!fm.contains(ab_then_c.key));
+  CHECK(fm.find(field.key) != fm.end());
+  CHECK_DEREF_EQ(fm.find_value(cfield.key), 2);
+}
+
 // Every lookup overload against every position a key can take: before the
 // first element, between two, past the last (index == size on the flat ones),
 // and on each element. Key is the lookup type: the key type itself, or a
@@ -365,6 +414,7 @@ int main() {
   std_idiom_on_all_four();
   erase_by_find();
   heterogeneous();
+  unterminated_array_key();
   lookup_table_find_value();
   every_position_everywhere();
   flat_iterator_operations();
