@@ -46,6 +46,11 @@ struct cmp_record {
   metl::fixed_vector<int, 4> field;
   auto operator<=>(const cmp_record&) const = default;
 };
+struct less_only {
+  int value;
+  friend bool operator<(const less_only& a, const less_only& b) { return a.value < b.value; }
+};
+static_assert(!std::three_way_comparable<less_only>);
 void three_way_comparison() {
   cmp_record a{1, {}};
   cmp_record b{1, {}};
@@ -59,6 +64,16 @@ void three_way_comparison() {
   CHECK(longer.try_push_back(1));
   CHECK(longer.try_push_back(0));
   CHECK(std::is_lt(shorter <=> longer));  // a prefix orders first, across capacities
+  // Elements with < but no <=>: the ordering is built from <, and equal
+  // elements are equivalent, not less or greater (#770).
+  metl::fixed_vector<less_only, 4> left;
+  metl::fixed_vector<less_only, 4> right;
+  CHECK(left.try_push_back(less_only{1}));
+  CHECK(right.try_push_back(less_only{1}));
+  CHECK(std::is_eq(left <=> right));
+  CHECK(right.try_push_back(less_only{2}));
+  CHECK(left.try_push_back(less_only{3}));
+  CHECK(std::is_gt(left <=> right));
 }
 }  // namespace
 // clang-format on
