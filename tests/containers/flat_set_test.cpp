@@ -8,6 +8,40 @@
 
 namespace {
 
+// An element whose move constructor may throw (it never does), with a live
+// count. Erasing from the middle then relocates through the guarded path, or
+// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator<(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value < b.value;
+}
+
+struct live_throwing_move {
+  static int live;
+  int value;
+  explicit live_throwing_move(int input) noexcept : value(input) { ++live; }
+  live_throwing_move(const live_throwing_move& other) noexcept : value(other.value) { ++live; }
+  live_throwing_move(live_throwing_move&& other) noexcept(false) : value(other.value) { ++live; }
+  live_throwing_move& operator=(const live_throwing_move&) = default;
+  live_throwing_move& operator=(live_throwing_move&&) = default;
+  ~live_throwing_move() { --live; }
+  friend bool operator<(const live_throwing_move& a, const live_throwing_move& b) noexcept {
+    return a.value < b.value;
+  }
+};
+
+int live_throwing_move::live = 0;
+
 struct tracker {
   static int constructions;
   static int destructions;
@@ -424,6 +458,45 @@ int main() {
     // Present-key checks on insert: the key is absent, so it goes in.
     if (!s.try_emplace(live_key(5)).second || s.size() != 3 || g_dead_reads != 0) {
       return 54;
+    }
+  }
+
+  // Erase from the middle with an element whose move may throw: the later
+  // elements move down, and every one moved from is destroyed exactly once.
+  {
+    metl::flat_set<live_throwing_move, 4> s;
+    for (int k = 1; k <= 4; ++k) {
+      if (!s.try_emplace(live_throwing_move(k)).second) {
+        return 55;
+      }
+    }
+    const live_throwing_move two(2);
+    if (live_throwing_move::live != 5 || !s.erase(two)) {
+      return 56;
+    }
+    if (s.size() != 3u || live_throwing_move::live != 4 || s.begin()[1].value != 3 ||
+        s.begin()[2].value != 4) {
+      return 58;
+    }
+  }
+  if (live_throwing_move::live != 0) {
+    return 57;
+  }
+
+  // Over-aligned keys start on their alignment after an insert shifts them.
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::flat_set<over_aligned, 4> s;
+    const int keys[] = {3, 1, 2};
+    for (int k : keys) {
+      if (!s.try_emplace(over_aligned{k, {}}).second) {
+        return 59;
+      }
+    }
+    for (const over_aligned& e : s) {
+      if (!on_64(&e)) {
+        return 60;
+      }
     }
   }
 

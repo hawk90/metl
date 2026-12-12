@@ -1,10 +1,59 @@
 #include "metl_check.hpp"
 
+#include <cstdint>
 #include <string>
 
 #include <metl/fixed_vector.hpp>
 
 namespace {
+
+// Counts copies apart from moves, so an operation that copies where it should
+// move shows at run time (#776); `move_only_value` makes the same point at
+// compile time and has no default constructor.
+int g_copies = 0;
+int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+struct copy_counted {
+  int value;
+  copy_counted() noexcept : value(0) { ++g_live; }
+  explicit copy_counted(int input) noexcept : value(input) { ++g_live; }
+  copy_counted(const copy_counted& other) noexcept : value(other.value) {
+    ++g_live;
+    ++g_copies;
+  }
+  copy_counted(copy_counted&& other) noexcept : value(other.value) { ++g_live; }
+  copy_counted& operator=(const copy_counted& other) noexcept {
+    value = other.value;
+    ++g_copies;
+    return *this;
+  }
+  copy_counted& operator=(copy_counted&& other) noexcept {
+    value = other.value;
+    return *this;
+  }
+  ~copy_counted() { --g_live; }
+};
+
+struct move_only_value {
+  int value;
+  explicit move_only_value(int input) noexcept : value(input) {}
+  move_only_value(const move_only_value&) = delete;
+  move_only_value& operator=(const move_only_value&) = delete;
+  move_only_value(move_only_value&&) noexcept = default;
+  move_only_value& operator=(move_only_value&&) noexcept = default;
+  ~move_only_value() = default;
+};
 
 struct tracker {
   static int constructions;
@@ -46,6 +95,11 @@ struct cmp_record {
   metl::fixed_vector<int, 4> field;
   auto operator<=>(const cmp_record&) const = default;
 };
+struct less_only {
+  int value;
+  friend bool operator<(const less_only& a, const less_only& b) { return a.value < b.value; }
+};
+static_assert(!std::three_way_comparable<less_only>);
 void three_way_comparison() {
   cmp_record a{1, {}};
   cmp_record b{1, {}};
@@ -59,6 +113,17 @@ void three_way_comparison() {
   CHECK(longer.try_push_back(1));
   CHECK(longer.try_push_back(0));
   CHECK(std::is_lt(shorter <=> longer));  // a prefix orders first, across capacities
+  // Elements with < but no <=>: the ordering is built from <, and equal
+  // elements are equivalent, not less or greater (#770).
+  metl::fixed_vector<less_only, 4> left;
+  metl::fixed_vector<less_only, 4> right;
+  CHECK(left.try_push_back(less_only{1}));
+  CHECK(right.try_push_back(less_only{1}));
+  CHECK(std::is_eq(left <=> right));
+  CHECK(right.try_push_back(less_only{2}));
+  CHECK(left.try_push_back(less_only{3}));
+  CHECK(std::is_gt(left <=> right));
+  CHECK(std::is_lt(right <=> left));
 }
 }  // namespace
 // clang-format on
@@ -280,6 +345,15 @@ int main() {
     CHECK_EQ(v[1], 2);
     CHECK_EQ(v[2], 0);
     CHECK_EQ(v[3], 0);
+  }
+
+  // try_resize to exactly the capacity fits (#776); one past it does not.
+  {
+    metl::fixed_vector<int, 4> v{1};
+    CHECK(v.try_resize(4));
+    CHECK_EQ(v.size(), 4u);
+    CHECK(!v.try_resize(5));
+    CHECK_EQ(v.size(), 4u);
   }
 
   // resize(n, value).
@@ -512,6 +586,65 @@ int main() {
     CHECK(v[0] == std::string(40, 'a'));
     CHECK(v[1] == std::string(40, 'b'));
     CHECK(v[2] == std::string(40, 'c'));
+  }
+
+  // Middle insert and erase, range erase and resize only move (#776).
+  {
+    g_copies = 0;
+    metl::fixed_vector<copy_counted, 6> v;
+    for (int k = 1; k <= 4; ++k) {
+      (void)v.emplace_back(k);
+    }
+    (void)v.insert(v.begin() + 1, copy_counted(9));  // 1 9 2 3 4
+    (void)v.erase(v.begin() + 2);                    // 1 9 3 4
+    (void)v.erase(v.begin(), v.begin() + 1);         // 9 3 4
+    v.resize(5);
+    v.resize(2);  // 9 3
+    CHECK_EQ(g_copies, 0);
+    CHECK_EQ(v.size(), 2u);
+    CHECK_EQ(v[0].value, 9);
+    CHECK_EQ(v[1].value, 3);
+    CHECK_EQ(g_live, 2);
+  }
+  CHECK_EQ(g_live, 0);
+  {
+    metl::fixed_vector<move_only_value, 4> v;
+    (void)v.emplace_back(1);
+    (void)v.emplace_back(2);
+    (void)v.insert(v.begin(), move_only_value(0));  // 0 1 2
+    (void)v.erase(v.begin() + 1);                   // 0 2
+    CHECK_EQ(v.size(), 2u);
+    CHECK_EQ(v[0].value, 0);
+    CHECK_EQ(v[1].value, 2);
+  }
+
+  // Over-aligned elements start on their alignment (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_vector<over_aligned, 4> v;
+    for (int k = 0; k < 3; ++k) {
+      (void)v.emplace_back(over_aligned{k, {}});
+    }
+    for (const over_aligned& e : v) {
+      CHECK(on_64(&e));
+    }
+  }
+  // Capacity 1 (#776): insert at begin and at end, erase, swap. Assigning its
+  // own range stops, as at any capacity: self_range_test.
+  {
+    metl::fixed_vector<int, 1> v;
+    (void)v.insert(v.begin(), 5);
+    CHECK_EQ(v.size(), 1u);
+    CHECK_EQ(v[0], 5);
+    (void)v.erase(v.begin());
+    CHECK(v.empty());
+    (void)v.insert(v.end(), 6);
+    CHECK_EQ(v[0], 6);
+    metl::fixed_vector<int, 1> other;
+    (void)other.emplace_back(7);
+    v.swap(other);
+    CHECK_EQ(v[0], 7);
+    CHECK_EQ(other[0], 6);
   }
 
   return metl_test::exit_code();

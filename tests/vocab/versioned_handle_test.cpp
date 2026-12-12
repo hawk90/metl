@@ -1,3 +1,11 @@
+// The default level is FAST, which compiles METL_DASSERT out; this test trips
+// the issuing constructor's METL_DASSERT, so it runs at DEBUG unless the build
+// chose a level.
+#ifndef METL_HARDENING
+#define METL_HARDENING 2
+#endif
+
+#include "assert_trip.hpp"
 #include "metl_check.hpp"
 
 #include <cstdint>
@@ -67,6 +75,9 @@ int main() {
   CHECK_EQ(handle(metl::detail::issued_handle, 0x1234u, 0xABCDu), handle(0x1234u, 0xABCDu));
   CHECK_EQ(handle(metl::detail::issued_handle, handle::max_index, 1u), handle(handle::max_index, 1u));
   CHECK_EQ(narrow_handle(metl::detail::issued_handle, 0x12u, 0x34u), narrow_handle(0x12u, 0x34u));
+  // Generation 0 is not one an issuer may hand it: a debug build stops (#770).
+  const bool tripped = metl_test::trips([] { (void)handle(metl::detail::issued_handle, 7u, 0u); });
+  CHECK_EQ(tripped, METL_HARDENING >= METL_HARDENING_DEBUG);
 
   // Field independence at the extremes.
   const handle extremes{handle::max_index, handle::max_generation};

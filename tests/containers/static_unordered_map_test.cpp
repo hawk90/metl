@@ -1,6 +1,14 @@
+#if defined(_MSC_VER)
+// The over-aligned values below pad value_type, which pairs an int key with a
+// 64-byte value (C4324): the over-alignment is the point. Disabled before the
+// headers, so the instantiation sees it whichever state MSVC applies. METL's
+// own headers should not need this: #784.
+#pragma warning(disable : 4324)
+#endif
 #include "metl_check.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 
 #include <metl/fixed_string.hpp>
@@ -12,6 +20,23 @@ namespace {
 // A stateful hasher: each default-constructed instance gets its own id, and
 // every call is counted against the id of the instance that made it. Copying
 // the hasher copies the id, so the counts show whose hasher a map is using.
+// A hasher that may throw (it never does). The in-place rebuild then takes its
+// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+struct may_throw_hash {
+  std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
+};
+
 struct counting_hash {
   static int next_id;
   static int calls[4];
@@ -454,11 +479,52 @@ int main() {
     CHECK(!(a.cend() == b.cend()));
   }
 
+  // A rebuild with a hasher that may throw places every element where a lookup
+  // finds it (#770). Erasing six of twelve keys leaves more than an eighth of
+  // the table as tombstones, so the next new key rebuilds in place.
+  {
+    static_assert(!noexcept(may_throw_hash{}(0)));
+    metl::static_unordered_map<int, int, 16, may_throw_hash> m;
+    for (int k = 0; k < 12; ++k) {
+      CHECK(m.try_emplace(k, k * 10).second);
+    }
+    for (int k = 0; k < 6; ++k) {
+      CHECK(m.erase(k));
+    }
+    CHECK(m.try_emplace(100, 1000).second);
+    CHECK_EQ(m.size(), 7u);
+    for (int k = 6; k < 12; ++k) {
+      const int* kept = m.find_value(k);
+      CHECK(kept != nullptr);
+      if (kept != nullptr) {
+        CHECK_EQ(*kept, k * 10);
+      }
+    }
+    const int* hundred = m.find_value(100);
+    CHECK(hundred != nullptr);
+    if (hundred != nullptr) {
+      CHECK_EQ(*hundred, 1000);
+    }
+    CHECK(!m.contains(0));
+  }
+
   // A zero-capacity map finds nothing.
   {
     metl::static_unordered_map<int, int, 0> zero;
     CHECK(!zero.contains(3));
     CHECK(!zero.contains(3));
+  }
+
+  // Over-aligned values start on their alignment in every slot (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::static_unordered_map<int, over_aligned, 4> m;
+    for (int k = 0; k < 4; ++k) {
+      CHECK(m.try_emplace(k, over_aligned{k, {}}).second);
+    }
+    for (const auto& entry : m) {
+      CHECK(on_64(&entry.value));
+    }
   }
 
   return metl_test::exit_code();

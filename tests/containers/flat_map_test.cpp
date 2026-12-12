@@ -1,3 +1,10 @@
+#if defined(_MSC_VER)
+// The over-aligned values below pad value_type, which pairs an int key with a
+// 64-byte value (C4324): the over-alignment is the point. Disabled before the
+// headers, so the instantiation sees it whichever state MSVC applies. METL's
+// own headers should not need this: #784.
+#pragma warning(disable : 4324)
+#endif
 #include "metl_check.hpp"
 
 #include <cstddef>
@@ -12,6 +19,33 @@
 #include <metl/static_unordered_map.hpp>
 
 namespace {
+
+// An element whose move constructor may throw (it never does), with a live
+// count. Erasing from the middle then relocates through the guarded path, or
+// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+struct live_throwing_move {
+  static int live;
+  int value;
+  explicit live_throwing_move(int input) noexcept : value(input) { ++live; }
+  live_throwing_move(const live_throwing_move& other) noexcept : value(other.value) { ++live; }
+  live_throwing_move(live_throwing_move&& other) noexcept(false) : value(other.value) { ++live; }
+  live_throwing_move& operator=(const live_throwing_move&) = default;
+  live_throwing_move& operator=(live_throwing_move&&) = default;
+  ~live_throwing_move() { --live; }
+};
+
+int live_throwing_move::live = 0;
 
 struct tracker {
   static int constructions;
@@ -478,6 +512,35 @@ int main() {
     CHECK(m.try_insert_or_assign(live_key(5), 54).second);
     CHECK_EQ(m.size(), std::size_t{3});
     CHECK_EQ(g_dead_reads, 0);
+  }
+
+  // Erase from the middle with a value whose move may throw: the later
+  // elements move down, and every one moved from is destroyed exactly once.
+  {
+    metl::flat_map<int, live_throwing_move, 4> m;
+    for (int k = 1; k <= 4; ++k) {
+      CHECK(m.try_emplace(k, k * 10).second);
+    }
+    CHECK_EQ(live_throwing_move::live, 4);
+    CHECK(m.erase(2));
+    CHECK_EQ(m.size(), std::size_t{3});
+    CHECK_EQ(live_throwing_move::live, 3);
+    CHECK_EQ(m.begin()[1].value.value, 30);
+    CHECK_EQ(m.begin()[2].value.value, 40);
+  }
+  CHECK_EQ(live_throwing_move::live, 0);
+
+  // Over-aligned values start on their alignment after an insert shifts them.
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::flat_map<int, over_aligned, 4> m;
+    const int keys[] = {3, 1, 2};
+    for (int k : keys) {
+      CHECK(m.try_emplace(k, over_aligned{k, {}}).second);
+    }
+    for (const auto& entry : m) {
+      CHECK(on_64(&entry.value));
+    }
   }
 
   return metl_test::exit_code();

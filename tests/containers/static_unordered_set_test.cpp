@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <type_traits>
 
@@ -27,6 +28,30 @@ inline bool cstr_equal(const char* a, const char* b) noexcept {
   }
   return a[i] == b[i];
 }
+
+// A hasher that may throw (it never does). The in-place rebuild then takes its
+// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator==(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value == b.value;
+}
+struct over_aligned_hash {
+  std::size_t operator()(const over_aligned& o) const noexcept { return static_cast<std::size_t>(o.value); }
+};
+
+struct may_throw_hash {
+  std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
+};
 
 struct tracker {
   static int constructions;
@@ -420,6 +445,47 @@ int main() {
     if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() || a.find(2) == b.find(2) ||
         !(a.begin() != b.begin())) {
       return 30;
+    }
+  }
+
+  // A rebuild with a hasher that may throw places every key where a lookup finds
+  // it (#770): six tombstones of sixteen slots make the next new key rebuild.
+  {
+    static_assert(!noexcept(may_throw_hash{}(0)));
+    metl::static_unordered_set<int, 16, may_throw_hash> s;
+    for (int k = 0; k < 12; ++k) {
+      if (!s.try_emplace(k).second) {
+        return 31;
+      }
+    }
+    for (int k = 0; k < 6; ++k) {
+      if (s.erase(k) != 1u) {
+        return 32;
+      }
+    }
+    if (!s.try_emplace(100).second || s.size() != 7u || s.contains(0) || !s.contains(100)) {
+      return 33;
+    }
+    for (int k = 6; k < 12; ++k) {
+      if (!s.contains(k)) {
+        return 34;
+      }
+    }
+  }
+
+  // Over-aligned keys start on their alignment in every slot (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::static_unordered_set<over_aligned, 4, over_aligned_hash> s;
+    for (int k = 0; k < 4; ++k) {
+      if (!s.try_emplace(over_aligned{k, {}}).second) {
+        return 35;
+      }
+    }
+    for (const over_aligned& e : s) {
+      if (!on_64(&e)) {
+        return 36;
+      }
     }
   }
 

@@ -99,6 +99,20 @@ struct throwing_chain {
 };
 #endif
 
+// An action that dispatches once more, through a transition that ends in the
+// state the outer transition is entering.
+struct redispatcher {
+  metl::fsm<st, ev, 2, 3, 3>* machine = nullptr;
+  bool fired = false;
+
+  void on_transition(st /*from*/, ev /*e*/, st /*to*/) {
+    if (!fired) {
+      fired = true;
+      (void)machine->dispatch(ev::go);
+    }
+  }
+};
+
 }  // namespace
 
 int main() {
@@ -159,6 +173,39 @@ int main() {
     CHECK(hooked.dispatch(ev::go));
     CHECK(hooked.current_state() == st::c);
     CHECK(hooks.equals("xAeC"));
+  }
+
+  // The nested dispatch ends in the state the outer transition is entering
+  // (a -> b, whose action fires b -> b): b is entered once, by the nested
+  // dispatch, and the outer transition does not enter it again (#770).
+  {
+    hook_log hooks;
+    redispatcher again;
+    using hooked_t = metl::fsm<st, ev, 2, 3, 3>;
+    using hook_t = metl::fsm_state_hook<st>;
+    using on_state = metl::delegate<void(st)>;
+    using on_transition = metl::delegate<void(st, ev, st)>;
+
+    const std::array<metl::fsm_transition<st, ev>, 2> table{{
+        {st::a, ev::go, st::b, on_transition::bind<redispatcher, &redispatcher::on_transition>(again)},
+        {st::b, ev::go, st::b, {}},
+    }};
+    const std::array<hook_t, 3> entry{{
+        {st::a, on_state::bind<hook_log, &hook_log::enter>(hooks)},
+        {st::b, on_state::bind<hook_log, &hook_log::enter>(hooks)},
+        {st::c, on_state::bind<hook_log, &hook_log::enter>(hooks)},
+    }};
+    const std::array<hook_t, 3> exit{{
+        {st::a, on_state::bind<hook_log, &hook_log::exit>(hooks)},
+        {st::b, on_state::bind<hook_log, &hook_log::exit>(hooks)},
+        {st::c, on_state::bind<hook_log, &hook_log::exit>(hooks)},
+    }};
+
+    hooked_t redispatch_machine(st::a, table, entry, exit);
+    again.machine = &redispatch_machine;
+    CHECK(redispatch_machine.dispatch(ev::go));
+    CHECK(redispatch_machine.current_state() == st::b);
+    CHECK(hooks.equals("xAeB"));
   }
 
   // Without a chained dispatch the order is unchanged: exit, action, entry.

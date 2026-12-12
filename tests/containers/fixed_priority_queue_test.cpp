@@ -3,12 +3,72 @@
 #include "metl_check.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <new>
 #include <type_traits>
 #include <utility>
 
 namespace {
+
+// Counts copies apart from moves, so an operation that copies where it should
+// move shows at run time (#776); `move_only_value` makes the same point at
+// compile time and has no default constructor.
+int g_copies = 0;
+int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator<(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value < b.value;
+}
+
+struct copy_counted {
+  int value;
+  copy_counted() noexcept : value(0) { ++g_live; }
+  explicit copy_counted(int input) noexcept : value(input) { ++g_live; }
+  copy_counted(const copy_counted& other) noexcept : value(other.value) {
+    ++g_live;
+    ++g_copies;
+  }
+  copy_counted(copy_counted&& other) noexcept : value(other.value) { ++g_live; }
+  copy_counted& operator=(const copy_counted& other) noexcept {
+    value = other.value;
+    ++g_copies;
+    return *this;
+  }
+  copy_counted& operator=(copy_counted&& other) noexcept {
+    value = other.value;
+    return *this;
+  }
+  ~copy_counted() { --g_live; }
+};
+
+struct move_only_value {
+  int value;
+  explicit move_only_value(int input) noexcept : value(input) {}
+  move_only_value(const move_only_value&) = delete;
+  move_only_value& operator=(const move_only_value&) = delete;
+  move_only_value(move_only_value&&) noexcept = default;
+  move_only_value& operator=(move_only_value&&) noexcept = default;
+  ~move_only_value() = default;
+};
+
+inline bool operator<(const copy_counted& a, const copy_counted& b) noexcept {
+  return a.value < b.value;
+}
+inline bool operator<(const move_only_value& a, const move_only_value& b) noexcept {
+  return a.value < b.value;
+}
 
 struct tracker {
   static int constructions;
@@ -287,6 +347,47 @@ int main() {
     min_queue.pop();
     CHECK_EQ(max_queue.top(), 2);
     CHECK_EQ(min_queue.top(), 9);
+  }
+
+  // Push and pop sift by moves only (#776), also with a move-only element that
+  // has no default constructor.
+  {
+    g_copies = 0;
+    metl::fixed_priority_queue<copy_counted, 8> q;
+    const int keys[] = {3, 1, 4, 1, 5, 9, 2, 6};
+    for (int k : keys) {
+      q.push(copy_counted(k));
+    }
+    q.pop();
+    q.pop();
+    CHECK_EQ(q.top().value, 5);
+    CHECK_EQ(g_copies, 0);
+    CHECK_EQ(g_live, 6);
+  }
+  CHECK_EQ(g_live, 0);
+  {
+    metl::fixed_priority_queue<move_only_value, 4> q;
+    const int keys[] = {2, 7, 1, 8};
+    for (int k : keys) {
+      q.push(move_only_value(k));
+    }
+    CHECK_EQ(q.top().value, 8);
+    q.pop();
+    CHECK_EQ(q.top().value, 7);
+  }
+
+  // Over-aligned elements start on their alignment after the heap moves them.
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_priority_queue<over_aligned, 4> q;
+    const int keys[] = {3, 1, 4};
+    for (int k : keys) {
+      q.push(over_aligned{k, {}});
+    }
+    CHECK(on_64(&q.top()));
+    q.pop();
+    CHECK(on_64(&q.top()));
+    CHECK_EQ(q.top().value, 3);
   }
 
   return metl_test::exit_code();

@@ -152,6 +152,12 @@ int main() {
     return 20;
   }
 
+  // Text on the left against equal contents (#776): not greater, and both <=
+  // and >= hold, as with the text on the right.
+  if ("abc" > abc8 || "abc" < abc8 || !("abc" <= abc8) || !("abc" >= abc8)) {
+    return 30;
+  }
+
   // Prefix ordering: a proper prefix is less than the longer string.
   metl::fixed_string<8> ab8("ab");
   metl::fixed_string<16> abc16b("abc");
@@ -211,6 +217,20 @@ int main() {
     shorter.swap(longer);
     if (std::strcmp(shorter.c_str(), "WXYZ") != 0 || std::strcmp(longer.c_str(), "ab") != 0) {
       return 29;
+    }
+  }
+
+  // Capacities 0 and 1 (#776): c_str() is terminated, the NUL sits at index
+  // Capacity when full, and an append that does not fit is refused.
+  {
+    metl::fixed_string<0> none;
+    if (none.size() != 0 || none.c_str()[0] != '\0' || none.try_append("a") || none.c_str()[0] != '\0') {
+      return 31;
+    }
+    metl::fixed_string<1> one;
+    if (!one.try_append("a") || one.try_append("b") || one.size() != 1 || one.c_str()[0] != 'a' ||
+        one.c_str()[1] != '\0') {
+      return 32;
     }
   }
 

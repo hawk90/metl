@@ -1,9 +1,21 @@
 #include <algorithm>
+#include <cstdint>
 #include <type_traits>
 
 #include <metl/ring_buffer.hpp>
 
 namespace {
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
 
 struct tracker {
   static int constructions;
@@ -212,6 +224,19 @@ int main() {
     }
   }
 
+  // ---- ordering between equal iterators (#776) -------------------------------
+  {
+    metl::ring_buffer<int, 4> r;
+    for (int v = 1; v <= 3; ++v) {
+      r.push_back(v);
+    }
+    const auto a = r.begin() + 1;
+    const auto b = r.end() - 2;
+    if (a < b || a > b || !(a <= b) || !(a >= b)) {
+      return 25;
+    }
+  }
+
   // ---- iterators of two rings never compare equal --------------------------
   // Same contents, so the logical indices match; only the container differs.
   {
@@ -224,6 +249,23 @@ int main() {
     if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() ||
         a.cbegin() == b.cbegin() || !(a.begin() != b.begin())) {
       return 24;
+    }
+  }
+
+  // ---- over-aligned elements after a wrap (#776) ----------------------------
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::ring_buffer<over_aligned, 3> r;
+    for (int k = 0; k < 5; ++k) {
+      if (r.full()) {
+        r.pop_front();
+      }
+      r.push_back(over_aligned{k, {}});
+    }
+    for (const over_aligned& e : r) {
+      if (!on_64(&e)) {
+        return 26;
+      }
     }
   }
 

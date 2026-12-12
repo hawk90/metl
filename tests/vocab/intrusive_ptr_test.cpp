@@ -276,6 +276,25 @@ static int comparison_test() {
     return 314;
   }
 
+  // Every ordering form between equal pointers (#770): `>` is false and `<=`,
+  // `>=` are true whether the other side is an intrusive_ptr, a raw pointer or
+  // nullptr, in both argument orders.
+  if (a > a2 || a < a2) {
+    return 315;
+  }
+  if (a > a_raw || a < a_raw || !(a <= a_raw) || !(a >= a_raw)) {
+    return 316;
+  }
+  if (a_raw > a || a_raw < a || !(a_raw <= a) || !(a_raw >= a)) {
+    return 317;
+  }
+  if (null_p > nullptr || null_p < nullptr || nullptr > null_p || nullptr < null_p) {
+    return 318;
+  }
+  if (!(nullptr <= null_p) || !(nullptr >= null_p)) {
+    return 319;
+  }
+
   // Release retained references so no dangling counters remain.
   a.reset();
   a2.reset();

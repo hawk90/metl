@@ -109,6 +109,25 @@ void ring_trips() {
   CHECK(trips([] { (void)full.push_back(value); }));
   CHECK(trips([] { (void)full.push_back(3); }));
 
+  // After the ring has wrapped, the checks still count logical positions (#776).
+  static metl::fixed_deque<int, 3> wrapped;
+  for (int k = 0; k < 3; ++k) {
+    (void)wrapped.try_emplace_back(k);
+  }
+  wrapped.pop_front();
+  wrapped.pop_front();
+  (void)wrapped.try_emplace_back(3);  // head at slot 2, the back at slot 0
+  CHECK(trips([] { (void)wrapped.at(wrapped.size()); }));
+  CHECK(trips([] { (void)wrapped[wrapped.size()]; }));
+  CHECK(trips([] { (void)static_cast<const metl::fixed_deque<int, 3>&>(wrapped).at(2); }));
+  static metl::fixed_deque<int, 3> emptied;
+  (void)emptied.try_emplace_back(1);
+  (void)emptied.try_emplace_back(2);
+  emptied.pop_front();
+  emptied.pop_front();  // empty, with the head moved off slot 0
+  CHECK(trips([] { (void)emptied.front(); }));
+  CHECK(trips([] { (void)emptied.back(); }));
+
   static metl::fixed_deque<int, 1> deque;
   (void)deque.try_emplace_back(1);
   CHECK(trips([] { (void)deque.emplace_front(2); }));

@@ -228,8 +228,126 @@ void error_to_value_with_a_throwing_move() {
   CHECK_EQ(live_value_throwing_move::live, 0);
 }
 
+// Members that can be neither moved nor copied, built by a constructor that is
+// not noexcept (it never actually throws). Nothing can be built aside, so a
+// switch to such a member destroys the old one and builds in place.
+int g_pinned_live[2] = {0, 0};
+
+template <int Tag>
+struct pinned {
+  int value;
+  explicit pinned(int input) noexcept(false) : value(input) { ++g_pinned_live[Tag]; }
+  pinned(const pinned&) = delete;
+  pinned& operator=(const pinned&) = delete;
+  ~pinned() { --g_pinned_live[Tag]; }
+};
+
+// Every switch whose new member may throw while being built or moved. With
+// exceptions the old member is kept in a backup until the new one stands;
+// without them (METL_NO_EXCEPTIONS) each is a direct switch. Both must end with
+// the new member alone alive, and the old one destroyed exactly once (#770).
+void switches_with_a_throwing_member_leave_one_live() {
+  static_assert(!std::is_nothrow_move_constructible_v<live_value_throwing_move>);
+  static_assert(!std::is_move_constructible_v<pinned<0>> && !std::is_nothrow_constructible_v<pinned<0>, int>);
+  {
+    // value -> value through emplace: the replace_live switch.
+    metl::expected<live_value_throwing_move, live_error> e(metl::in_place, 1);
+    e.emplace(2);
+    CHECK(e.has_value());
+    CHECK_EQ(e->value, 2);
+    CHECK_EQ(live_value_throwing_move::live, 1);
+    CHECK_EQ(live_error::live(), 0);
+  }
+  {
+    // error -> value with a value built aside and moved in: commit_value.
+    metl::expected<live_value_throwing_move, live_error> e(metl::unexpect, 7);
+    e = live_value_throwing_move(4);
+    CHECK(e.has_value());
+    CHECK_EQ(e->value, 4);
+    CHECK_EQ(live_value_throwing_move::live, 1);
+    CHECK_EQ(live_error::live(), 0);
+  }
+  {
+    // error -> value built in place: reinit_as_value with a pinned value.
+    metl::expected<pinned<0>, live_error> e(metl::unexpect, 7);
+    e.emplace(5);
+    CHECK(e.has_value());
+    CHECK_EQ(e->value, 5);
+    CHECK_EQ(g_pinned_live[0], 1);
+    CHECK_EQ(live_error::live(), 0);
+    // value -> value: replace_live destroys the pinned value and builds in place.
+    e.emplace(8);
+    CHECK_EQ(e->value, 8);
+    CHECK_EQ(g_pinned_live[0], 1);
+  }
+  {
+    // value -> error built in place: reinit_as_error with a pinned error.
+    metl::expected<live_value, pinned<1>> e(metl::in_place, 1);
+    e.emplace_error(6);
+    CHECK(!e.has_value());
+    CHECK_EQ(e.error().value, 6);
+    CHECK_EQ(g_pinned_live[1], 1);
+    CHECK_EQ(live_value::live(), 0);
+    // error -> error: the same in-place replace.
+    e.emplace_error(10);
+    CHECK_EQ(e.error().value, 10);
+    CHECK_EQ(g_pinned_live[1], 1);
+  }
+  {
+    // value -> error with an error built aside and moved in: commit_error.
+    metl::expected<live_value, live_error_throwing_move> e(metl::in_place, 1);
+    e.emplace_error(9);
+    CHECK(!e.has_value());
+    CHECK_EQ(e.error().value, 9);
+    CHECK_EQ(live_error_throwing_move::live, 1);
+    CHECK_EQ(live_value::live(), 0);
+  }
+  CHECK_EQ(live_value_throwing_move::live, 0);
+  CHECK_EQ(live_error_throwing_move::live, 0);
+  CHECK_EQ(live_value::live(), 0);
+  CHECK_EQ(live_error::live(), 0);
+  CHECK_EQ(g_pinned_live[0], 0);
+  CHECK_EQ(g_pinned_live[1], 0);
+}
+
+#if !METL_NO_EXCEPTIONS
+// A pinned error whose constructor throws for a negative input. Switching a
+// value to it keeps the value in a backup and puts it back (#776).
+struct pinned_throwing_error {
+  int value;
+  explicit pinned_throwing_error(int input) : value(input) {
+    if (input < 0) {
+      throw input;
+    }
+  }
+  pinned_throwing_error(const pinned_throwing_error&) = delete;
+  pinned_throwing_error& operator=(const pinned_throwing_error&) = delete;
+};
+
+void throwing_pinned_error_keeps_the_value() {
+  {
+    metl::expected<live_value, pinned_throwing_error> e(metl::in_place, 1);
+    bool threw = false;
+    try {
+      e.emplace_error(-1);
+    } catch (int) {
+      threw = true;
+    }
+    CHECK(threw);
+    CHECK(e.has_value());
+    CHECK_EQ(e->value, 1);
+    CHECK_EQ(live_value::live(), 1);
+  }
+  CHECK_EQ(live_value::live(), 0);
+}
+#endif
+
 void run_lifetime_checks() {
+#if !METL_NO_EXCEPTIONS
+  throwing_pinned_error_keeps_the_value();
+#endif
   error_to_value_with_a_throwing_move();
+  switches_with_a_throwing_member_leave_one_live();
   move_constructor_moves_the_active_member();
   void_copy_assignment_copies_the_state();
   error_state_copy_assignment_replaces_the_error();

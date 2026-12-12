@@ -57,6 +57,16 @@ int main() {
     }
     CHECK(g_asserted);
   }
+  // At capacity 1 too (#776): the one element is its own whole range.
+  {
+    metl::fixed_vector<int, 1> one;
+    one.push_back(6);
+    g_asserted = false;
+    if (setjmp(g_jump) == 0) {
+      one.assign(one.begin(), one.end());
+    }
+    CHECK(g_asserted);
+  }
   // insert() shifts before it reads, which copies wrong values but stays in
   // bounds: METL_ASSERT, so there is nothing to observe at METL_HARDENING_NONE.
   if (metl_test::asserts_active) {
