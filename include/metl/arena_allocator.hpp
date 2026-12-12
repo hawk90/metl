@@ -113,6 +113,9 @@ class arena_allocator {
   /// @brief Construct a @c T in the arena, registering its destructor for `rewind`.
   /// @tparam T Object type to construct; its alignment must not exceed max alignment.
   /// @return Pointer to the constructed object, or null if the arena is out of space.
+  /// @note If T's constructor throws, the exception propagates and nothing is
+  ///       destroyed; the bytes, with their record, stay used until a `rewind`
+  ///       past them or `reset`, which then run no destructor for them.
   /// @note T's constructor may call `rewind` or `reset` on this arena: as
   ///       from a destructor (see `rewind`), the walk stops at the object
   ///       being built, which keeps its storage and everything below it.

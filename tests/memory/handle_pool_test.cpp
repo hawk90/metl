@@ -1,5 +1,6 @@
 #include "metl_check.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <metl/handle_pool.hpp>
@@ -316,6 +317,29 @@ int main() {
     CHECK_EQ(mixed.try_emplace(5).index(), 0);  // freed second
     CHECK(!mixed.try_emplace(6));               // full
     CHECK(mixed.contains(b));
+  }
+
+  // A handle whose index is at or past Capacity, forged or from a larger pool,
+  // resolves to nothing, and is refused before generation_[index] is read
+  // (#770). Without the range check the answer would be the same, since every
+  // caller reads an index past Capacity as "not found"; what the check prevents
+  // is the out-of-bounds read itself, which the sanitizer build's bounds check
+  // reports.
+  {
+    using forged_pool = metl::handle_pool<int, 4>;
+    forged_pool pool;
+    const auto first = pool.try_emplace(7);
+    CHECK(first.valid());
+    for (const forged_pool::index_type index :
+         {forged_pool::index_type{4}, forged_pool::index_type{5}, forged_pool::index_type{0xFFFF}}) {
+      const forged_pool::handle_type forged(index, forged_pool::generation_type{1});
+      CHECK(!pool.contains(forged));
+      CHECK(pool.get(forged) == nullptr);
+      CHECK(static_cast<const forged_pool&>(pool).get(forged) == nullptr);
+      CHECK(!pool.destroy(forged));
+    }
+    CHECK_EQ(pool.size(), std::size_t{1});
+    CHECK(pool.contains(first));
   }
 
   return metl_test::exit_code();

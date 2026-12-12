@@ -128,6 +128,9 @@ class monotonic_buffer {
   /// @brief Construct a @c T in the buffer (its destructor is NOT tracked or run).
   /// @tparam T Object type to construct; its alignment must not exceed max alignment.
   /// @return Pointer to the constructed object, or null if out of space.
+  /// @note If T's constructor throws, the exception propagates and the bytes it
+  ///       was given stay used until `reset`, as std::pmr::monotonic_buffer_resource
+  ///       keeps them: a monotonic buffer never releases one allocation alone.
   template <typename T, typename... Args>
   METL_NODISCARD T* try_emplace(Args&&... args) {
     static_assert(alignof(T) <= alignof(std::max_align_t),
