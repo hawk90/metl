@@ -6,6 +6,8 @@
 // enabled; under METL_NO_EXCEPTIONS only the happy path runs.
 #include "metl_check.hpp"
 
+#include <cstddef>
+
 #include <metl/arena_allocator.hpp>
 #include <metl/config.hpp>
 
@@ -58,15 +60,27 @@ int main() {
     }
     CHECK(threw);
     CHECK_EQ(Boom::ctors, 0);
+    // The failed object's bytes and record stay used until a rewind or reset,
+    // as the header says (#770).
+    const std::size_t used_after_throw = arena.used();
+    CHECK(used_after_throw >= sizeof(Boom));
+    const auto after_throw = arena.mark();
 
     // The arena is still usable after the failed allocation.
     Boom* ok = arena.try_emplace<Boom>(false, 9);
     CHECK(ok != nullptr);
     CHECK_EQ(Boom::ctors, 1);
 
+    // A rewind to just after the failed allocation keeps it, and destroys the
+    // successful object once.
+    arena.rewind(after_throw);
+    CHECK_EQ(arena.used(), used_after_throw);
+    CHECK_EQ(Boom::dtors, 1);
+
+    // reset() releases the failed allocation too, and runs no destructor over
+    // the storage that was never constructed.
     arena.reset();
-    // Exactly one destructor: for the successful object only. The failed
-    // allocation left NO destroy record, so ~Boom() never ran on raw storage.
+    CHECK_EQ(arena.used(), std::size_t{0});
     CHECK_EQ(Boom::dtors, 1);
   }
 #endif
