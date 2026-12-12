@@ -27,14 +27,13 @@ WHAT THIS CANNOT SEE, and why the number is not the whole story:
     -- do not "fix" them by adding runtime tests that duplicate a
     static_assert.
   * A constant condition reads as a MISSED branch. llvm-cov's lcov export
-    writes the folded side of a branch -- the `while (false)` of every
-    METL_ASSERT, METL_HARDEN, METL_DASSERT and METL_PANIC -- as a branch never
-    taken. `llvm-cov report` and the record's own BRF/BRH leave it out
-    (llvm/llvm-project#231521, #363). So the gated branch figure, and
-    Codecov's partial lines, read low: on 106de55e7, 77.5% branches where an
-    export that skips folded sides gives 85.7%. The floors are set against the
-    figure as exported. Do not correct it by matching source text; wait for
-    the fixed export and reset the floors from CI.
+    writes the folded side of a branch as a branch never taken; `llvm-cov
+    report` and the record's own BRF/BRH leave it out (llvm/llvm-project#231521,
+    #363). METL_ASSERT, METL_HARDEN and METL_PANIC are expressions with no
+    constant condition for that reason: as `do { ... } while (false)` they put
+    one on every check, 245 partial lines on db8ff56aa. What is left folds in a
+    stripped METL_DASSERT, a statement macro's `} while (0)`, and METL_ASSERT
+    in a METL_HARDENING 0 binary (see without_stripped_asserts).
 
 So: this measures host-visible RUNTIME branch depth. It is a floor on quality,
 not a summary of it.
@@ -57,10 +56,10 @@ record fails, and so does a recorded line that is no longer a gap: a record
 that no longer describes a line is deleted, not kept as history. Two kinds of
 gap need no record, because the export makes them and the code does not:
 lines that hold no run-time code (a lone brace, a comment, a preprocessor
-directive), and the constant condition of an assertion macro's
-`while (false)` or of a `} while (0)` line (#363; see folded_first). Any other
-untaken branch on such a line -- an assertion no test makes fail -- still
-needs a test or a record.
+directive), and the constant condition of a stripped METL_DASSERT or of a
+`} while (0)` line (#363; see folded_first). Any other untaken branch on such
+a line still needs a test or a record, and so does an assertion no test makes
+fail: its own branch is the line's.
 
 MC/DC IS REPORTED, NOT GATED (#342). Branch coverage can reach 100% on
 `if (a && b)` without ever showing that `b` alone changes the outcome. So one
@@ -181,10 +180,12 @@ RECORD_KINDS = {
 }
 RECORDS_FILE = REPO / "tools" / "coverage_records.txt"
 
-# A folded `while (false)` (#363): an assertion macro's invocation, or the
-# `} while (0)` closing a statement macro. It is the line's first lcov branch
-# when nothing before it on the line branches (see folded_first).
-ASSERTION_MACRO = re.compile(r"\bMETL_(ASSERT|DASSERT|HARDEN|PANIC)\s*\(")
+# A folded constant condition (#363): the `false ?` of a stripped METL_DASSERT
+# (METL_ASSERT and METL_HARDEN are a `?:` on their own condition and fold
+# nothing), or the `} while (0)` closing a statement macro. It is the line's
+# first lcov branch when nothing before it on the line branches (see
+# folded_first).
+ASSERTION_MACRO = re.compile(r"\bMETL_DASSERT\s*\(")
 MACRO_LOOP_END = re.compile(r"^\s*\}\s*while\s*\((0|false)\)")
 BRANCHING = re.compile(r"\b(if|while|for|switch|case)\b|\?|&&|\|\|")
 # A member function's ref-qualifier, `f() &&` or `f() const&`: not a branch.
@@ -866,11 +867,11 @@ def self_test():
         print("SELF-TEST FAILED: lcov_filtered kept a record outside the marker", file=sys.stderr)
         return 1
     # Records. Line 2 is partial and recorded; 3 missed with no record; 4 a
-    # brace; 5 an assertion whose only untaken branch is its constant
-    # condition; 6 one whose trap side never ran; 7 and 8 the same code, both
-    # missed, recorded once; 9 a record over a line that ran; 10 asserts in a
-    # one-line body; on 11 an `if` comes first, so its untaken branch is a
-    # gap; 12 closes a statement macro after a return, so its constant
+    # brace; 5 an assertion that failed and passed; 6 one whose trap side
+    # never ran; 7 and 8 the same code, both missed, recorded once; 9 a record
+    # over a line that ran; 10 a stripped METL_DASSERT, whose only branch is
+    # its constant condition; on 11 an `if` comes first, so its untaken branch
+    # is a gap; 12 closes a statement macro after a return, so its constant
     # condition never ran; 13 is a directive; on 14 the `&&` is an rvalue
     # ref-qualifier, not a branch.
     header = ["int f(int x) {",
@@ -882,17 +883,17 @@ def self_test():
               "  int t = g();",
               "  int t = g();",
               "  return x + t;",
-              "  auto v = [] { METL_ASSERT(true); };",
+              "  auto v = [] { METL_DASSERT(true); };",
               "  if (x) { METL_HARDEN(x != 0); }",
               "  } while (0)",
               "#endif",
-              "  void value() && noexcept { METL_ASSERT(x); }",
+              "  void value() && noexcept { METL_DASSERT(x); }",
               "}"]
     measured = ("SF:include/metl/a.hpp\nDA:1,2\nDA:2,2\nBRDA:2,0,0,2\nBRDA:2,0,1,0\nDA:3,0\nDA:4,0\n"
-                "DA:5,2\nBRDA:5,0,0,0\nBRDA:5,0,1,2\nBRDA:5,1,2,1\nBRDA:5,1,3,2\n"
-                "DA:6,2\nBRDA:6,0,0,0\nBRDA:6,0,1,2\nBRDA:6,1,2,-\nBRDA:6,1,3,2\n"
-                "DA:7,0\nDA:8,0\nDA:9,2\nDA:10,2\nBRDA:10,0,0,0\nBRDA:10,0,1,2\nBRDA:10,1,2,1\n"
-                "BRDA:10,1,3,2\nDA:11,2\nBRDA:11,0,0,0\nBRDA:11,0,1,2\nDA:12,2\nBRDA:12,0,0,-\n"
+                "DA:5,2\nBRDA:5,0,0,1\nBRDA:5,0,1,2\n"
+                "DA:6,2\nBRDA:6,0,0,0\nBRDA:6,0,1,2\n"
+                "DA:7,0\nDA:8,0\nDA:9,2\nDA:10,2\nBRDA:10,0,0,0\nBRDA:10,0,1,2\n"
+                "DA:11,2\nBRDA:11,0,0,0\nBRDA:11,0,1,2\nDA:12,2\nBRDA:12,0,0,-\n"
                 "BRDA:12,0,1,-\nDA:13,0\nDA:14,2\nBRDA:14,0,0,0\nBRDA:14,0,1,1\nBRDA:14,1,2,1\n"
                 "BRDA:14,1,3,1\nDA:15,2\nend_of_record\n")
     records, errors = parse_records("# a comment\n"
@@ -909,6 +910,21 @@ def self_test():
             ("compile-time", "only a constexpr initializer calls g", ["int t = g();"]),
             ("artifact", "a stale record", ["return x + t;"])]}:
         print(f"SELF-TEST FAILED: parse_records gave {records}, errors {errors}", file=sys.stderr)
+        return 1
+    # A METL_HARDENING 0 binary's METL_ASSERT branches are dropped before the
+    # merge; a checking binary's, and every METL_HARDEN's, are kept.
+    sources = {"include/metl/config.hpp": ["#define METL_ASSERT(expr) (false ? x : y)"],
+               "include/metl/b.hpp": ["  METL_ASSERT(n != 0);", "  METL_HARDEN(n < 9);"]}
+    body = "SF:include/metl/b.hpp\nDA:1,1\nBRDA:1,0,0,0\nBRDA:1,0,1,1\nDA:2,1\nBRDA:2,0,0,0\nBRDA:2,0,1,1\nend_of_record\n"
+    unchecked = "SF:include/metl/config.hpp\nDA:1,4\nend_of_record\n" + body
+    checking = "SF:include/metl/config.hpp\nDA:1,0\nend_of_record\n" + body
+    kept = [line for line in without_stripped_asserts(unchecked, lambda path: sources.get(path, [])).splitlines()
+            if line.startswith("BRDA:")]
+    if kept != ["BRDA:2,0,0,0", "BRDA:2,0,1,1"]:
+        print(f"SELF-TEST FAILED: a METL_HARDENING 0 export kept {kept}", file=sys.stderr)
+        return 1
+    if without_stripped_asserts(checking, lambda path: sources.get(path, [])) != checking:
+        print("SELF-TEST FAILED: a checking build's METL_ASSERT branches were dropped", file=sys.stderr)
         return 1
     gaps = lcov_gaps(measured, lambda _path: header)
     if gaps != {("include/metl/a.hpp", 2): "partial", ("include/metl/a.hpp", 3): "missed",
@@ -1051,6 +1067,47 @@ def lcov_without(text, lines, names):
     return "\n".join(out) + "\n" if out else ""
 
 
+# The stripped METL_ASSERT, `(false ? ... : ...)`, compiled where
+# METL_HARDENING is 0. A binary whose export runs this line built every
+# METL_ASSERT that way.
+STRIPPED_ASSERT = "#define METL_ASSERT(expr) (false ?"
+ASSERT_CALL = re.compile(r"\bMETL_ASSERT\s*\(")
+
+
+def without_stripped_asserts(text, source_lines):
+    """`text` without the branches of its METL_ASSERT lines, when `text` is
+    the export of a binary built at METL_HARDENING 0. There METL_ASSERT is
+    the stripped `false ? ... : ...`: one folded pair (#363) in the same
+    position as a checking build's real pair, so merged with it by position
+    it read as the check's untaken side having run -- the zero-capacity
+    event_dispatcher's assert, which never passes, read as passed. The
+    stripped form checks nothing, so its branches say nothing. METL_HARDEN is
+    the same expansion at every level and is kept."""
+    config = "include/metl/config.hpp"
+    stripped = [number for number, line in enumerate(source_lines(config), 1)
+                if line.startswith(STRIPPED_ASSERT)]
+    ran, path = False, None
+    for raw in text.splitlines():
+        if raw.startswith("SF:"):
+            path = raw[3:]
+        elif path == config and raw.startswith("DA:"):
+            line, count = raw[3:].split(",")[:2]
+            ran = ran or (int(line) in stripped and count not in ("0", "-"))
+    if not ran:
+        return text
+    out, path = [], None
+    for raw in text.splitlines():
+        if raw.startswith("SF:"):
+            path = raw[3:]
+        elif raw.startswith("BRDA:"):
+            number = int(raw[5:].split(",", 1)[0])
+            lines = source_lines(path)
+            if number <= len(lines) and ASSERT_CALL.search(lines[number - 1]):
+                continue
+        out.append(raw)
+    return "\n".join(out) + "\n"
+
+
 def export_each(build_dir, binaries, profdata, cov, mcdc):
     """Per binary, with only its own profile: the include/metl lcov and, with
     `mcdc`, mcdc_shown(), both without its unused records (unused_records).
@@ -1144,7 +1201,7 @@ def measure(build_dir, cxx_flags, profdata, cov, mcdc=False):
     exported = export_each(build_dir, test_binaries(build_dir), profdata, cov, mcdc)
     if exported is None:
         return None
-    lcov, differing = lcov_merge([lcov for lcov, _ in exported])
+    lcov, differing = lcov_merge([without_stripped_asserts(lcov, source_lines) for lcov, _ in exported])
     return lcov, differing, [shown for _, shown in exported] if mcdc else None, built.stdout
 
 
