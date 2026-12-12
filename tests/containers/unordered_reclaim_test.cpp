@@ -172,5 +172,42 @@ int main() {
     CHECK(g_moves > before);
   }
 
+  // ---------------------------------------------------------------------
+  // The threshold itself: "past one eighth" of the table. Erase always leaves
+  // a tombstone, and nothing is inserted between the erases, so after t
+  // erases the table holds exactly t. kCapacity 32 gives 64 buckets: 8
+  // tombstones must not rebuild on the next new key, 9 must.
+  // ---------------------------------------------------------------------
+  static_assert(
+      metl::static_unordered_set<counted_key, kCapacity, counted_hash, counted_equal>::bucket_count == 64,
+      "the threshold below is worked out for 64 buckets");
+  for (std::uint32_t tombstones = 8; tombstones <= 9; ++tombstones) {
+    const bool rebuild = tombstones == 9;
+    {
+      metl::static_unordered_set<counted_key, kCapacity, counted_hash, counted_equal> set;
+      for (std::uint32_t k = 0; k < kLive; ++k) {
+        (void)set.try_emplace(counted_key{k});
+      }
+      for (std::uint32_t k = 0; k < tombstones; ++k) {
+        CHECK(set.erase(counted_key{k}));
+      }
+      const std::size_t before = g_moves;
+      CHECK(set.try_emplace(counted_key{1000}).second);
+      CHECK_EQ(g_moves > before + 1, rebuild);
+    }
+    {
+      metl::static_unordered_map<counted_key, std::uint32_t, kCapacity, counted_hash, counted_equal> map;
+      for (std::uint32_t k = 0; k < kLive; ++k) {
+        (void)map.try_emplace(counted_key{k}, k);
+      }
+      for (std::uint32_t k = 0; k < tombstones; ++k) {
+        CHECK(map.erase(counted_key{k}));
+      }
+      const std::size_t before = g_moves;
+      CHECK(map.try_emplace(counted_key{1000}, 1000u).second);
+      CHECK_EQ(g_moves > before + 1, rebuild);
+    }
+  }
+
   return metl_test::exit_code();
 }

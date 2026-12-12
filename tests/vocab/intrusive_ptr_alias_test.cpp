@@ -37,6 +37,31 @@ struct slot {
   }
 };
 
+struct observer;
+
+// What an observer checks while it is being destroyed, owned by the test
+// block, so no static holds a stack address.
+struct watch {
+  metl::intrusive_ptr<observer>* watched;
+  observer* expected;
+  int checks;
+  int matched;
+};
+
+// Checks what `watched` holds while it is being destroyed: by then the
+// pointer that released it must already show its new value (#755).
+struct observer final : metl::intrusive_ref_counter<observer, metl::refcount_kind::non_atomic> {
+  explicit observer(watch& w) noexcept : w_(&w) {}
+  ~observer() {
+    if (w_->watched != nullptr) {
+      ++w_->checks;
+      w_->matched += (w_->watched->get() == w_->expected) ? 1 : 0;
+    }
+  }
+
+  watch* w_;
+};
+
 }  // namespace
 
 int main() {
@@ -102,6 +127,35 @@ int main() {
     p = alias;
     CHECK_EQ(node::destroyed, 0);
     CHECK_EQ(p->use_count(), 1u);
+  }
+
+  // The destructor of the released object sees the pointer's new value, on
+  // reset, copy assignment and move assignment: ptr_ is stored first.
+  {
+    watch w{nullptr, nullptr, 0, 0};
+    slot<observer> first_slot;
+    slot<observer> second_slot;
+    slot<observer> third_slot;
+    metl::intrusive_ptr<observer> p(first_slot.make(w), metl::retain_ref);
+    w.watched = &p;
+
+    w.expected = nullptr;
+    p.reset();  // destroys the first object
+    CHECK_EQ(w.checks, 1);
+
+    p = metl::intrusive_ptr<observer>(first_slot.make(w), metl::retain_ref);
+    metl::intrusive_ptr<observer> replacement(second_slot.make(w), metl::retain_ref);
+    w.expected = replacement.get();
+    p = replacement;  // destroys the first object again
+    CHECK_EQ(w.checks, 2);
+    replacement.reset();  // p keeps the second object alive
+
+    metl::intrusive_ptr<observer> moved(third_slot.make(w), metl::retain_ref);
+    w.expected = moved.get();
+    p = static_cast<metl::intrusive_ptr<observer>&&>(moved);  // destroys the second object
+    CHECK_EQ(w.checks, 3);
+    CHECK_EQ(w.matched, 3);
+    w.watched = nullptr;  // p's own destructor runs while p is going away
   }
 
   return metl_test::exit_code();

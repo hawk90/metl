@@ -31,9 +31,61 @@ struct tracker {
 int tracker::constructions = 0;
 int tracker::destructions = 0;
 
+// A ring that has wrapped and is not full: head_ is not slot 0, so a copy or
+// move that walked the storage in physical order instead of from the front
+// would come out rotated (#755).
+using wrapped_ring = metl::ring_buffer<int, 4>;
+
+wrapped_ring make_wrapped() {
+  wrapped_ring r;
+  for (int v : {0, 0, 1, 2}) {
+    r.push_back(v);
+  }
+  r.pop_front();
+  r.pop_front();
+  r.push_back(3);  // logical 1 2 3, stored in slots 2 3 0
+  return r;
+}
+
+bool holds_1_2_3(const wrapped_ring& r) {
+  return r.size() == 3 && r[0] == 1 && r[1] == 2 && r[2] == 3;
+}
+
+int copies_and_moves_keep_logical_order() {
+  const wrapped_ring source = make_wrapped();
+  if (!holds_1_2_3(source)) {
+    return 1;
+  }
+  const wrapped_ring copied(source);
+  if (!holds_1_2_3(copied)) {
+    return 2;
+  }
+  wrapped_ring copy_assigned;
+  copy_assigned = source;
+  if (!holds_1_2_3(copy_assigned)) {
+    return 3;
+  }
+  wrapped_ring moved_from = make_wrapped();
+  const wrapped_ring moved(static_cast<wrapped_ring&&>(moved_from));
+  if (!holds_1_2_3(moved)) {
+    return 4;
+  }
+  wrapped_ring move_source = make_wrapped();
+  wrapped_ring move_assigned;
+  move_assigned = static_cast<wrapped_ring&&>(move_source);
+  if (!holds_1_2_3(move_assigned)) {
+    return 5;
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main() {
+  if (const int failed = copies_and_moves_keep_logical_order(); failed != 0) {
+    return 30 + failed;
+  }
+
   metl::ring_buffer<int, 3> buffer;
   if (!buffer.empty() || buffer.capacity() != 3) {
     return 1;
