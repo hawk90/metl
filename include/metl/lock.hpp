@@ -159,6 +159,11 @@ struct null_lock {
 ///          sequence, using it does not compile. See `METL_HAS_IRQ_MASKING`.
 /// @warning Masks *all* maskable interrupts, including the highest-priority
 ///          ones, so it adds directly to worst-case interrupt latency.
+/// @warning Masks the **calling core only**. On a multi-core Cortex-M, such as
+///          the dual Cortex-M0+ of an RP2040, it compiles and is real, yet does
+///          not stop the other core: data shared between cores needs a
+///          cross-core lock (the RP2040's hardware spinlocks, or the SDK's
+///          critical section) as the `Lock` policy instead.
 /// @pre Privileged execution: Handler mode, or Thread mode with
 ///      `CONTROL.nPRIV` clear. Unprivileged code, such as an RTOS task under an
 ///      MPU, executes `CPSID` as a no-op without a fault, so the lock masks
@@ -284,7 +289,9 @@ class scoped_lock {
 /// @tparam T Guarded value type.
 /// @tparam Lock Lock policy; defaults to `irq_lock`, the correct choice for
 ///         ISR↔main-loop sharing on a single-core MCU, from privileged code
-///         only (see `irq_lock`).
+///         only (see `irq_lock`). On a multi-core Cortex-M such as the RP2040
+///         the default compiles but guards one core only: data the other core
+///         touches needs a cross-core lock policy.
 ///
 /// Progress guarantee: whatever `Lock` and the caller's lambda provide. With
 /// `irq_lock` and a bounded body it is blocking-bounded, which is acceptable

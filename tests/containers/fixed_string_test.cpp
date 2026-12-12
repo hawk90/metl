@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <type_traits>
 #include <unordered_map>
@@ -198,6 +199,19 @@ int main() {
   popped.pop_back();
   if (!popped.empty() || popped.c_str()[0] != '\0') {
     return 28;
+  }
+
+  // swap moves the terminator too. assign("ab") over "abcdef" leaves "def"
+  // past the terminator; after the swap that storage holds "WXYZ", and the
+  // byte after it must be the terminator, not the stale 'e' (#755).
+  {
+    metl::fixed_string<8> shorter("abcdef");
+    shorter.assign("ab");
+    metl::fixed_string<8> longer("WXYZ");
+    shorter.swap(longer);
+    if (std::strcmp(shorter.c_str(), "WXYZ") != 0 || std::strcmp(longer.c_str(), "ab") != 0) {
+      return 29;
+    }
   }
 
   return 0;

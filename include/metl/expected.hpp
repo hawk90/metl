@@ -900,8 +900,8 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// @brief A fixed-storage value-or-error result type (in-place, no heap).
 ///
 /// Holds either a value `T` or an error `E` in an internal union; it never
-/// allocates. Copyable when both `T` and `E` are, but never *trivially* copyable
-/// (user-provided copy constructor and destructor).
+/// allocates. Copyable when both `T` and `E` are, and trivially copyable and
+/// trivially destructible when both are.
 /// @par Constant initialization
 /// The default, value, error, `unexpected` and in-place constructors are
 /// constant-evaluable in every standard, C++17 included, whenever the
@@ -909,13 +909,14 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// one is then constant-initialized (it can be declared `constinit`), so nothing
 /// that runs before `main()` sees it before its constructor ran.
 ///
-/// Since C++20 an expected is also a literal type: a constant expression can
-/// create one, read it through the observers (`has_value`, `operator*`,
-/// `operator->`, `value`, `error`, `value_or`, `error_or`) and destroy it, so a
-/// function returning one, such as `try_parse_uint`, runs at compile time. In
-/// C++17 it is not: its destructor cannot be `constexpr` there. The monadic
-/// operations (`and_then`, `transform`, `or_else`, `transform_error`) are
-/// constant-evaluable from C++20 too, when their callable is. In every standard
+/// When `T` and `E` are trivially destructible an expected is a literal type in
+/// every standard: a constant expression can create one, such as a call to
+/// `try_parse_uint`, and test it with `has_value` or `operator bool`. Reading
+/// it through the other observers (`operator*`, `operator->`, `value`, `error`,
+/// `value_or`, `error_or`) is constant-evaluable from C++20, where an expected
+/// of any `T` and `E` is a literal type. The monadic operations (`and_then`,
+/// `transform`, `or_else`, `transform_error`) are constant-evaluable from C++20
+/// too, when their callable is. In every standard
 /// the copy and move constructors, assignment, `emplace` and `swap` are not.
 /// @par Reference invalidation
 /// A reference to the value or the error stays valid until that member ends:
@@ -1893,7 +1894,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   /// @param f Callable `() -> U` (U may be void); called only on success.
   // transform: F() -> U  =>  expected<U, E>. (U may be void.)
   template <typename F>
-  METL_NODISCARD auto transform(F&& f) & {
+  METL_NODISCARD constexpr auto transform(F&& f) & {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
     if constexpr (std::is_void_v<result_value_t>) {
       if (holds_value()) {
@@ -1912,7 +1913,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   }
 
   template <typename F>
-  METL_NODISCARD auto transform(F&& f) const& {
+  METL_NODISCARD constexpr auto transform(F&& f) const& {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
     if constexpr (std::is_void_v<result_value_t>) {
       if (holds_value()) {
@@ -1931,7 +1932,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   }
 
   template <typename F>
-  METL_NODISCARD auto transform(F&& f) && {
+  METL_NODISCARD constexpr auto transform(F&& f) && {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
     if constexpr (std::is_void_v<result_value_t>) {
       if (holds_value()) {
@@ -1950,7 +1951,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   }
 
   template <typename F>
-  METL_NODISCARD auto transform(F&& f) const&& {
+  METL_NODISCARD constexpr auto transform(F&& f) const&& {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
     if constexpr (std::is_void_v<result_value_t>) {
       if (holds_value()) {

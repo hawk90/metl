@@ -515,7 +515,9 @@ class optional : detail::optional_base<T> {
   ///       `o.emplace(o->member)`): when engaged and `T` is move constructible,
   ///       the new value is built before the old one is destroyed, at the cost
   ///       of one move. A throwing constructor then leaves
-  ///       the old value in place.
+  ///       the old value in place; a throwing move into the storage, after the
+  ///       old value is destroyed, leaves the optional empty, as a throwing
+  ///       constructor leaves `std::optional::emplace`.
   template <typename... Args>
   T& emplace(Args&&... args) {
     if constexpr (std::is_move_constructible_v<T>) {

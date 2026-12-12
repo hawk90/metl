@@ -201,7 +201,7 @@ int main() {
     return 9;
   }
 
-  // Two macros in same scope should both fire (unique names via __COUNTER__).
+  // Two macros in same scope should both fire (each named after its own line, __LINE__).
   {
     METL_SCOPE_EXIT(++g_cleanup_count);
     METL_SCOPE_EXIT(++g_cleanup_count);

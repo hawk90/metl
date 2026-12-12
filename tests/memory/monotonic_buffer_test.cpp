@@ -68,5 +68,17 @@ int main() {
     return 7;
   }
 
+  // The last byte can be handed out, and nothing after it: a request that
+  // fills the buffer exactly succeeds, one more byte does not (#755).
+  {
+    metl::monotonic_buffer<32> exact;
+    if (exact.try_allocate(32, 1) == nullptr || exact.used() != 32) {
+      return 20;
+    }
+    if (exact.try_allocate(1, 1) != nullptr || exact.used() != 32) {
+      return 21;
+    }
+  }
+
   return 0;
 }

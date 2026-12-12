@@ -71,6 +71,19 @@ struct int_greater {
   bool operator()(int a, int b) const noexcept { return a > b; }
 };
 
+// Transparent comparator that orders ints by their tens digit when one side
+// is a `decade`: a heterogeneous key that matches several elements (#755).
+struct decade {
+  int tens;
+};
+struct by_decade {
+  using is_transparent = void;
+
+  bool operator()(int a, int b) const noexcept { return a < b; }
+  bool operator()(int a, decade b) const noexcept { return a / 10 < b.tens; }
+  bool operator()(decade a, int b) const noexcept { return a.tens < b / 10; }
+};
+
 }  // namespace
 
 int main() {
@@ -317,6 +330,26 @@ int main() {
     to = std::move(from);
     if (to.size() != 2 || to.nth(0).value != 1 || to.nth(1).value != 2) {
       return 45;
+    }
+  }
+
+  // A heterogeneous equal_range returns every element the key matches, not
+  // just the first (#755).
+  {
+    metl::flat_set<int, 8, by_decade> s;
+    for (int k : {5, 10, 11, 12, 20}) {
+      if (!s.try_emplace(k).second) {
+        return 46;
+      }
+    }
+    const auto range = s.equal_range(decade{1});
+    if (range.second - range.first != 3 || *range.first != 10 || *range.second != 20) {
+      return 47;
+    }
+    const auto& cs = s;
+    const auto crange = cs.equal_range(decade{1});
+    if (crange.second - crange.first != 3) {
+      return 48;
     }
   }
 

@@ -217,7 +217,9 @@ int main() {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
     metl::static_unordered_set<int, 4, identity_hash> s;
-    // bucket_count == 8, these all start at bucket 0.
+    // bucket_count == 8: multiples of it, which the identity hash alone would
+    // all start at bucket 0. After hash_mix most still collide (0, 8 and 24 in
+    // bucket 0 with a 64-bit size_t; 16 starts at bucket 5).
     if (!s.try_emplace(0).second || !s.try_emplace(8).second || !s.try_emplace(16).second ||
         !s.try_emplace(24).second) {
       return 20;

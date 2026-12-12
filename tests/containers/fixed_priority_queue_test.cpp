@@ -62,6 +62,12 @@ struct sign_less {
   bool operator()(int lhs, int rhs) const noexcept { return sign != 0 ? lhs < rhs : lhs > rhs; }
 };
 
+// A comparator with state: `max_first == true` orders as a max-heap.
+struct direction {
+  bool max_first = true;
+  bool operator()(int a, int b) const noexcept { return max_first ? a < b : a > b; }
+};
+
 }  // namespace
 
 int main() {
@@ -259,6 +265,28 @@ int main() {
     queue.pop();
     CHECK(queue.empty());
     CHECK(heap_ordered(queue, std::less<int>{}));
+  }
+
+  // swap exchanges the comparators with the elements, as CHOOSING.md says:
+  // each queue keeps popping in the order its elements were heaped by (#755).
+  {
+    metl::fixed_priority_queue<int, 4, direction> max_queue(direction{true});
+    metl::fixed_priority_queue<int, 4, direction> min_queue(direction{false});
+    for (int v : {2, 9, 5}) {
+      max_queue.push(v);
+      min_queue.push(v);
+    }
+    max_queue.swap(min_queue);
+    CHECK_EQ(max_queue.top(), 2);  // now holds the min-heap and its comparator
+    CHECK_EQ(min_queue.top(), 9);
+    max_queue.push(1);
+    min_queue.push(10);
+    CHECK_EQ(max_queue.top(), 1);
+    CHECK_EQ(min_queue.top(), 10);
+    max_queue.pop();
+    min_queue.pop();
+    CHECK_EQ(max_queue.top(), 2);
+    CHECK_EQ(min_queue.top(), 9);
   }
 
   return metl_test::exit_code();

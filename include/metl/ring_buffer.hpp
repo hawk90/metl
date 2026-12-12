@@ -12,8 +12,9 @@
 ///
 /// Every position is index arithmetic on a ring, so nothing is shifted and the cost
 /// does not depend on how full the buffer is. `push_overwrite` on a full buffer
-/// destroys the oldest element and constructs the new one in its place -- still a
-/// fixed number of steps, plus `~T()`.
+/// builds the new element aside, destroys the oldest and moves the new one into
+/// its place (a `T` that cannot move is constructed in place instead) -- still a
+/// fixed number of steps, plus one move and `~T()`.
 ///
 /// Single-threaded: this type does not synchronise. For a byte stream across an ISR
 /// boundary, use `metl::spsc_byte_ring`.

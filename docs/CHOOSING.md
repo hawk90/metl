@@ -12,11 +12,11 @@ CI-run example behind each one.
 **The one rule that applies almost everywhere:** an operation that can run out
 of capacity comes in two forms. `X(...)` treats "full" as a programming error and
 asserts; `try_X(...)` reports it by return value and leaves the container exactly
-as it was. Every `try_X` is `[[nodiscard]]`. Three plain names still report
-until 2.0.0: `event_dispatcher::subscribe` returns an empty `optional` when full,
-the same as `try_subscribe`, and `arena_allocator::allocate` and
-`monotonic_buffer::allocate` return null. With exceptions enabled and a throwing
-constructor, `mpmc_queue::try_emplace` consumes its arguments even when full.
+as it was. Every `try_X` is `[[nodiscard]]`. `event_dispatcher::subscribe`,
+`arena_allocator::allocate` and `monotonic_buffer::allocate` predate the rule
+and follow it since 2.0: they assert, and their `try_` forms report. With
+exceptions enabled and a throwing constructor, `mpmc_queue::try_emplace`
+consumes its arguments even when full.
 Full statement:
 [SCOPE.md §9](SCOPE.md#9-the-recoverable-api-contract).
 
@@ -112,7 +112,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
 | `static_unordered_map`, `static_unordered_set` | lookups; assigning to an existing key; **`erase`** (only the erased element) | inserting a **new** key: **all iterators, pointers and references** -- the tombstone rebuild runs there. This is the open-addressing rule (`absl::flat_hash_map`, `boost::unordered_flat_map`); node-based `std::unordered_map` keeps references across a rehash, these tables cannot. `clear`: all. With exceptions on, a hasher that throws during the rebuild empties the table: all. |
 | `ring_buffer`, `fixed_deque` | pointers and references to an element, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
-| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). |
+| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a comparator, move or `erase_if` predicate that throws clears `fixed_priority_queue`: all. |
 
 Copy, move and swap work element by element, because each container holds its
 elements inline:
@@ -134,7 +134,7 @@ all three have, as the unordered containers do.
 |---|---|---|
 | Whole objects, one producer, one consumer | [`spsc_queue<T, N>`](../include/metl/spsc_queue.hpp) | Nothing beyond C++17 atomics — the default |
 | **Bytes**, with a pointer a peripheral can fill | [`spsc_byte_ring<N>`](../include/metl/spsc_byte_ring.hpp) | Same; see the driver section |
-| A compound operation to be atomic (`if (!full) push`) | [`guarded<T, Lock>`](../include/metl/lock.hpp) with `irq_lock` | Single core: this is the correct ISR↔main lock. There is deliberately **no spin_lock** |
+| A compound operation to be atomic (`if (!full) push`) | [`guarded<T, Lock>`](../include/metl/lock.hpp) with `irq_lock` | Single core: this is the correct ISR↔main lock. On a multi-core Cortex-M (RP2040) `irq_lock` masks the calling core only; data the other core touches needs a cross-core lock as the policy. There is deliberately **no spin_lock** |
 | Many producers or many consumers | [`fixed_queue<T, N>`](../include/metl/fixed_queue.hpp) wrapped in `guarded<..., irq_lock>` | Masking interrupts; works on Cortex-M0 too |
 | One shared word (a flag) | [`atomic_ref<T>`](../include/metl/atomic_ref.hpp) | `load` / `store` only. Its read-modify-write operations (`fetch_add`, CAS) are lock-free retry loops: **not** for ISR↔main on one core |
 

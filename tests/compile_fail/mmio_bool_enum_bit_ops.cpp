@@ -1,4 +1,4 @@
-// EXPECT-ERROR: mmio bit operations need an unsigned integer T
+// EXPECT-ERROR: mmio bit operations need an integer or enum T
 //
 // An enum with a bool underlying type is a register type for read and write,
 // as bool is. The bit helpers check the underlying type, not the enum: on bool

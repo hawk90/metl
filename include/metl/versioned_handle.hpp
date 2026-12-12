@@ -68,8 +68,10 @@ inline constexpr issued_handle_t issued_handle{};
 /// @brief `{index, generation}` packed into one unsigned integer.
 ///
 /// @tparam Tag Phantom type that keeps handles from different containers from
-///         mixing. `handle_pool` passes itself, so a handle from one pool will
-///         not compile against another. Costs nothing at runtime.
+///         mixing. `handle_pool` passes itself, so a handle from a pool of
+///         another type (another `T`, `Capacity` or `GenT`) does not compile
+///         against it; two pools of the same type accept each other's handles
+///         (see `handle_pool`). Costs nothing at runtime.
 /// @tparam IndexT Unsigned integer holding the slot index (low bits).
 /// @tparam GenT Unsigned integer holding the generation counter (high bits).
 ///

@@ -58,6 +58,14 @@ METL_DETAIL_ABI_BEGIN
 /// reference, including one from `top()`, is invalid after either. `clear`
 /// invalidates all.
 ///
+/// @par Exceptions
+/// With exceptions enabled, if the comparator, an element move or `erase_if`'s
+/// predicate throws during `push`, `emplace`, their `try_` forms, `pop` or
+/// `erase_if`, the heap order can no longer be trusted, so the queue is cleared
+/// before the exception propagates: it is empty, not out of order. A predicate
+/// that throws on the first element clears every element. This is the rule
+/// `flat_map` and `flat_set` follow.
+///
 /// @tparam T Element type. Must be move-constructible and move-assignable: a heap
 ///           has to move elements between slots to restore its invariant.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).

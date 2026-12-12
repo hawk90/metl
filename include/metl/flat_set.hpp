@@ -12,8 +12,8 @@
 ///   | `erase(iterator)` | wait-free, bounded by `Capacity` moves |
 ///   | `erase_if` | wait-free, bounded by `Capacity` erases, each bounded by `Capacity` moves |
 ///   | `clear`, iteration, destructor | wait-free, bounded by `size()` |
-///   | copy (construct and assign) | wait-free, `size()` inserts at the end, each `floor(log2(Capacity)) + 2`
-///   comparisons | | `swap` | wait-free, bounded by the larger `size()` |
+///   | copy and move (construct and assign) | wait-free, `size()` copies or moves, no comparisons |
+///   | `swap` | wait-free, bounded by the larger `size()` |
 ///
 /// Storage is one sorted array, so lookup is a binary search and modification
 /// shifts the tail to keep it sorted. Both bounds are compile-time known. The

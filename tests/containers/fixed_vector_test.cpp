@@ -1,5 +1,7 @@
 #include "metl_check.hpp"
 
+#include <string>
+
 #include <metl/fixed_vector.hpp>
 
 namespace {
@@ -494,6 +496,22 @@ int main() {
     CHECK(shorter != longer);
     const metl::fixed_vector<int, 8> same{1, 2};
     CHECK(shorter == same);
+  }
+
+  // erase(first, first) on a non-trivial T changes nothing. Without the
+  // empty-range early return every later element is move-assigned onto
+  // itself, which empties a std::string (#755).
+  {
+    metl::fixed_vector<std::string, 4> v;
+    v.push_back(std::string(40, 'a'));
+    v.push_back(std::string(40, 'b'));
+    v.push_back(std::string(40, 'c'));
+    const auto it = v.erase(v.begin() + 1, v.begin() + 1);
+    CHECK(it == v.begin() + 1);
+    CHECK_EQ(v.size(), 3u);
+    CHECK(v[0] == std::string(40, 'a'));
+    CHECK(v[1] == std::string(40, 'b'));
+    CHECK(v[2] == std::string(40, 'c'));
   }
 
   return metl_test::exit_code();
