@@ -7,6 +7,336 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-alpha.3] - 2026-12-13
+
+**Highlights.** The third 2.0 pre-release: the API vocabulary. The associative
+containers speak std's: `find` returns an iterator (the pointer form is
+`find_value`), and `try_emplace` / `emplace` return `std::pair<iterator, bool>`.
+`fixed_string(const char*)` and the fixed-extent `span` constructors are
+explicit, as std's are. `optional` and `expected` follow std's converting,
+explicit and assignment rules, and `<metl/type_traits.hpp>` keeps only
+`storage_for` and `remove_cvref_t`. Types that something else holds by address
+(`event_dispatcher`, `fsm`, `coro::stepper`, `coro::protothread`) can no longer
+be copied or moved. A pre-release now has its own ABI namespace. 2.0 is not
+final: alpha.4 takes the remaining decisions that would break after 2.0.
+
+**Upgrading from 2.0.0-alpha.2.** Most changes here are source breaks that fail
+to compile. Four compile and behave differently; their entries say so:
+
+- `span` CTAD from a `std::array` deduces a fixed extent;
+- `fsm` reads its tables by reference, so a table changed or destroyed after
+  construction is seen as it is at each dispatch;
+- assigning an `unexpected` to an `expected` whose `T` is built from anything
+  stores the error, as std does;
+- `coro::stepper` given a `step()` result outside `step_result`.
+
+Rebuild everything: alpha.3's
+ABI namespace is `metl::v2::alpha3_...`, so an object built against alpha.2
+no longer links with one built against alpha.3, instead of linking and
+disagreeing about return types.
+
+### Added
+
+- `ring_buffer`, `fixed_deque`, `static_unordered_map` and `static_unordered_set`: iterators of two different containers compare unequal, as pointers into two arrays do (#780). The behaviour is unchanged; it is now stated in each header and pinned by a test. The standard leaves this comparison undefined.
+
+### Changed
+
+- `event_dispatcher::subscribe` asserts when the dispatcher is full and returns the `listener_id`
+  itself (#155); `try_subscribe` keeps the `optional`, and its `nullopt` now means only "full". Both
+  assert on an empty listener, which `subscribe` used to report as `nullopt`, the same as full.
+  Breaking, loudly: `if (id)`, `id.value()`, `*id` and `id.has_value()` on `subscribe`'s result no
+  longer compile. Not caught by the compiler: code that passed a listener that may be empty to
+  `try_subscribe`, and took `nullopt` for "nothing subscribed", now stops at the assert; test the
+  listener first. Where `METL_ASSERT` is compiled out, `subscribe` on a full dispatcher or with an
+  empty listener gives the invalid id and stores nothing. Upgrading from 1.x: write `try_subscribe`
+  where full is recoverable, keep `subscribe` where it is a bug.
+- **Breaking (source):** `fixed_string(const char*)` is `explicit` (#161), and `fixed_string(std::nullptr_t)` is deleted. A literal no longer converts on its own, so a too-long literal passed for a `fixed_string<4>` parameter cannot hide its assert in the call. Each of these now fails to compile: `f("abc")` for a `fixed_string` parameter, `fixed_string<8> s = "abc";`, `s = "abc";`, `return "abc";` from a function returning `fixed_string` (or `optional<fixed_string>` / `expected<fixed_string, E>`, which convert only where `T` does), a literal in a brace-initialized aggregate member (`record r{"abc"};`), and `fixed_string<8> s(nullptr);` or `s(0)`, which stopped at the null check at run time. The same holds where a container takes a `fixed_string` element or key by value: `fixed_vector<fixed_string<8>>::try_insert(pos, "abc")`, `ring_buffer<...>::try_push_back("abc")`, and `find`, `contains` or `erase` with a literal on `flat_map`, `flat_set` or `static_unordered_map` keyed by `fixed_string`. The emplace forms (`try_emplace("abc", 1)`, `emplace`) still build the element in place and compile. Write `fixed_string<8>("abc")`, `fixed_string<8> s("abc");` or `s.assign("abc")`; for lookups, pass `fixed_string<8>("abc")`, or key a `flat_map` with `std::less<>` to look up a literal directly. Comparisons with text (`s == "abc"`, `"abc" < s`) are unchanged: they read the literal in place.
+- **Breaking (source):** `span`'s fixed-extent constructors follow std::span's `explicit(extent != dynamic_extent)` (#161). A `span<T, N>` from a pointer and count, an iterator pair, a container of run-time size (such as `fixed_vector`), or a dynamic `span<T>` must be spelled out: `span<int, 4>(v)`. Those only check the size at run time, and passing one for a `span<int, 4>` parameter used to compile and assert. A `std::array` is checked at compile time instead: `std::array<int, 3>` no longer converts to `span<int, 4>` at all, and a matching one still converts implicitly. As in std::span, only `std::array` has a static size: any other container, even one that specializes `std::tuple_size`, takes the run-time path. C arrays are unchanged.
+- **Breaking (source), silent:** CTAD from a `std::array` deduces its size as the extent, as std::span's guides do: `metl::span(arr)` for a `std::array<int, 3>` is `span<int, 3>`, no longer `span<int>`. It still converts implicitly to `span<int>`, but code that depends on the deduced type changes without an error: overload resolution between `f(span<int>)` and `f(span<int, 3>)` now picks the second, `if constexpr (S::extent == dynamic_extent)` takes the other branch, `sizeof` of the span shrinks to one pointer, and `as_bytes` returns a fixed-extent span. Code that names the old type, or assigns a dynamic span to the deduced variable, stops compiling. Write `metl::span<int>(arr)` to keep the dynamic extent.
+- **Breaking (source):** `fixed_vector::try_insert` (all four overloads) and positional `try_emplace` return `bool` instead of an iterator, like every other sequence container's `try_` form (#161). The iterator could not mark a refusal: an empty count or range insert at `end()` succeeds and returned `end()` too, so `== v.end()` read it as a failure. Comparing the result with `end()` now fails to compile on clang and GCC (a `bool` does not compare with a pointer), which is the point; under GCC's `-fpermissive` it is only a warning, so build without it while migrating. `if (v.try_insert(...))`, true even on failure before (a non-null pointer), is now correct, and so changes meaning silently, towards correct. A discarded result still compiles and does what it did. To migrate: `if (v.try_insert(p, x) == v.end())` becomes `if (!v.try_insert(p, x))`; for the iterator, take the index first, `auto i = p - v.begin();`, and use `v.begin() + i` after a successful insert.
+- **Breaking (source):** `find` returns an iterator on `flat_map`, `flat_set`, `static_unordered_map` and `static_unordered_set`, or `end()` for an absent key, as std's containers do (#162). `s.find(k) != s.end()` now answers correctly on all four. On `flat_set` it used to be true for every key, because `find` returned `nullptr` and the iterator was a pointer (#641). The pointer form is now `find_value`, on the two maps. `find_iterator` is gone; `find` is that function now. `lookup_table` has no iterators, so its `find` is renamed `find_value` too. Every old use fails to compile; none changes meaning silently (a probe of 30 idioms × 4 containers × clang/GCC × C++17/20 found none). To migrate:
+
+  | before | after |
+  |---|---|
+  | `if (auto* v = m.find(k)) use(*v);` | `if (auto* v = m.find_value(k)) use(*v);` |
+  | `m.find(k) != nullptr`, `s.find(k) != nullptr` | `m.contains(k)`, `s.contains(k)` |
+  | `const auto* p = s.find(k); use(*p);` (a set) | `auto it = s.find(k); if (it != s.end()) use(*it);` |
+  | `m.find_iterator(k)` | `m.find(k)` |
+  | `table.find(k)` (`lookup_table`) | `table.find_value(k)` |
+
+  On Cortex-M, `find_value` and `contains` cost the same as the old pointer `find` or less (local ARM GCC 16.2 and clang 23, `-Os`). `find(k) != end()` costs 4 to 14 bytes more per call site, because it loads the size to form `end()`.
+- **Breaking (source):** the iterator of `flat_map` and `flat_set` is a class, not a pointer. It is the same size and has the same operations, and it is a contiguous iterator in C++20. It no longer converts to or from a pointer: use `&*it` or `it.operator->()` for the address, and `begin() + n` for a position. `erase` no longer checks that a position lies on an element boundary, because only a pointer cast could make one that does not. It still checks that the position is one of this container's elements. Dropping the check makes `erase_if` on the flat containers 20 to 24 bytes smaller on Cortex-M.
+  An expression that changes a flat container and also reads its `end()`, such as `m.erase(it) == m.end()`, has no defined evaluation order. With a pointer iterator, GCC and clang happened to read `end()` after the erase. Now `==` is a function call, and GCC on x86-64 evaluates its arguments right to left: it reads the old `end()`, and the comparison is false. Read `end()` in a separate statement.
+- **Breaking (source):** `try_emplace`, `emplace` and `try_insert_or_assign` on `flat_map`, `flat_set`, `static_unordered_map` and `static_unordered_set` return `std::pair<iterator, bool>`, as std's do (#162). The old `bool` could not tell "already present" from "full". Now:
+  - a new key gives `{iterator to it, true}`;
+  - a present key gives `{iterator to the element already there, false}`, and is found even when the container is full;
+  - a new key with no room gives `{end(), false}` from the `try_` forms. `emplace` asserts instead, as before.
+
+  `try_insert_or_assign`'s `bool` now means what std's does: "inserted rather than assigned". It used to mean "it fit", which was also true for an assignment; an assignment now gives `{iterator, false}`. `insert_or_assign` still returns a reference.
+
+  Every old use as a `bool` or a reference fails to compile. Only a discarded result still compiles, such as `(void)m.try_emplace(k, v);` or `m.emplace(k, v);`, and it does what it did, except that `emplace` of a present key on a flat container no longer asserts (below). That is from a probe of 22 idioms × 2 containers × clang/GCC × C++17/20. To migrate:
+
+  | before | after |
+  |---|---|
+  | `if (m.try_emplace(k, v))` | `if (m.try_emplace(k, v).second)` |
+  | `if (!m.try_insert_or_assign(k, v))` (full) | `if (m.try_insert_or_assign(k, v).first == m.end())` |
+  | `auto& e = m.emplace(k, v);` | `auto& e = *m.emplace(k, v).first;` |
+  | `m.try_emplace(k, v); auto* p = m.find_value(k);` | `auto [it, inserted] = m.try_emplace(k, v);` |
+
+  Measured on Cortex-M with ARM GCC 14.2, the compiler CI uses, at `-Os` on M0 to M7:
+  - Where the insert is inlined into the caller, which is usual when a container is filled from one or two places, the pair costs nothing. Three inlined inserts in one function cost 0 to 4 bytes less than before. The size probe shrinks by 4 to 8 bytes on M3, M4 and M7. On M0 it grows by 24 bytes, because Thumb-1 has eight low registers and the iterator held across the loop spills to the stack.
+  - Where the insert stays out of line, a call site that reads only `.second` costs 8 to 12 bytes more, because a pair comes back through memory.
+  - A call site that goes on to use the element saves the second lookup. That is 10 to 14 bytes on `flat_map` and 34 to 36 on `static_unordered_map`.
+  - A translation unit holding those call sites and the insert code they use is 20 to 28 bytes larger on `flat_map`, and between 6 bytes smaller and 4 bytes larger on `static_unordered_map`.
+- **Changed:** `emplace` on `flat_map` and `flat_set` with a key that is already present returns the element there, as the unordered containers already did. It used to trip an assertion. The unordered containers' `emplace` now finds the key and its slot in one probe sequence instead of two.
+- `fixed_function` and `fixed_any_invocable` reject a callable larger than `Capacity` at compile time
+  (#164). The converting constructors and `operator=` leave overload resolution, as they already did
+  for an over-aligned callable, so `std::is_constructible`, `std::is_convertible` and
+  `std::is_assignable` answer false; `assign` `static_assert`s with the reason. `try_assign` is
+  removed; `fits<F>` answers "does it fit" as a constant. Breaking, loudly: `try_assign` calls no
+  longer compile, and neither does converting from a larger-capacity wrapper, even an empty one. The
+  error for `f = big{}` is "no viable overloaded '='"; call `assign` to see why. Before, `f = big{}`
+  asserted, and at `METL_HARDENING=0` silently kept the old target.
+- `fsm` references its transition and hook tables instead of copying them (#164): a `static const`
+  table now stays in flash only, and `sizeof(fsm)` shrinks. On Cortex-M4 (ARM GCC 14, one-byte state
+  and event types) `fsm<S, E, 4>` goes from 56 to 12 bytes and `fsm<S, E, 4, 2, 2>` from 100 to 16.
+  The tables must outlive the machine. A temporary table no longer compiles (`{}` for a zero-length
+  hook table still does), and clang warns about a returned machine that refers to a local table.
+  Silent: a table that dies first through a reference passed along, or a table changed after
+  construction, compiles as before; the machine now reads the table as it is at each dispatch. The
+  constructor without hook tables no longer exists for a machine with hooks: it used to leave the hooks
+  empty. The initial state's entry hook never runs: a machine starts in it.
+- `event_dispatcher::listener_id` is opaque (#164): only the dispatcher makes a valid one, a
+  default-constructed id is the invalid id (it was uninitialised), and ids compare with `==` / `!=`.
+  Breaking, loudly: `id.value` and `listener_id{n}` no longer compile.
+- `coro::scheduler::attach_protothread` and `try_attach_protothread` require a `noexcept` `run()` (#164).
+  A `run()` that may throw no longer compiles. `run()` still returns true when done, and a class with a
+  `bool run()` that does not derive from `coro::protothread` still attaches.
+- `coro::scheduler::detach` and `is_attached` take the task by reference (#164). `detach(&task)` returned
+  false, and left the task attached, for `struct T : other, stepper`. A task attached with
+  `attach_stepper` or `attach_protothread` is now found by the object itself or by its `stepper` or
+  `protothread` base; `attach_protothread` stores the `protothread` subobject, as `attach_stepper`
+  stores the `stepper` one. The pointer forms are renamed `detach_raw(void*)` and
+  `is_attached_raw(void*)`. Breaking, loudly: `detach(&task)` and `detach(pointer)` no longer compile.
+  Not caught by the compiler: a task attached with `attach(&task, fn)` must be detached with
+  `detach_raw(&task)`; `detach(task)` looks at the `stepper` or `protothread` subobject and returns false
+  when that base is not the first one. A class derived from both `stepper` and `protothread` no longer
+  compiles as a task.
+- **Breaking (source):** `metl::monotonic_buffer` (including `monotonic_buffer<0>`) is no longer
+  copyable or movable (#165), as `arena_allocator` and the pools already are. A copy duplicated the
+  bytes, but every pointer already handed out still pointed into the source, so a `reset()` of one
+  buffer left the other's objects untracked. Copying, assigning, or returning a named buffer now fails
+  to compile; returning a temporary (`return monotonic_buffer<64>{};`) still compiles, since
+  C++17 makes no copy or move there. Keep one buffer and pass it by reference.
+- **Breaking (source):** `metl::atomic_ref<T>`'s `exchange`, `compare_exchange_weak`,
+  `compare_exchange_strong` and `fetch_*` no longer compile when
+  `std::atomic<T>::is_always_lock_free` is false (#166). They used to compile to
+  `__atomic_*` library calls, which bare metal lacks or implements with a lock an
+  ISR can deadlock against. On ARMv6-M (Cortex-M0/M0+) that is every `T`; on
+  ARMv7-M an 8-byte `T`. `load` and `store` are unchanged.
+- **Breaking (warning):** `atomic_ref::compare_exchange_weak` and
+  `compare_exchange_strong` are `METL_NODISCARD`. A discarded result now warns.
+- **Breaking:** the `metl/bit.hpp` functions (`popcount`, `countl_zero`, `bit_width`,
+  ...) and `metl/endian.hpp`'s `byteswap`, `to_/from_little_endian` and
+  `to_/from_big_endian` no longer take `bool`, `char`, `wchar_t`, `char16_t` or
+  `char32_t` (#167), as `format`/`parse` already refuse them. `popcount(true)` and
+  `byteswap(u'a')` compiled. Plain `char` is unsigned on ARM, so `popcount('a')`
+  compiled there and not on x86. Cast to the integer type you mean, such as
+  `std::uint16_t` for a UTF-16 code unit. `std::byteswap` still takes them. C++20's
+  `char8_t` is still taken, as by `format`/`parse`.
+- **Breaking:** `bitfield::insert`, `encode` and `encode_enum` no longer compile when
+  they are constant-evaluated (`constexpr`, `constinit`, a template argument) with a
+  value wider than the field (#167). `constexpr auto w = bitfield<4, 3>::insert(0, 9);`
+  silently wrote field value 1 (word 16). At run time a too-wide value is still masked,
+  with no check and no code-size cost, at every hardening level. A namespace-scope
+  `const` (not `constexpr`) word with a too-wide initializer still compiles, but is then
+  initialized at run time, masked, instead of at compile time; declare register
+  constants `constexpr`. New `bitfield::fits(v)` tests a run-time value first.
+- **Breaking:** `crc8`, `crc16` and `crc32` no longer take a `char*` or `const char*`
+  (#167). The NUL scan read past an unterminated buffer. Give the length, through the
+  new `constexpr` `crcN(const char* text, std::size_t length, params)` overload.
+  `crcN(nullptr, 0)` still means the `const void*` overload.
+- **Fixed:** a `char[N]`, string literals included, is checksummed up to its first NUL
+  and never past N. A terminated array gives the same result as before
+  (`crc32("123456789")` is still `cbf43926`); an unterminated one used to read past
+  its end. This is text, not a buffer: a `char` array with a NUL inside stops there,
+  so `crc32(frame)` and `crc32(frame, sizeof frame)` differ. Checksum binary data as a
+  `span<const std::uint8_t>`. A `volatile char` array is not taken, as before.
+- **Breaking:** `fnv1a_hash` no longer hashes a `char*` or `const char*` (#167), for
+  the same reason. Hash a `span<const char>`, a `fixed_string` or a `char[N]`. A
+  transparent lookup with a `char*` key no longer compiles.
+- **Breaking:** `mmio_register`, `mmio_ptr`, `read_once` and `write_once` refuse a `T`
+  wider than `std::uintptr_t` (#167). On a 32-bit core a 64-bit `T` or a `double` was
+  two bus accesses (`ldrd` on Cortex-M4; two `ldr`, high word first, on Cortex-M0),
+  so a latching 64-bit timer tore silently, against the header's one-access promise.
+  Access the halves as two word registers.
+- **Breaking (source):** `event_dispatcher`, `fsm`, `coro::stepper` and `coro::protothread` are neither copyable nor movable (#319). Something else holds each one's address, or each one holds delegates bound to its owner:
+  - a copied `event_dispatcher` kept the listeners the source later unsubscribed, and its ids named unrelated listeners on the other copy;
+  - a copied or moved `fsm` kept calling hooks bound to the original owner;
+  - a moved task left the scheduler pointing at the old object (heap-use-after-free) and resumed twice from the same point.
+
+  Code that copies or moves one, or a class holding one, no longer compiles; nothing changes silently. To migrate, construct the object where it is used (static storage, or a member of an object that does not move), and pass it by reference.
+- `METL_ASSERT`, `METL_HARDEN` and `METL_PANIC` are expressions (`cond ? fail() : void()`) instead of
+  `do { ... } while (false)` statements, so they can also appear where an expression is needed. Their behaviour, and the code they
+  generate on Cortex-M, are unchanged. The reason is coverage: the constant `while (false)` read as an
+  untaken branch on every check in lcov exports (#363).
+- `span`'s `begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin` and `crend`, and `fixed_vector::as_span`, are now `METL_NODISCARD`, like every other observer (#545). Calling one as a statement does nothing, so a call that drops the result now warns; it is not an error unless you build with `-Werror`. Nothing else changes.
+- **Breaking (source, rare):** `expected<T, E>` has std's converting constructor `template <class U = remove_cv_t<T>> expected(U&&)`, explicit exactly when `U` converts to `T` only explicitly (#561). It replaces the `expected(const T&)` and `expected(T&&)` pair. `return "abc";` now compiles for an `expected<fixed_string<8>, E>`, as does `return s;` from a `std::string` into `expected<std::string_view, E>`, and `expected<E2, G> e(1);` for an explicit `E2(int)`. As in std, it is never chosen for an `unexpected<G>` itself, the tags, the same `expected`, or an `expected<bool, E>` built from another `expected`. A class derived from `unexpected<G>` or from the `expected` is taken as the value, also as in std; before, it became the error or the copy. Measured with ARM GCC 14.2 at `-Os`: a probe of existing spellings is byte-identical on M0-M7; `return "abc";` is 12-24 bytes smaller than `return fixed_string<8>("abc");`, since the value is built in place. What else changes:
+  - `std::is_convertible_v<const char*, expected<std::string, E>>` becomes true, so an overload set that relied on it not converting (an `f(...)` fallback, an `if constexpr` on the trait) can pick a different branch.
+  - A narrowing conversion into the value now happens inside the header, as with `std::expected`. Examples: `expected<std::uint8_t, E> e = x;` for an `int x`, `= 300`, or `return x;`. With the header on a system include path (`-isystem`, the default for a `find_package` consumer), GCC's and Clang's `-Wconversion` warnings, GCC's `-Woverflow` and Clang's constant-conversion warning no longer fire for it: 3 warnings before, 0 after. With `-I` they point into `expected.hpp`. Convert at the call site (`static_cast<std::uint8_t>(x)`) where the narrowing matters.
+  - `expected<T, E>` with `T` an `unexpected<G>`, `in_place_t` or `unexpect_t` (cv-qualified or not) no longer compiles, as std mandates. Such a `T` made the constructor ambiguous between value and error: `expected<unexpected<int>, int> e = u;` held the value before, and with the converting constructor it would silently have held the error instead.
+- **Changed:** `expected` and `expected<void, E>` are `[[nodiscard]]` as classes (#561), so a call whose `expected` result is dropped, such as `write_register(v);` returning `expected<void, E>`, now warns on GCC and Clang. A warning, not an error, unless the build uses `-Werror`; write `(void)write_register(v);` to drop it on purpose. Returning an `expected` by reference does not warn. Clang also warns on a statement that only constructs a temporary `expected`; GCC does not.
+- **Breaking (source):** `optional`'s converting constructor from a `U`, and `expected`'s (and `expected<void, E>`'s) constructors from `const unexpected<G>&` and `unexpected<G>&&`, are now explicit exactly when the conversion is, as in `std` (#561). `metl::optional<E> o = 1;`, `return 1;` from a function returning `optional<E>`, and passing `1` to an `optional<E>` parameter no longer compile when `E(int)` is explicit; they used to call it silently. Write `metl::optional<E> o(1);` or `return metl::optional<E>(1);`. Assignment goes the same way, as in `std`: `o = 1;` into an `optional<E>` and `e = metl::unexpected(3);` into an `expected<T, E>` no longer compile when `E(int)` is explicit; write `o = E(1);` or `o.emplace(1);`. A type whose conversion operator is explicit (`explicit operator int()`) no longer converts into an `optional<int>` either, by initialization or assignment. The same goes for `return metl::unexpected(3);` into an `expected<T, E>` whose `E(int)` is explicit. Conversions that are implicit (`optional<long> o = 1;`, a `const char*` into `optional<std::string_view>`) still compile. The two forms are SFINAE overloads in every standard, so the class has one definition under C++17 and C++20. Code that chose between overloads by whether such a conversion was implicit can now pick a different one; see the probe in the pull request.
+- **Breaking (source):** `optional<T>` is copy-assignable only when `T` is copy-constructible and copy-assignable, and move-assignable only when `T` is move-constructible and move-assignable, as `std::optional` (#561). `optional<const int>` and an `optional` of a type with a deleted assignment used to be assignable by destroying the value and building a new one; `a = b;` and `a = 4;` on them no longer compile. Use `a.emplace(*b)`, or `a.reset()` then `emplace`. `expected<const T, E>` was already not assignable, so the two now agree. A struct holding an `optional<const T>` loses its defaulted assignment with it. No assignment that still compiles changes meaning, but the traits do: `std::is_copy_assignable_v` and `std::is_move_assignable_v` of such an `optional` become false. Code that branches on them takes its other path: `flat_map` and `flat_set` move such elements by destroying and constructing instead of assigning (same final contents), and `spsc_queue`, `mpmc_queue` and `fixed_priority_queue` now reject them with a `static_assert`.
+- **Changed:** the default template argument of `optional<T>`'s converting constructor and value assignment is `std::remove_cv_t<T>` instead of `T`, as LWG 3886 changed `std::optional` and as `expected` has it (#561). A braced list for an `optional<const T>`, as in `optional<const M> o({1, 2});`, now builds an `M` and moves it in instead of copying it: 1 move, 0 copies, as libstdc++ does. Other spellings are unaffected.
+- **Breaking (ABI):** a pre-release now opens its own ABI namespace: 2.0.0-alpha.3 puts everything in `metl::v2::alpha3_h<level>_noexc<0|1>_tabi<0|1>`, and a release, 2.0.0 included, will use the name without the `alpha3_` prefix (#717). Code still names `metl::fixed_vector`, so source is unaffected. An object built against one pre-release, such as a prebuilt SDK, now fails to link with an object built against another or against the release, and the undefined symbol names the pre-release. Before, the two linked and ran each other's code, because pre-releases change return types and a return type is not part of a mangled name. alpha.1 and alpha.2 were cut without a prefix, so their names are the release's: rebuild everything built against them.
+- **Breaking:** `flat_map::value_type` and `static_unordered_map::value_type` hold a
+  `const Key`, as `std::map`'s does. `it->key = k` compiled and broke the order or
+  the bucket, so a later `find` missed the element (#722); it no longer compiles.
+  `it->value = v`, structured bindings and `erase_if` predicates that take
+  `value_type&` or `auto&` still work, but cannot write the key. `value_type` is no
+  longer assignable, so code that copies elements out and assigns them back
+  (`std::sort`, `std::swap` on elements) fails to compile.
+- **Breaking:** the key type must be copy constructible. A move-only key, such as
+  `std::unique_ptr`, compiled before and is now rejected by a `static_assert`:
+  relocating an element copies its const key.
+- **Changed:** elements are relocated by construct-then-destroy, so `flat_map`'s
+  insert and erase, both maps' `swap` and move operations, and the unordered
+  tombstone rebuild copy the key (`const Key&&` binds to the copy constructor).
+  `std::move(it->key)` copies too, and leaves the element findable; before, it
+  emptied the key in place and a later `find` missed it. For a trivially copyable
+  key, such as an integer or `metl::fixed_string`, nothing else changes but the
+  speed of `flat_map`'s insert shift: per element, 6 instructions instead of 10 on
+  Cortex-M3, M4 and M7, and 12 instead of 11 on Cortex-M0 (ARM GCC 14, `-Os`,
+  `u32` keys and values). For a key whose copy can throw, such as `std::string`:
+  - the maps' move constructor, move assignment and `swap`, and `flat_map::erase`,
+    are no longer `noexcept`, so `std::vector` of such maps copies them when it
+    grows;
+  - `flat_map` insert and erase can throw part-way through the shift, and then
+    empty the map, as `std::flat_map` does;
+  - `static_unordered_map` never reclaims its tombstones, so misses get slower
+    under erase/insert churn (lookups stay bounded by the bucket count).
+- **Changed:** `swap` no longer calls the elements' own `swap`; it relocates both
+  elements through a temporary. The free `swap` overloads are declared when the
+  mapped type is move constructible and the comparator (hasher, key comparison)
+  is swappable, which is what member `swap` needs.
+- **Breaking:** `flat_set` and `static_unordered_set` elements are read-only, as in
+  `std::set`: `iterator` is now `const_iterator`, `nth()` returns `const Key&`, and
+  `erase_if` hands its predicate a `const Key&`. Writing an element through an
+  iterator (`*s.begin() = k`) compiled and broke the order or the bucket, so a later
+  `find` missed it (#722). Such code no longer compiles: erase the element and
+  insert the new key instead. A predicate that takes `Key&` must take `const Key&`
+  or `auto&`.
+- **Breaking (source):** `optional<T>` rejects `T` = `in_place_t` or `nullopt_t` (any cv), and
+  `optional::or_else` requires its callable to return the same `optional` type, as `std::optional`
+  mandates (#749). Both used to compile and give the wrong engagement: `transform` with a function
+  returning `nullopt` gave an EMPTY `optional<nullopt_t>` although the source was engaged and the
+  function ran, and on an empty `optional<optional<int>>` an `or_else` returning an empty
+  `optional<int>` gave an ENGAGED outer optional. A fallback of another optional type, such as an
+  `optional<int>` for an `optional<long>`, no longer compiles either; return `optional<long>` from
+  it. Each of these now fails to compile; none changes meaning silently.
+- `coro::stepper` keeps the last `step()` result instead of two flags (#780). `poll()` is 16-18 bytes smaller on Cortex-M; layout is unchanged. **Silently alters** a `step()` that returns a value outside `step_result` (for example `static_cast<step_result>(7)`): it used to mean "keep going" and now finishes the task, with `is_done()` true and `is_error()` false.
+- `static_unordered_map` and `static_unordered_set`: `end()` and `find_iterator` no longer scan for an occupied slot when they build their iterator. The slot is already known: the found one, or the end. On Cortex-M (local ARM GCC 16.2, `-Os`), a loop over a whole table is 30 to 42 bytes smaller per use and `erase_if` is 12 to 20 bytes smaller. A full walk of a 16-slot table runs 18 to 30% fewer instructions (QEMU). Behaviour is unchanged.
+- `contains` no longer goes through `find`. It tests the found index directly. On `flat_map` and `flat_set` this is 4 to 10 bytes smaller per call site, on GCC and clang alike. On the unordered containers it is 0 to 8 bytes smaller on GCC, except two of seven M0 cells, which are 4 bytes larger. On clang it is unchanged.
+
+### Removed
+
+- **Breaking (source):** `<metl/type_traits.hpp>` now declares only `metl::storage_for<T>` and `metl::remove_cvref_t<T>` (#561). The 49 other public names are removed: the aliases of `<type_traits>` (`metl::enable_if_t`, `metl::decay_t`, `metl::is_same_v`, `metl::conjunction`, ... use `std::` instead), `metl::aligned_storage_t<T>` (use `metl::storage_for<T>`; its signature never matched `std::aligned_storage_t<Len, Align>`), `metl::is_constructible_v<T>` and `metl::is_constructible_from_v<T, Args...>` (use `std::is_constructible_v<T, Args...>`; METL's took one argument), and `metl::is_detected`/`is_detected_v` (no std equivalent in C++17; copy the four-line detection idiom). Every old use fails to compile; none changes meaning, since each removed alias named the same std entity.
+- **Breaking (source):** `metl::unexpected::value()` is removed (#561). It was a legacy alias of `error()`, which is the only accessor `std::unexpected` has. Replace `u.value()` with `u.error()`. Every old use fails to compile; none changes meaning. `make_unexpected` stays.
+
+### Fixed
+
+- `fixed_string` compared with a `char[N]` or `const char[N]` reads it up to its first NUL and never
+  past N, as `fnv1a_hash` already hashed it (#726). A heterogeneous lookup with an unterminated
+  fixed-width field key (`static_unordered_map<fixed_string<7>, V, N, fnv1a_hash, std::equal_to<>>`,
+  `flat_map<..., std::less<>>`) read one past the array and could miss the key. A terminated array
+  and a string literal compare as before.
+- **Breaking (source):** the comparisons with C text now take exactly a `const char*`, a `char*` or
+  a `char` array. A class that only converts to `const char*` no longer compares with a
+  `fixed_string`; convert it explicitly. Comparing with `nullptr` or `0` no longer compiles; it
+  tripped `METL_HARDEN` at run time before.
+- **Breaking (source):** `new T[n]` and `delete[] p` on a `coro::stepper` or a type derived from it
+  no longer compile, as the scalar `new T` and `delete p` already did not (#742). They went
+  through the global `operator new[]` and `operator delete[]`, so a stepper could be put on the
+  heap after all, and the image linked the heap the header says it keeps out. Placement
+  `::new (p) T[n]` still works.
+- A `coro::scheduler` round run from inside a task's poll (`run_once` called from a poll) leaves out
+  every task whose poll is still running: the task that called it, and any task an outer round is
+  polling (#743). It polled them again, entering a protothread's `run()` while its continuation
+  was mid-update. A task that detached and attached itself before running the round is left out
+  too. The nested round does not count those tasks in its result; the outer round polls them as
+  usual. `deadline_scheduler` already never entered a task twice.
+- `scope_exit`'s move constructor follows P0052, as its converting constructor already did (#744):
+  it moves the callable only when that cannot throw, and copies it otherwise, so a throw leaves the
+  source armed with its callable intact. It used to move regardless, and a throwing move left the
+  source armed with a moved-from callable, which its destructor then ran. The move constructor is
+  `noexcept` when the callable's move or copy is.
+- **Breaking (source):** a `scope_exit` over a callable that can only be moved, by a move that can
+  throw, has no move constructor, as in P0052: nothing could be built from it safely. A guard
+  built in place (`auto g = make_scope_exit(...)`) is not moved and is unaffected.
+- `arena_allocator::try_emplace`, `object_pool::try_emplace` and `handle_pool::try_emplace`: a
+  constructor that resets or rewinds the arena, or clears the pool, no longer frees the object
+  being built (#745). The arena handed its storage to the next allocation while it was live and
+  never ran its destructor; the pools ran `~T()` on the half-built object and returned a pointer
+  or handle to a free slot. A reset or rewind from the constructor now stops at the object being
+  built, as one from a destructor does (#572), and `clear()` passes over it and ends every other
+  object. While its constructor runs, an `object_pool` object is not yet `contains`-ed.
+- `object_pool::clear`, `handle_pool::clear` and both pools' destructors destroy an object that a
+  destructor emplaces while they run (#746). They made one pass, so an object emplaced into a slot
+  the pass had already cleared survived `clear()` and was never destroyed when the pool itself was.
+  The passes now repeat until one finds nothing live; a destructor that always emplaces another
+  never lets them return, as with `fixed_vector::clear`.
+- Assigning an `unexpected<G>` to an `expected<T, E>` always assigns the error, as for
+  `std::expected` (#747). For a `T` built from anything (`std::any`, a type with a template
+  constructor), a non-const lvalue `unexpected` or a `const` rvalue one picked the value assignment
+  and left the expected holding a value. A `const` lvalue and a non-const rvalue were already right.
+  **Silent change, towards correct:** such code now compiles the same and stores the error. A `T`
+  that cannot be built from an `unexpected` is not affected.
+- An `expected` switch that throws and cannot be undone stops at `METL_HARDEN` instead of throwing
+  on with a destroyed member (#748). That is when the move that puts the old member back throws
+  too (both `T` and `E` with a move that can throw, or a same-state `emplace` whose type's move
+  throws twice), or when a non-movable member's constructor throws in a same-state `emplace`. The
+  exception used to leave the expected holding neither member: its destructor stopped later at
+  `METL_HARDEN`, or, with trivially destructible members, nothing stopped and `error()` with
+  `METL_ASSERT` stripped read a destroyed object. A single throw is still undone as before.
+  `std::expected` rejects these types at compile time instead; METL keeps accepting them, so
+  `-fno-exceptions` builds, where none of this can happen, keep assignment and `emplace`.
+- `flat_map` and `static_unordered_map`: `try_emplace`, `emplace`, `insert_or_assign` and `try_insert_or_assign`
+  direct-initialize the mapped value of a new element, as their `std::is_constructible`
+  constraint and `std::map` say (#750). They built it with braces, so a narrowing value
+  (`flat_map<int, std::uint8_t, 4>::try_emplace(1, 5)`) failed to compile on clang and warned on
+  GCC, and a mapped type with an `explicit` constructor passed the constraint and then failed
+  inside the header. A narrowing value now draws a consumer's `-Wconversion`, as a narrowing key
+  already did.
+- `static_unordered_map` accepts a mapped type that can neither copy nor move (#751). Its
+  tombstone rebuild was chosen at run time, so the code that moves elements was compiled for
+  every mapped type; it is now left out at compile time, as the header already said, and such a
+  map reuses tombstones without reclaiming them. `static_unordered_set` still needs a movable key:
+  it converts the key into a local first (#178).
+- `flat_set` move assignment is `noexcept` whenever the key's move constructor is (and the
+  comparator's move assignment), as its move constructor and `flat_map`'s move assignment are
+  (#752). It also required a nothrow move *assignment* of the key, which it never performs.
+- `span`'s iterator-pair constructor accepts an end pointer that is less qualified than the element
+  type, as `std::span` does: `span<const int>(p, p + 3)` with an `int* p`, and
+  `span<const int>(v.begin(), v.end())` on a `fixed_vector<int>` (#753). It required exactly `T*`.
+- **Breaking (source):** the pointer-and-count and iterator-pair constructors refuse a pointer to
+  a derived class, as `std::span` does (#761). `span<Base>(derived_ptr, 3)` compiled and indexed by
+  `sizeof(Base)` through `Derived` elements, so `s[1]` read the middle of `derived_ptr[0]`. The
+  array, container and span constructors already refused it. Other conversions to `T*` (`nullptr`,
+  a class with `operator T*`) still reach the count form.
+- The four `expected<void, E>::transform` overloads are `constexpr`, as the other monadic
+  operations already were, so they can run in a constant expression from C++20 (#754).
+- `mmio_reg` / `mmio_ptr` bit operations on a floating-point or pointer register now fail with
+  the same static_assert as a `bool` register, naming the problem, instead of a raw operator error
+  deep inside the header. Signed integer registers keep working (#754).
+- `fixed_vector`'s `operator<=>` is no longer marked `constexpr`: it could never be evaluated in a
+  constant expression. Calls at run time are unchanged (#754).
+- Doc comments that no longer matched the code are corrected: `flat_map` / `flat_set` copy, move
+  and swap costs, `expected` triviality and literal-type rules, `fixed_function` over-aligned or
+  throwing-move callables and copy assignment, `versioned_handle` tags, `ring_buffer`
+  `push_overwrite`, `fixed_vector` invalidation, `optional::emplace`, `fixed_priority_queue`
+  clear-on-throw and the `irq_lock` core scope (#754).
+
 ## [2.0.0-alpha.2] - 2026-11-23
 
 **Highlights.** The second 2.0 pre-release: triviality and layout. `optional`
