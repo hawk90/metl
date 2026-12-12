@@ -1,3 +1,5 @@
+#include <cstdint>
+
 #include <metl/fixed_stack.hpp>
 
 namespace {
@@ -7,6 +9,17 @@ namespace {
 // compile time and has no default constructor.
 int g_copies = 0;
 int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
 
 struct copy_counted {
   int value;
@@ -134,6 +147,27 @@ int main() {
     m.pop();
     if (m.top().value != 1) {
       return 12;
+    }
+  }
+
+  // Over-aligned elements, and capacity 1 pushing and popping (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_stack<over_aligned, 2> s;
+    (void)s.push(over_aligned{1, {}});
+    (void)s.push(over_aligned{2, {}});
+    if (!on_64(&s.top())) {
+      return 13;
+    }
+    metl::fixed_stack<int, 1> one;
+    for (int k = 0; k < 3; ++k) {
+      if (!one.try_push(k) || one.try_push(k) || one.top() != k) {
+        return 14;
+      }
+      one.pop();
+    }
+    if (!one.empty()) {
+      return 15;
     }
   }
 

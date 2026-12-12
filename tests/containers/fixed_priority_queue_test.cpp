@@ -3,6 +3,7 @@
 #include "metl_check.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <new>
 #include <type_traits>
@@ -15,6 +16,21 @@ namespace {
 // compile time and has no default constructor.
 int g_copies = 0;
 int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator<(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value < b.value;
+}
 
 struct copy_counted {
   int value;
@@ -358,6 +374,20 @@ int main() {
     CHECK_EQ(q.top().value, 8);
     q.pop();
     CHECK_EQ(q.top().value, 7);
+  }
+
+  // Over-aligned elements start on their alignment after the heap moves them.
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_priority_queue<over_aligned, 4> q;
+    const int keys[] = {3, 1, 4};
+    for (int k : keys) {
+      q.push(over_aligned{k, {}});
+    }
+    CHECK(on_64(&q.top()));
+    q.pop();
+    CHECK(on_64(&q.top()));
+    CHECK_EQ(q.top().value, 3);
   }
 
   return metl_test::exit_code();

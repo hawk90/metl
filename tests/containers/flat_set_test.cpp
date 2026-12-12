@@ -11,6 +11,21 @@ namespace {
 // An element whose move constructor may throw (it never does), with a live
 // count. Erasing from the middle then relocates through the guarded path, or
 // without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator<(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value < b.value;
+}
+
 struct live_throwing_move {
   static int live;
   int value;
@@ -466,6 +481,23 @@ int main() {
   }
   if (live_throwing_move::live != 0) {
     return 57;
+  }
+
+  // Over-aligned keys start on their alignment after an insert shifts them.
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::flat_set<over_aligned, 4> s;
+    const int keys[] = {3, 1, 2};
+    for (int k : keys) {
+      if (!s.try_emplace(over_aligned{k, {}}).second) {
+        return 59;
+      }
+    }
+    for (const over_aligned& e : s) {
+      if (!on_64(&e)) {
+        return 60;
+      }
+    }
   }
 
   return 0;

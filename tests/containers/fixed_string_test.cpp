@@ -220,5 +220,19 @@ int main() {
     }
   }
 
+  // Capacities 0 and 1 (#776): c_str() is terminated, the NUL sits at index
+  // Capacity when full, and an append that does not fit is refused.
+  {
+    metl::fixed_string<0> none;
+    if (none.size() != 0 || none.c_str()[0] != '\0' || none.try_append("a") || none.c_str()[0] != '\0') {
+      return 31;
+    }
+    metl::fixed_string<1> one;
+    if (!one.try_append("a") || one.try_append("b") || one.size() != 1 || one.c_str()[0] != 'a' ||
+        one.c_str()[1] != '\0') {
+      return 32;
+    }
+  }
+
   return 0;
 }

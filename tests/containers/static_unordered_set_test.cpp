@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <type_traits>
 
@@ -30,6 +31,24 @@ inline bool cstr_equal(const char* a, const char* b) noexcept {
 
 // A hasher that may throw (it never does). The in-place rebuild then takes its
 // guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
+
+inline bool operator==(const over_aligned& a, const over_aligned& b) noexcept {
+  return a.value == b.value;
+}
+struct over_aligned_hash {
+  std::size_t operator()(const over_aligned& o) const noexcept { return static_cast<std::size_t>(o.value); }
+};
+
 struct may_throw_hash {
   std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
 };
@@ -450,6 +469,22 @@ int main() {
     for (int k = 6; k < 12; ++k) {
       if (!s.contains(k)) {
         return 34;
+      }
+    }
+  }
+
+  // Over-aligned keys start on their alignment in every slot (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::static_unordered_set<over_aligned, 4, over_aligned_hash> s;
+    for (int k = 0; k < 4; ++k) {
+      if (!s.try_emplace(over_aligned{k, {}}).second) {
+        return 35;
+      }
+    }
+    for (const over_aligned& e : s) {
+      if (!on_64(&e)) {
+        return 36;
       }
     }
   }

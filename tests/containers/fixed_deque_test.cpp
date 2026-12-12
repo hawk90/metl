@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdint>
 #include <type_traits>
 
 #include <metl/fixed_deque.hpp>
@@ -10,6 +11,17 @@ namespace {
 // compile time and has no default constructor.
 int g_copies = 0;
 int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
 
 struct copy_counted {
   int value;
@@ -188,6 +200,24 @@ int main() {
     (void)m.push_back(move_only_value(2));
     if (m.front().value != 1 || m.back().value != 2) {
       return 19;
+    }
+  }
+
+  // Over-aligned elements stay on their alignment after the ring wraps (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_deque<over_aligned, 3> d;
+    for (int k = 0; k < 3; ++k) {
+      (void)d.push_back(over_aligned{k, {}});
+    }
+    d.pop_front();
+    d.pop_front();
+    (void)d.push_back(over_aligned{3, {}});
+    (void)d.push_front(over_aligned{4, {}});  // slots now wrap both ways
+    for (const over_aligned& e : d) {
+      if (!on_64(&e)) {
+        return 20;
+      }
     }
   }
 

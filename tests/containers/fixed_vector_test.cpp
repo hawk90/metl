@@ -1,5 +1,6 @@
 #include "metl_check.hpp"
 
+#include <cstdint>
 #include <string>
 
 #include <metl/fixed_vector.hpp>
@@ -11,6 +12,17 @@ namespace {
 // compile time and has no default constructor.
 int g_copies = 0;
 int g_live = 0;
+
+// An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
+// Every slot must start on a 64-byte boundary, wherever it sits (#776).
+struct alignas(64) over_aligned {
+  int value;
+  unsigned char pad[60];
+};
+static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_aligned layout");
+inline bool on_64(const void* p) {
+  return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
+}
 
 struct copy_counted {
   int value;
@@ -603,6 +615,35 @@ int main() {
     CHECK_EQ(v.size(), 2u);
     CHECK_EQ(v[0].value, 0);
     CHECK_EQ(v[1].value, 2);
+  }
+
+  // Over-aligned elements start on their alignment (#776).
+  {
+    // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
+    static metl::fixed_vector<over_aligned, 4> v;
+    for (int k = 0; k < 3; ++k) {
+      (void)v.emplace_back(over_aligned{k, {}});
+    }
+    for (const over_aligned& e : v) {
+      CHECK(on_64(&e));
+    }
+  }
+  // Capacity 1 (#776): insert at begin and at end, erase, swap. Assigning its
+  // own range stops, as at any capacity: self_range_test.
+  {
+    metl::fixed_vector<int, 1> v;
+    (void)v.insert(v.begin(), 5);
+    CHECK_EQ(v.size(), 1u);
+    CHECK_EQ(v[0], 5);
+    (void)v.erase(v.begin());
+    CHECK(v.empty());
+    (void)v.insert(v.end(), 6);
+    CHECK_EQ(v[0], 6);
+    metl::fixed_vector<int, 1> other;
+    (void)other.emplace_back(7);
+    v.swap(other);
+    CHECK_EQ(v[0], 7);
+    CHECK_EQ(other[0], 6);
   }
 
   return metl_test::exit_code();
