@@ -30,6 +30,13 @@ constexpr bool pinned_v = !std::is_copy_constructible_v<metl::monotonic_buffer<C
 static_assert(pinned_v<32>, "monotonic_buffer must not be copyable or movable");
 static_assert(pinned_v<0>, "monotonic_buffer<0> keeps the general buffer's interface");
 
+#if !METL_NO_EXCEPTIONS
+struct throws_on_build {
+  explicit throws_on_build(int) { throw 1; }
+  int payload[4];
+};
+#endif
+
 }  // namespace
 
 int main() {
@@ -79,6 +86,42 @@ int main() {
       return 21;
     }
   }
+
+  // Padding alone can exceed what is left while the bytes would still fit
+  // (#770). The storage is aligned to max_align_t, so after one byte reaching
+  // that alignment again takes alignof(max_align_t) - 1 bytes of padding, more
+  // than the buffer of half that holds.
+  {
+    constexpr std::size_t align = alignof(std::max_align_t);
+    metl::monotonic_buffer<align / 2> small;
+    if (small.try_allocate(1, 1) == nullptr || small.remaining() != align / 2 - 1) {
+      return 30;
+    }
+    if (small.try_allocate(1, align) != nullptr || small.used() != 1) {
+      return 31;
+    }
+  }
+
+#if !METL_NO_EXCEPTIONS
+  // A throwing constructor propagates, and the bytes it was given stay used
+  // until reset, as the header says (#770).
+  {
+    metl::monotonic_buffer<64> keeps;
+    bool threw = false;
+    try {
+      (void)keeps.try_emplace<throws_on_build>(1);
+    } catch (int) {
+      threw = true;
+    }
+    if (!threw || keeps.used() < sizeof(throws_on_build)) {
+      return 32;
+    }
+    keeps.reset();
+    if (keeps.used() != 0) {
+      return 33;
+    }
+  }
+#endif
 
   return 0;
 }

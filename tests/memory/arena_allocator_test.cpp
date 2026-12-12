@@ -46,6 +46,23 @@ struct record_mirror {
 
 constexpr std::size_t record_size = sizeof(record_mirror);
 
+// Move-only, and counts the objects that still own a resource: a moved-from
+// one owns nothing, so each resource is released exactly once (#770).
+int g_owned = 0;
+struct move_only_owner {
+  bool owns;
+  move_only_owner() : owns(true) { ++g_owned; }
+  move_only_owner(move_only_owner&& other) noexcept : owns(other.owns) { other.owns = false; }
+  move_only_owner(const move_only_owner&) = delete;
+  move_only_owner& operator=(const move_only_owner&) = delete;
+  move_only_owner& operator=(move_only_owner&&) = delete;
+  ~move_only_owner() {
+    if (owns) {
+      --g_owned;
+    }
+  }
+};
+
 }  // namespace
 
 int main() {
@@ -214,6 +231,26 @@ int main() {
     CHECK(none.try_allocate(8) == nullptr);
     CHECK(none.empty());
     CHECK_EQ(none.remaining(), std::size_t{0});
+  }
+
+  // A move-only element is built from an rvalue, and a rewind past it
+  // destroys it once (#770).
+  {
+    metl::arena_allocator<256> owner_arena;
+    const auto owner_start = owner_arena.mark();
+    {
+      move_only_owner source;
+      move_only_owner* placed =
+          owner_arena.try_emplace<move_only_owner>(static_cast<move_only_owner&&>(source));
+      CHECK(placed != nullptr);
+      CHECK(placed->owns);
+      CHECK(!source.owns);
+      CHECK_EQ(g_owned, 1);
+    }
+    CHECK_EQ(g_owned, 1);  // the moved-from source owned nothing
+    owner_arena.rewind(owner_start);
+    CHECK_EQ(g_owned, 0);
+    CHECK(owner_arena.empty());
   }
 
   return metl_test::exit_code();
