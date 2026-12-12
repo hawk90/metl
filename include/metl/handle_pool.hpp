@@ -171,10 +171,21 @@ class handle_pool_core {
 
   /// Destroys every live object and frees every slot. All outstanding handles
   /// become stale.
+  ///
+  /// An object a destructor emplaces is destroyed too: the passes repeat until
+  /// one finds nothing live, so a destructor that always emplaces another
+  /// never lets it return, as with `fixed_vector::clear`. An object whose
+  /// constructor is still running is not live yet, and stays (see
+  /// `try_emplace`).
   void clear() noexcept {
-    for (size_type i = 0; i < Capacity; ++i) {
-      if ((generation_[i] & generation_type{1}) != 0) {
-        release(i);
+    bool ended = true;
+    while (ended) {
+      ended = false;
+      for (size_type i = 0; i < Capacity; ++i) {
+        if ((generation_[i] & generation_type{1}) != 0) {
+          release(i);
+          ended = true;
+        }
       }
     }
   }

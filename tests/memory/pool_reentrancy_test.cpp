@@ -14,6 +14,9 @@
 //   * all three: a constructor that reset the arena or cleared the pool freed
 //     the storage of the object being built, which was then handed out again
 //     while live (#745).
+//   * both pools: an object a destructor emplaced during clear() or the pool's
+//     own destructor, into a slot that pass had cleared, was never destroyed
+//     (#746).
 
 #include "metl_check.hpp"
 
@@ -473,6 +476,74 @@ void handle_pool_constructor_clears() {
   CHECK(pool.empty());
 }
 
+// A destructor that emplaces a replacement (#746). clear() made one pass, so
+// a replacement in a slot it had already cleared outlived it, and outlived
+// the pool when its destructor was the one clearing. The passes now repeat
+// until nothing is live. `respawns` counts how many more replacements follow.
+int g_respawn_built = 0;
+int g_respawn_ended = 0;
+
+struct respawner;
+using respawn_pool_t = metl::object_pool<respawner, 2>;
+respawn_pool_t* g_respawn_pool = nullptr;
+
+struct respawner {
+  int respawns;
+  explicit respawner(int n) : respawns(n) { ++g_respawn_built; }
+  ~respawner() {
+    ++g_respawn_ended;
+    if (respawns > 0) {
+      CHECK(g_respawn_pool->try_emplace(respawns - 1) != nullptr);
+    }
+  }
+};
+
+struct h_respawner;
+using h_respawn_pool_t = metl::handle_pool<h_respawner, 2>;
+h_respawn_pool_t* g_h_respawn_pool = nullptr;
+
+struct h_respawner {
+  int respawns;
+  explicit h_respawner(int n) : respawns(n) { ++g_respawn_built; }
+  ~h_respawner() {
+    ++g_respawn_ended;
+    if (respawns > 0) {
+      CHECK(g_h_respawn_pool->try_emplace(respawns - 1).valid());
+    }
+  }
+};
+
+template <typename Pool>
+void respawn_case(Pool*& global, bool by_destructor) {
+  g_respawn_built = 0;
+  g_respawn_ended = 0;
+  alignas(Pool) unsigned char buffer[sizeof(Pool)];
+  global = ::new (static_cast<void*>(buffer)) Pool;
+  // Slot 0 plain; slot 1 respawns twice, so clearing it takes three passes.
+  (void)global->emplace(0);
+  (void)global->emplace(2);
+  if (by_destructor) {
+    global->~Pool();
+    CHECK_EQ(g_respawn_built, 4);
+    CHECK_EQ(g_respawn_ended, 4);
+  } else {
+    global->clear();
+    CHECK_EQ(g_respawn_built, 4);
+    CHECK_EQ(g_respawn_ended, 4);
+    CHECK(global->empty());
+    global->~Pool();
+    CHECK_EQ(g_respawn_ended, 4);
+  }
+  global = nullptr;
+}
+
+void a_destructor_that_emplaces_is_cleared_too() {
+  respawn_case(g_respawn_pool, false);
+  respawn_case(g_respawn_pool, true);
+  respawn_case(g_h_respawn_pool, false);
+  respawn_case(g_h_respawn_pool, true);
+}
+
 #if !METL_NO_EXCEPTIONS
 struct throws_once {
   static inline bool arm = false;
@@ -570,6 +641,7 @@ int main() {
   handle_pool_destructor_reenters();
   object_pool_constructor_clears();
   handle_pool_constructor_clears();
+  a_destructor_that_emplaces_is_cleared_too();
 #if !METL_NO_EXCEPTIONS
   a_throwing_constructor_releases_the_claim();
   a_throwing_reentrant_constructor_moves_the_tail();

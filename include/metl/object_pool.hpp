@@ -116,12 +116,20 @@ class object_pool_core {
   /// Destroys all live objects and frees every slot.
   ///
   /// Each object leaves the pool before its destructor runs, as in `destroy`.
-  /// An object a destructor emplaces into a slot this pass has already cleared
-  /// survives, and is counted.
+  /// An object a destructor emplaces is destroyed too: the passes repeat until
+  /// one finds nothing live, so a destructor that always emplaces another
+  /// never lets it return, as with `fixed_vector::clear`. An object whose
+  /// constructor is still running is not live yet, and stays (see
+  /// `try_emplace`).
   void clear() noexcept {
-    for (size_type i = 0; i < Capacity; ++i) {
-      if (live_.test(i)) {
-        end_life(i);
+    bool ended = true;
+    while (ended) {
+      ended = false;
+      for (size_type i = 0; i < Capacity; ++i) {
+        if (live_.test(i)) {
+          end_life(i);
+          ended = true;
+        }
       }
     }
   }
