@@ -475,9 +475,17 @@ int main() {
     CHECK(m.try_emplace(100, 1000).second);
     CHECK_EQ(m.size(), 7u);
     for (int k = 6; k < 12; ++k) {
-      CHECK(m.find_value(k) != nullptr && *m.find_value(k) == k * 10);
+      const int* kept = m.find_value(k);
+      CHECK(kept != nullptr);
+      if (kept != nullptr) {
+        CHECK_EQ(*kept, k * 10);
+      }
     }
-    CHECK(m.find_value(100) != nullptr && *m.find_value(100) == 1000);
+    const int* hundred = m.find_value(100);
+    CHECK(hundred != nullptr);
+    if (hundred != nullptr) {
+      CHECK_EQ(*hundred, 1000);
+    }
     CHECK(!m.contains(0));
   }
 

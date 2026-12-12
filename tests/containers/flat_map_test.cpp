@@ -507,8 +507,8 @@ int main() {
     CHECK(m.erase(2));
     CHECK_EQ(m.size(), std::size_t{3});
     CHECK_EQ(live_throwing_move::live, 3);
-    CHECK(m.find_value(3) != nullptr && m.find_value(3)->value == 30);
-    CHECK(m.find_value(4) != nullptr && m.find_value(4)->value == 40);
+    CHECK_EQ(m.begin()[1].value.value, 30);
+    CHECK_EQ(m.begin()[2].value.value, 40);
   }
   CHECK_EQ(live_throwing_move::live, 0);
 

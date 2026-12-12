@@ -302,7 +302,42 @@ void switches_with_a_throwing_member_leave_one_live() {
   CHECK_EQ(g_pinned_live[1], 0);
 }
 
+#if !METL_NO_EXCEPTIONS
+// A pinned error whose constructor throws for a negative input. Switching a
+// value to it keeps the value in a backup and puts it back (#776).
+struct pinned_throwing_error {
+  int value;
+  explicit pinned_throwing_error(int input) : value(input) {
+    if (input < 0) {
+      throw input;
+    }
+  }
+  pinned_throwing_error(const pinned_throwing_error&) = delete;
+  pinned_throwing_error& operator=(const pinned_throwing_error&) = delete;
+};
+
+void throwing_pinned_error_keeps_the_value() {
+  {
+    metl::expected<live_value, pinned_throwing_error> e(metl::in_place, 1);
+    bool threw = false;
+    try {
+      e.emplace_error(-1);
+    } catch (int) {
+      threw = true;
+    }
+    CHECK(threw);
+    CHECK(e.has_value());
+    CHECK_EQ(e->value, 1);
+    CHECK_EQ(live_value::live(), 1);
+  }
+  CHECK_EQ(live_value::live(), 0);
+}
+#endif
+
 void run_lifetime_checks() {
+#if !METL_NO_EXCEPTIONS
+  throwing_pinned_error_keeps_the_value();
+#endif
   error_to_value_with_a_throwing_move();
   switches_with_a_throwing_member_leave_one_live();
   move_constructor_moves_the_active_member();

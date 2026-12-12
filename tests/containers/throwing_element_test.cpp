@@ -692,6 +692,32 @@ int main() {
     CHECK_EQ(g_double_destroys, 0);
   }
 
+  // flat_set::erase from the middle with a later relocation throwing: the same
+  // handler as flat_map's, emptied with nothing leaked or destroyed twice (#776).
+  {
+    g_live = 0;
+    g_double_destroys = 0;
+    {
+      metl::flat_set<armed, 8> set;
+      for (int i = 0; i < 5; ++i) {
+        CHECK(set.try_emplace(armed(i)).second);
+      }
+      const armed key(1);
+      g_countdown = 2;  // moving the erased element out, relocating 2 -> 1, then 3 -> 2 throws
+      bool threw = false;
+      try {
+        (void)set.erase(key);
+      } catch (int) {
+        threw = true;
+      }
+      g_countdown = -1;
+      CHECK(threw);
+      CHECK(set.empty());
+    }
+    CHECK_EQ(g_live, 0);
+    CHECK_EQ(g_double_destroys, 0);
+  }
+
   // A hasher that throws in the middle of the tombstone rebuild: the table is
   // emptied and the exception propagates (rehash_in_place was noexcept).
   {
