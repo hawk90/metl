@@ -113,6 +113,9 @@ class arena_allocator {
   /// @brief Construct a @c T in the arena, registering its destructor for `rewind`.
   /// @tparam T Object type to construct; its alignment must not exceed max alignment.
   /// @return Pointer to the constructed object, or null if the arena is out of space.
+  /// @note T's constructor may call `rewind` or `reset` on this arena: as
+  ///       from a destructor (see `rewind`), the walk stops at the object
+  ///       being built, which keeps its storage and everything below it.
   /// @note Destructors run in reverse ALLOCATION order. If T's constructor
   ///       allocates from this arena, those allocations come after T's own, so
   ///       `rewind` destroys them before `~T()` runs: T's destructor must not
@@ -143,12 +146,23 @@ class arena_allocator {
       // those records, not this one.
       const size_type record_end = offset_;
 
+      // Busy while T's constructor runs, as while a destructor does: a rewind
+      // or reset from the constructor stops at this record, so the storage
+      // under the object being built is not handed out again (#745).
+      allocation_record record = load_record(record_end);
+      const size_type payload = record.payload_offset;
+      record.payload_offset = busy;
+      store_record(record_end, record);
+      unmark_on_unwind unmark{this, record_end, payload};
+
       T* object = ::new (memory) T(std::forward<Args>(args)...);
 
       // Construction succeeded: register the destructor on this allocation's own
       // record. A throwing constructor never reaches here, so no record ever
       // points at unconstructed storage.
-      allocation_record record = load_record(record_end);
+      unmark.dismiss();
+      record = load_record(record_end);
+      record.payload_offset = payload;
       record.destroy = &destroy_object<T>;
       store_record(record_end, record);
       return object;
@@ -201,7 +215,7 @@ class arena_allocator {
         const destroy_fn_t destroy = record.destroy;
         const size_type payload = record.payload_offset;
         record.destroy = nullptr;
-        record.payload_offset = destroying;
+        record.payload_offset = busy;
         store_record(at, record);
         destroy(&storage_[payload]);
         // What the destructor allocated lies above the record: destroy and
@@ -210,7 +224,7 @@ class arena_allocator {
         offset_ = record.previous_offset;
         continue;
       }
-      if (record.payload_offset == destroying) {
+      if (record.payload_offset == busy) {
         // An enclosing walk is running this record's destructor, and releases
         // its storage once that returns.
         return;
@@ -240,9 +254,35 @@ class arena_allocator {
     destroy_fn_t destroy;
   };
 
-  // `payload_offset` of a record whose destructor is running. No payload can
-  // start there: every payload lies inside the storage, below Capacity.
-  static constexpr size_type destroying = static_cast<size_type>(-1);
+  // `payload_offset` of a record whose object is being built or destroyed. No
+  // payload can start there: every payload lies inside the storage, below
+  // Capacity.
+  static constexpr size_type busy = static_cast<size_type>(-1);
+
+  // Gives a record marked busy for its constructor its payload back if that
+  // constructor exits by an exception; the record stays, raw.
+  class unmark_on_unwind {
+   public:
+    unmark_on_unwind(arena_allocator* arena, size_type at, size_type payload) noexcept
+        : arena_(arena), at_(at), payload_(payload) {}
+    unmark_on_unwind(const unmark_on_unwind&) = delete;
+    unmark_on_unwind& operator=(const unmark_on_unwind&) = delete;
+    unmark_on_unwind(unmark_on_unwind&&) = delete;
+    unmark_on_unwind& operator=(unmark_on_unwind&&) = delete;
+    ~unmark_on_unwind() {
+      if (arena_ != nullptr) {
+        allocation_record record = arena_->load_record(at_);
+        record.payload_offset = payload_;
+        arena_->store_record(at_, record);
+      }
+    }
+    void dismiss() noexcept { arena_ = nullptr; }
+
+   private:
+    arena_allocator* arena_;
+    size_type at_;
+    size_type payload_;
+  };
 
   // `memory` points at the record's payload bytes, not at the T built there.
   template <typename T>

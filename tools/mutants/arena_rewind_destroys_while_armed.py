@@ -7,7 +7,7 @@ MUTANT = {
            "that rewinds the arena destroys the same object again (#312).",
     "kills": "ctest:pool_reentrancy_test",
     "old": """        record.destroy = nullptr;
-        record.payload_offset = destroying;
+        record.payload_offset = busy;
         store_record(at, record);""",
-    "new": """        record.payload_offset = destroying;""",
+    "new": """        record.payload_offset = busy;""",
 }

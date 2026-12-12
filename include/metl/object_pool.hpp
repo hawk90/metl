@@ -67,7 +67,9 @@ class object_pool_core {
   ///
   /// The slot is claimed before T's constructor runs, so a constructor that
   /// emplaces into this pool gets a different slot; if the constructor throws,
-  /// the claim is released.
+  /// the claim is released. The object becomes live, for `contains`,
+  /// `destroy` and `clear`, when its constructor returns: a constructor that
+  /// calls `clear()` ends every other object and keeps its own slot.
   template <typename... Args>
   METL_NODISCARD pointer try_emplace(Args&&... args) {
     size_type i = 0;
@@ -79,11 +81,13 @@ class object_pool_core {
     } else {
       return nullptr;
     }
-    live_.set(i);
+    // Counted but not yet live: off the free list, so nothing is built over
+    // it, and not live, so a clear() from T's constructor passes it by.
     ++size_;
     release_on_unwind claim{this, i};
     ::new (storage_.items[i].addr()) T(std::forward<Args>(args)...);
     claim.dismiss();
+    live_.set(i);
     return slot_ptr(i);
   }
 
@@ -112,12 +116,20 @@ class object_pool_core {
   /// Destroys all live objects and frees every slot.
   ///
   /// Each object leaves the pool before its destructor runs, as in `destroy`.
-  /// An object a destructor emplaces into a slot this pass has already cleared
-  /// survives, and is counted.
+  /// An object a destructor emplaces is destroyed too: the passes repeat until
+  /// one finds nothing live, so a destructor that always emplaces another
+  /// never lets it return, as with `fixed_vector::clear`. An object whose
+  /// constructor is still running is not live yet, and stays (see
+  /// `try_emplace`).
   void clear() noexcept {
-    for (size_type i = 0; i < Capacity; ++i) {
-      if (live_.test(i)) {
-        end_life(i);
+    bool ended = true;
+    while (ended) {
+      ended = false;
+      for (size_type i = 0; i < Capacity; ++i) {
+        if (live_.test(i)) {
+          end_life(i);
+          ended = true;
+        }
       }
     }
   }
@@ -207,7 +219,6 @@ class object_pool_core {
     release_on_unwind& operator=(release_on_unwind&&) = delete;
     ~release_on_unwind() {
       if (pool_ != nullptr) {
-        pool_->live_.reset(index_);
         --pool_->size_;
         pool_->push_free(index_);
       }
