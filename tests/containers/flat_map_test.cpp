@@ -1,6 +1,7 @@
 #include "metl_check.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <functional>
 #include <type_traits>
@@ -69,6 +70,45 @@ struct by_decade {
   bool operator()(int a, int b) const noexcept { return a < b; }
   bool operator()(int a, decade b) const noexcept { return a / 10 < b.tens; }
   bool operator()(decade a, int b) const noexcept { return a.tens < b / 10; }
+};
+
+// Marks itself dead when destroyed, so a comparison that reads a destroyed key,
+// such as the stale slot past size() after an erase, is counted (#770). The
+// mark is a volatile write, so the store in the destructor is not dropped as
+// dead; no address is recorded anywhere.
+constexpr std::uint32_t k_key_alive = 0x600DCAFEu;
+constexpr std::uint32_t k_key_dead = 0xDEADBEEFu;
+int g_dead_reads = 0;
+
+struct live_key {
+  int value;
+  volatile std::uint32_t state;
+  explicit live_key(int v) : value(v), state(k_key_alive) {}
+  live_key(const live_key& other) : value(other.value), state(k_key_alive) {}
+  live_key(live_key&& other) noexcept : value(other.value), state(k_key_alive) {}
+  live_key& operator=(const live_key& other) {
+    value = other.value;
+    return *this;
+  }
+  live_key& operator=(live_key&& other) noexcept {
+    value = other.value;
+    return *this;
+  }
+  ~live_key() { state = k_key_dead; }
+};
+
+struct live_less {
+  using is_transparent = void;
+
+  static int read(const live_key& k) {
+    if (k.state != k_key_alive) {
+      ++g_dead_reads;
+    }
+    return k.value;
+  }
+  bool operator()(const live_key& a, const live_key& b) const { return read(a) < read(b); }
+  bool operator()(const live_key& a, long b) const { return read(a) < b; }
+  bool operator()(long a, const live_key& b) const { return a < read(b); }
 };
 
 }  // namespace
@@ -399,6 +439,45 @@ int main() {
     auto crange = cm.equal_range(decade{1});
     CHECK_EQ(crange.second - crange.first, 3);
     CHECK_EQ(crange.second->key, 20);
+  }
+
+  // Every lookup of a key above every key misses without reading the slot
+  // past size(): erasing the largest key leaves that slot holding a destroyed
+  // entry, so each lookup must check the index against size() first. The key
+  // type counts a comparison that reads a destroyed key (#770).
+  {
+    using stale_map = metl::flat_map<live_key, int, 4, live_less>;
+    stale_map m;
+    for (int k : {1, 3, 5}) {
+      CHECK(m.try_emplace(live_key(k), k * 10).second);
+    }
+    CHECK(m.erase(live_key(5)));
+    CHECK_EQ(m.size(), std::size_t{2});
+    g_dead_reads = 0;
+    const stale_map& cm = m;
+    const live_key five(5);
+    CHECK(!m.contains(five));
+    CHECK(!m.contains(5L));
+    CHECK(m.find(five) == m.end());
+    CHECK(cm.find(five) == cm.end());
+    CHECK(m.find(5L) == m.end());
+    CHECK(cm.find(5L) == cm.end());
+    CHECK(m.find_value(five) == nullptr);
+    CHECK(cm.find_value(five) == nullptr);
+    CHECK(m.find_value(5L) == nullptr);
+    CHECK(cm.find_value(5L) == nullptr);
+    CHECK(!m.erase(5L));
+    CHECK(!m.erase(five));
+    CHECK_EQ(m.size(), std::size_t{2});
+    CHECK_EQ(g_dead_reads, 0);
+    // Present-key checks on insert: the key is absent, so it goes in.
+    const auto emplaced = m.try_emplace(live_key(5), 52);
+    CHECK(emplaced.second);
+    CHECK_EQ(emplaced.first->value, 52);
+    CHECK(m.erase(five));
+    CHECK(m.try_insert_or_assign(live_key(5), 54).second);
+    CHECK_EQ(m.size(), std::size_t{3});
+    CHECK_EQ(g_dead_reads, 0);
   }
 
   return metl_test::exit_code();
