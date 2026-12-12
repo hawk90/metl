@@ -548,10 +548,10 @@ class optional : detail::optional_base<T> {
     if (engaged && other.engaged) {
       using std::swap;
       swap(*data(), *other.data());
-    } else if (engaged && !other.engaged) {
+    } else if (engaged) {
       other.construct(static_cast<T&&>(*data()));
       reset();
-    } else if (!engaged && other.engaged) {
+    } else if (other.engaged) {
       construct(static_cast<T&&>(*other.data()));
       other.reset();
     }

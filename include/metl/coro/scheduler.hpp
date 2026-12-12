@@ -421,7 +421,11 @@ typename scheduler<Capacity>::size_type scheduler<Capacity>::run_once() noexcept
       continue;
     }
     // A round run from inside a poll leaves out every task an outer round is
-    // polling: it is still running.
+    // polling: it is still running. Without an outer round, polled_outside()
+    // finds only this frame, whose `polling` is an earlier entry and never this
+    // task: attach refuses a task twice (METL_HARDEN). So the `outer` test only
+    // skips the walk, and the walk costs 3-8% more instructions per round
+    // (qemu_bench_probe scheduler_run_once, #780).
     if (frame.outer != nullptr && polled_outside(e.slot.task)) {
       continue;
     }

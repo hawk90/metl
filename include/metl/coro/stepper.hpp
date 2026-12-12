@@ -73,33 +73,24 @@ class stepper {
   METL_NODISCARD virtual step_result step() noexcept = 0;
 
   /// @brief Whether the task has finished (successfully or with error).
-  METL_NODISCARD bool is_done() const noexcept { return done_; }
+  METL_NODISCARD bool is_done() const noexcept { return state_ != step_result::yield; }
   /// @brief Whether the task finished with an error.
-  METL_NODISCARD bool is_error() const noexcept { return error_; }
+  METL_NODISCARD bool is_error() const noexcept { return state_ == step_result::error; }
 
-  /// @brief Drive `step()` once and update the done/error flags.
-  /// @return true if more work remains; false once the task is finished.
+  /// @brief Drive `step()` once and keep its result.
+  /// @return true if more work remains; false once the task is finished. A
+  ///         finished task is not stepped again until `reset()`.
   bool poll() noexcept {
-    if (done_ || error_) {
+    if (state_ != step_result::yield) {
       return false;
     }
-    const step_result r = step();
-    if (r == step_result::done) {
-      done_ = true;
-      return false;
-    }
-    if (r == step_result::error) {
-      error_ = true;
-      done_ = true;
-      return false;
-    }
-    return true;
+    state_ = step();
+    return state_ == step_result::yield;
   }
 
-  /// @brief Clear the done/error flags and reset derived state via `on_reset()`.
+  /// @brief Mark the task unfinished and reset derived state via `on_reset()`.
   void reset() noexcept {
-    done_ = false;
-    error_ = false;
+    state_ = step_result::yield;
     on_reset();
   }
 
@@ -119,8 +110,9 @@ class stepper {
   virtual void on_reset() noexcept {}
 
  private:
-  bool done_ = false;
-  bool error_ = false;
+  // The last step's result, `yield` until the task finishes: one member, so
+  // "failed but not finished" cannot be represented.
+  step_result state_ = step_result::yield;
 };
 
 }  // namespace coro

@@ -1,0 +1,1 @@
+- `coro::stepper` keeps the last `step()` result instead of two flags (#780). `poll()` is 16-18 bytes smaller on Cortex-M; layout is unchanged. **Silently alters** a `step()` that returns a value outside `step_result` (for example `static_cast<step_result>(7)`): it used to mean "keep going" and now finishes the task, with `is_done()` true and `is_error()` false.

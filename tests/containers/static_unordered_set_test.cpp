@@ -407,5 +407,21 @@ int main() {
     }
   }
 
+  // Iterators of two sets never compare equal: same keys, same slots, so only
+  // the container tells them apart.
+  {
+    metl::static_unordered_set<int, 8> a;
+    metl::static_unordered_set<int, 8> b;
+    for (int k = 1; k <= 3; ++k) {
+      if (!a.try_emplace(k).second || !b.try_emplace(k).second) {
+        return 29;
+      }
+    }
+    if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() || a.find(2) == b.find(2) ||
+        !(a.begin() != b.begin())) {
+      return 30;
+    }
+  }
+
   return 0;
 }

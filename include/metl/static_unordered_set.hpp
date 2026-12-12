@@ -57,6 +57,11 @@
 /// invalidate all iterators, pointers and references** (the rebuild runs there).
 /// Lookups invalidate nothing.
 ///
+/// @par Iterator comparison
+/// Iterators into two different containers compare unequal, as pointers into
+/// two arrays do. The standard leaves that comparison undefined; here it is
+/// defined, and an iterator never equals one of another container's.
+///
 /// `tests/containers/unordered_reclaim_test.cpp` holds the reclaim to that: it
 /// counts moves of a key type through an insert, which is one unless a rebuild
 /// fired -- and through an erase, which must always be zero. Without it the
