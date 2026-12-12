@@ -117,26 +117,86 @@ def load_mutants(directory=MUTANT_DIR):
 MUTANTS = load_mutants()
 
 
-def shard(mutants, index, total):
+# What a mutant costs, for --shard. A ctest gate rebuilds every translation
+# unit that includes the mutated file, and that rebuild is nearly all of its
+# time: so a file's cost is the work of those units, each counted as the
+# number of headers it pulls in. Against the per-mutant times of three green CI
+# runs (48991037508, 48997710588, 49013543274; 232 ctest mutants) this cost
+# correlates per file at 0.98; the units that include the file, uncounted, at
+# 0.96. The other gates do not rebuild the tree: a tool or tsan mutant took 4 s
+# on average there, which is NON_CTEST_COST units at 0.0093 s per unit. On those
+# runs' times, packing by mutant count gives shards of 16.7, 14.2, 14.2 and 6.8
+# minutes; packing by this cost gives 12.2, 13.0, 13.1 and 13.7.
+NON_CTEST_COST = 440
+INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+
+
+def built_units(root=REPO):
+    """The translation units the mutants' build compiles: tests/ (not the
+    compile-failure cases, which ctest does not build) and the fuzz harnesses
+    the replay tests build."""
+    tests = [p for p in (root / "tests").rglob("*.cpp") if "compile_fail" not in p.parts]
+    return sorted(tests) + sorted((root / "fuzz").glob("fuzz_*.cpp"))
+
+
+def include_closure(path, root, cache):
+    """Every repository file `path` includes, directly or not. An include is
+    looked up under include/, beside the including file, then under tests/;
+    one found nowhere (a standard header) is not followed."""
+    if path in cache:
+        return cache[path]
+    cache[path] = found = set()
+    for name in INCLUDE.findall(path.read_text(encoding="utf-8", errors="replace")):
+        for base in (root / "include", path.parent, root / "tests"):
+            candidate = (base / name).resolve()
+            if candidate.is_file():
+                if candidate not in found:
+                    found.add(candidate)
+                    found |= include_closure(candidate, root, cache)
+                break
+    return found
+
+
+def rebuild_costs(root=REPO):
+    """{repository-relative file: the cost of rebuilding what includes it}."""
+    cache, costs = {}, {}
+    for unit in built_units(root):
+        closure = include_closure(unit.resolve(), root, cache)
+        for header in closure:
+            key = header.relative_to(root.resolve()).as_posix()
+            costs[key] = costs.get(key, 0) + len(closure)
+    return costs
+
+
+def mutant_cost(mutant, costs):
+    if mutant["kills"].startswith("ctest:"):
+        return max(costs.get(mutant["file"], 0), 1)
+    return NON_CTEST_COST
+
+
+def shard(mutants, index, total, costs=None):
     """Shard `index` of `total` (0-based) of `mutants`, for a CI matrix.
 
     Whole files, never split. A mutant rebuilds every translation unit that
     includes its file, and restoring the file costs that rebuild again at the
     next mutant of another file; mutants of one file run back to back share it.
-    A file split across shards pays for it in each. Files are packed largest
-    first onto the shard holding the fewest mutants (ties: the lower index),
-    and each shard runs its files one after another. Deterministic: every
-    shard computes the same split, and the shards together hold every mutant
-    exactly once."""
+    A file split across shards pays for it in each. Files are packed costliest
+    first (mutant_cost) onto the shard with the least cost so far (ties: the
+    lower index), and each shard runs its files one after another.
+    Deterministic: every shard computes the same split from the same checkout,
+    and the shards together hold every mutant exactly once."""
+    if costs is None:
+        costs = rebuild_costs()
     by_file = {}
     for mutant in sorted(mutants, key=lambda m: m["name"]):
         by_file.setdefault(mutant["file"], []).append(mutant)
+    weight = {path: sum(mutant_cost(m, costs) for m in group) for path, group in by_file.items()}
     loads = [0] * total
     dealt = [[] for _ in range(total)]
-    for path in sorted(by_file, key=lambda p: (-len(by_file[p]), p)):
+    for path in sorted(by_file, key=lambda p: (-weight[p], p)):
         target = min(range(total), key=lambda i: (loads[i], i))
         dealt[target].extend(by_file[path])
-        loads[target] += len(by_file[path])
+        loads[target] += weight[path]
     return sorted(dealt[index], key=lambda m: (m["file"], m["name"]))
 
 
@@ -691,12 +751,16 @@ def self_test():
                                 f"killed by {kills}")
 
     # --shard: the shards of any N hold every mutant exactly once, never split
-    # a file, keep a file's mutants back to back, and differ in size by no more
-    # than the largest file's mutant count.
+    # a file, keep a file's mutants back to back, and differ in cost by no more
+    # than the costliest file's.
     names = sorted(m["name"] for m in MUTANTS)
-    largest = max(sum(m["file"] == f for m in MUTANTS) for f in {m["file"] for m in MUTANTS})
+    costs = rebuild_costs()
+    file_cost = {}
+    for m in MUTANTS:
+        file_cost[m["file"]] = file_cost.get(m["file"], 0) + mutant_cost(m, costs)
+    largest = max(file_cost.values())
     for total in (1, 2, 3, 4, 7, len(MUTANTS) + 3):
-        shards = [shard(MUTANTS, index, total) for index in range(total)]
+        shards = [shard(MUTANTS, index, total, costs) for index in range(total)]
         if sorted(m["name"] for part in shards for m in part) != names:
             failures.append(f"--shard */{total} does not cover every mutant exactly once")
         owners = {}
@@ -709,7 +773,7 @@ def self_test():
         split = sorted(path for path, numbers in owners.items() if len(numbers) > 1)
         if split:
             failures.append(f"--shard */{total} splits {split} across shards")
-        sizes = [len(part) for part in shards]
+        sizes = [sum(mutant_cost(m, costs) for m in part) for part in shards]
         if max(sizes) - min(sizes) > largest:
             failures.append(f"--shard */{total} is unbalanced: {sizes}")
     for bad in ("1", "2/2", "-1/4", "0/0", "a/4", "1/b", ""):
