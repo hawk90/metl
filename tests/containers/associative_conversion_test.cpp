@@ -10,6 +10,11 @@
 //     were: a throwing hasher ended in std::terminate. flat_map / flat_set now
 //     append the already-sorted source without comparing, and the unordered
 //     containers' noexcept includes the hasher and key comparison.
+//   * The maps' inserts are constrained on direct-initialization of the mapped
+//     value but built it with braces, so a narrowing value and an explicit
+//     constructor passed the constraint and failed inside the header (#750).
+//   * static_unordered_map compiled its rebuild for every mapped type, so one
+//     that cannot move did not compile at all (#751).
 
 // This test passes narrowing and converting keys on purpose; a consumer's
 // -Wconversion would report the very conversion it exists to check.
@@ -126,6 +131,84 @@ struct throwing_hash {
   std::size_t operator()(int v) const { return static_cast<std::size_t>(v); }  // not noexcept
 };
 
+// Only constructible explicitly from an int.
+struct explicit_from_int {
+  int value;
+  explicit explicit_from_int(int v) : value(v) {}
+};
+
+// Neither copyable nor movable: built in place or not at all.
+struct pinned {
+  int value;
+  pinned(int v) : value(v) {}  // NOLINT(google-explicit-constructor): converting on purpose
+  pinned(const pinned&) = delete;
+  pinned(pinned&&) = delete;
+  pinned& operator=(const pinned&) = delete;
+  pinned& operator=(pinned&&) = delete;
+  ~pinned() = default;
+};
+
+void mapped_values_are_direct_initialized() {
+  // A narrowing value, as a temporary and as an lvalue (#750).
+  {
+    metl::flat_map<int, std::uint8_t, 4> map;
+    CHECK(map.try_emplace(1, 5).second);
+    const int seven = 7;
+    CHECK(map.try_insert_or_assign(2, seven).second);
+    CHECK_EQ(map.find(1)->value, std::uint8_t{5});
+    CHECK_EQ(map.find(2)->value, std::uint8_t{7});
+  }
+  {
+    metl::static_unordered_map<int, short, 4> map;
+    const int nine = 9;
+    CHECK(map.try_emplace(1, nine).second);
+    CHECK(map.try_insert_or_assign(2, 11).second);
+    CHECK_EQ(map.find(1)->value, short{9});
+    CHECK_EQ(map.find(2)->value, short{11});
+  }
+  // An explicit constructor, which the constraint accepts. (Not through
+  // try_insert_or_assign: it also assigns, which this type cannot from an int,
+  // as std::map::insert_or_assign requires.)
+  {
+    metl::flat_map<int, explicit_from_int, 4> map;
+    CHECK(map.try_emplace(1, 3).second);
+    CHECK(map.try_emplace(2, 4).second);
+    CHECK_EQ(map.find(1)->value.value, 3);
+    CHECK_EQ(map.find(2)->value.value, 4);
+  }
+  {
+    // Capacity 4 has 8 buckets; two tombstones pass the 1/8 threshold, so the
+    // third insert takes the rebuild path, which builds the element first.
+    metl::static_unordered_map<int, explicit_from_int, 4> map;
+    CHECK(map.try_emplace(1, 3).second);
+    CHECK(map.try_emplace(2, 4).second);
+    CHECK(map.erase(1));
+    CHECK(map.erase(2));
+    CHECK(map.try_emplace(5, 6).second);
+    CHECK(map.try_emplace(7, 8).second);
+    CHECK_EQ(map.find(5)->value.value, 6);
+    CHECK_EQ(map.find(7)->value.value, 8);
+    CHECK_EQ(map.size(), std::size_t{2});
+  }
+  // A mapped type that cannot move (#751): built in place; the rebuild that
+  // would move it never runs, so tombstones are only reused.
+  {
+    metl::static_unordered_map<int, pinned, 4> map;
+    CHECK(map.try_emplace(1, 5).second);
+    CHECK(map.try_emplace(2, 6).second);
+    CHECK(map.erase(1));
+    CHECK(map.erase(2));
+    for (int key = 10; key < 14; ++key) {
+      CHECK(map.try_emplace(key, key * 2).second);
+    }
+    CHECK_EQ(map.size(), std::size_t{4});
+    for (int key = 10; key < 14; ++key) {
+      CHECK_EQ(map.find(key)->value.value, key * 2);
+    }
+    CHECK(!map.contains(1));
+  }
+}
+
 void moves_do_not_run_user_code() {
   metl::flat_set<int, 8, counting_less> set;
   set.emplace(1);
@@ -164,6 +247,7 @@ int main() {
   converting_keys();
 #if !METL_NO_EXCEPTIONS
   moves_do_not_run_user_code();
+  mapped_values_are_direct_initialized();
 #endif
   return metl_test::exit_code();
 }

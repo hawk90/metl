@@ -41,6 +41,7 @@
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/contiguous_iterator.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/direct_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/nothrow_call.hpp"
@@ -777,7 +778,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     // Build the entry before shifting: `value` may refer to a mapped value in
     // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
-    value_type entry{std::forward<K>(key), std::forward<V>(value)};
+    value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
     insert_shifting(index, static_cast<value_type&&>(entry));
     return true;
   }

@@ -183,7 +183,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                       std::is_move_constructible_v<value_type> && detail::functor_move_assignable_v<Compare>,
                       flat_set&&,
                       3> other) noexcept(std::is_nothrow_move_constructible_v<value_type> &&
-                                         std::is_nothrow_move_assignable_v<value_type> &&
                                          detail::functor_nothrow_move_assignable_v<Compare>) {
     if (this == &other) {
       return *this;

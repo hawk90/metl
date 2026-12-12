@@ -101,6 +101,7 @@
 #include "metl/detail/bitset.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/direct_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/nothrow_call.hpp"
@@ -934,23 +935,27 @@ class static_unordered_map
   METL_NODISCARD size_type construct_at(size_type index, K&& key, V&& value) {
     // Tombstones past ~1/8 of the table: rebuild before placing the new key, so
     // negative lookups keep stopping early at an empty slot.
-    if (rebuild_cannot_throw && hash_tombstones_.value > bucket_count / 8) {
-      value_type entry{std::forward<K>(key), std::forward<V>(value)};
-      rehash_in_place();
-      // The tombstones that triggered the rebuild are empty slots after it,
-      // so a slot always exists and no input reaches this guard: it is
-      // defence in depth against a rebuild bug, and no test can cover it.
-      // `index` is reset so that a failed locate leaves npos; the expression
-      // string is shared with place_at's, not a new one in .rodata.
-      // (index == npos cannot get this far: locate fails only when there are no
-      // tombstones, and then this branch is not taken. place_at guards that.)
-      index = npos;
-      (void)locate_insert_index(entry.key, &index);
-      METL_HARDEN(index < bucket_count);
-      ::new (storage_.items[index].addr()) value_type(static_cast<value_type&&>(entry));
-      set_state(index, slot_state::occupied);
-      ++key_equal_size_.value;
-      return index;
+    // Compile-time, so a mapped type that cannot move compiles: the rebuild
+    // that would move it is never instantiated (#751).
+    if constexpr (rebuild_cannot_throw) {
+      if (hash_tombstones_.value > bucket_count / 8) {
+        value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+        rehash_in_place();
+        // The tombstones that triggered the rebuild are empty slots after it,
+        // so a slot always exists and no input reaches this guard: it is
+        // defence in depth against a rebuild bug, and no test can cover it.
+        // `index` is reset so that a failed locate leaves npos; the expression
+        // string is shared with place_at's, not a new one in .rodata.
+        // (index == npos cannot get this far: locate fails only when there are no
+        // tombstones, and then this branch is not taken. place_at guards that.)
+        index = npos;
+        (void)locate_insert_index(entry.key, &index);
+        METL_HARDEN(index < bucket_count);
+        ::new (storage_.items[index].addr()) value_type(static_cast<value_type&&>(entry));
+        set_state(index, slot_state::occupied);
+        ++key_equal_size_.value;
+        return index;
+      }
     }
     place_at(index, std::forward<K>(key), std::forward<V>(value));
     return index;
@@ -964,7 +969,8 @@ class static_unordered_map
     // guard any more. It stays as defence in depth, like the rebuild path's:
     // a bookkeeping bug must not become a wild construct_at(npos, ...).
     METL_HARDEN(index < bucket_count);
-    ::new (storage_.items[index].addr()) value_type{std::forward<K>(key), std::forward<V>(value)};
+    ::new (storage_.items[index].addr())
+        value_type{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
     // Reusing a tombstone slot reclaims it: keep the tombstone count accurate
     // so the reclamation threshold reflects only live tombstones. Counted after
     // the construction succeeds -- before it, each throwing insert onto the same

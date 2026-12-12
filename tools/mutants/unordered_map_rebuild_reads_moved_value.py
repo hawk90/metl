@@ -8,8 +8,8 @@ MUTANT = {
            "after the rebuild, so a value argument that refers to a held element "
            "is read after the rebuild moved it.",
     "kills": "ctest:conformance_alias",
-    "old": """      value_type entry{std::forward<K>(key), std::forward<V>(value)};
-      rehash_in_place();""",
-    "new": """      rehash_in_place();
-      value_type entry{std::forward<K>(key), std::forward<V>(value)};""",
+    "old": """        value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+        rehash_in_place();""",
+    "new": """        rehash_in_place();
+        value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};""",
 }
