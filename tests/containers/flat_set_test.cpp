@@ -1,5 +1,7 @@
 #include <cstring>
 #include <functional>
+#include <type_traits>
+#include <utility>
 
 #include <metl/flat_set.hpp>
 
@@ -45,6 +47,23 @@ struct cstr_less {
   bool operator()(const char* a, cstr_view b) const noexcept { return std::strcmp(a, b.ptr) < 0; }
   bool operator()(cstr_view a, const char* b) const noexcept { return std::strcmp(a.ptr, b) < 0; }
   bool operator()(cstr_view a, cstr_view b) const noexcept { return std::strcmp(a.ptr, b.ptr) < 0; }
+};
+
+// Moves construct without throwing; move assignment may throw (#752).
+struct throwing_assign {
+  int value;
+  explicit throwing_assign(int input) noexcept : value(input) {}
+  throwing_assign(throwing_assign&&) noexcept = default;
+  throwing_assign(const throwing_assign&) = default;
+  throwing_assign& operator=(throwing_assign&& other) noexcept(false) {
+    value = other.value;
+    return *this;
+  }
+  throwing_assign& operator=(const throwing_assign&) = default;
+  ~throwing_assign() = default;
+  friend bool operator<(const throwing_assign& lhs, const throwing_assign& rhs) {
+    return lhs.value < rhs.value;
+  }
 };
 
 // Reverse comparator (non-transparent) for testing custom Compare.
@@ -279,6 +298,25 @@ int main() {
     const metl::flat_set<int, 8> empty_b;
     if (!(empty_a == empty_b) || !(empty_a < a) || (a < empty_a)) {
       return 40;
+    }
+  }
+
+  // Move assignment only move-constructs elements, so it is noexcept whenever
+  // that is, whatever the elements' move assignment says (#752), as the move
+  // constructor and flat_map's move assignment are.
+  {
+    using set_t = metl::flat_set<throwing_assign, 4>;
+    if (!std::is_nothrow_move_assignable_v<set_t> || !std::is_nothrow_move_constructible_v<set_t>) {
+      return 44;
+    }
+    set_t from;
+    set_t to;
+    (void)from.try_emplace(2);
+    (void)from.try_emplace(1);
+    (void)to.try_emplace(7);
+    to = std::move(from);
+    if (to.size() != 2 || to.nth(0).value != 1 || to.nth(1).value != 2) {
+      return 45;
     }
   }
 
