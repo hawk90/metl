@@ -50,6 +50,11 @@ METL_DETAIL_ABI_BEGIN
 /// refers to by one place. Operations at the back keep iterators to existing
 /// elements valid and invalidate `end()`; `clear` invalidates all.
 ///
+/// @par Iterator comparison
+/// Iterators into two different containers compare unequal, as pointers into
+/// two arrays do. The standard leaves that comparison undefined; here it is
+/// defined, and an iterator never equals one of another container's.
+///
 /// @tparam T Element type.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
 /// @note Moving from a container, by construction or assignment, leaves the source

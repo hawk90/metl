@@ -1321,7 +1321,7 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
     } else if (!holds_value() && !other.holds_value()) {
       using std::swap;
       swap(*error_ptr(), *other.error_ptr());
-    } else if (holds_value() && !other.holds_value()) {
+    } else if (holds_value()) {
       swap_value_error(*this, other);
     } else {
       swap_value_error(other, *this);
@@ -1826,7 +1826,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
     } else if (!holds_value() && !other.holds_value()) {
       using std::swap;
       swap(*error_ptr(), *other.error_ptr());
-    } else if (holds_value() && !other.holds_value()) {
+    } else if (holds_value()) {
       construct_error(static_cast<E&&>(*other.error_ptr()));
       state_ = detail::expected_state::error;
       other.state_ = detail::expected_state::switching;

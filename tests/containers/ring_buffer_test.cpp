@@ -212,6 +212,21 @@ int main() {
     }
   }
 
+  // ---- iterators of two rings never compare equal --------------------------
+  // Same contents, so the logical indices match; only the container differs.
+  {
+    metl::ring_buffer<int, 4> a;
+    metl::ring_buffer<int, 4> b;
+    for (int v = 1; v <= 3; ++v) {
+      a.push_back(v);
+      b.push_back(v);
+    }
+    if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() ||
+        a.cbegin() == b.cbegin() || !(a.begin() != b.begin())) {
+      return 24;
+    }
+  }
+
   // ---- empty range ----------------------------------------------------------
   {
     metl::ring_buffer<int, 4> empty;

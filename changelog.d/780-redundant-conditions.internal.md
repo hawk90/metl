@@ -1,0 +1,1 @@
+- `optional::swap` and `expected::swap` drop sub-conditions an earlier branch already decided (identical code on Cortex-M); the scheduler's outer-round test is kept and its comment says why (#780). No behaviour change.

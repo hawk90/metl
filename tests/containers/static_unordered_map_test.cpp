@@ -437,6 +437,23 @@ int main() {
     CHECK_EQ(m.size(), 1u);
   }
 
+  // Iterators of two maps never compare equal. The same keys land in the same
+  // slots, so only the container tells the iterators apart.
+  {
+    metl::static_unordered_map<int, int, 8> a;
+    metl::static_unordered_map<int, int, 8> b;
+    for (int k = 1; k <= 3; ++k) {
+      CHECK(a.try_emplace(k, k).second);
+      CHECK(b.try_emplace(k, k).second);
+    }
+    CHECK(a.begin() == a.begin());
+    CHECK(a.begin() != b.begin());
+    CHECK(!(a.end() == b.end()));
+    CHECK(!(a.find(2) == b.find(2)));
+    CHECK(a.cbegin() != b.cbegin());
+    CHECK(!(a.cend() == b.cend()));
+  }
+
   // A zero-capacity map finds nothing.
   {
     metl::static_unordered_map<int, int, 0> zero;

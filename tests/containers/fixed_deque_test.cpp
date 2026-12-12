@@ -120,6 +120,16 @@ int main() {
       return 15;
     }
 
+    // Two deques with the same contents: equal indices, different containers.
+    metl::fixed_deque<int, 4> twin;
+    for (int v = 1; v <= 3; ++v) {
+      twin.push_back(v);
+    }
+    if (d.begin() == twin.begin() || d.end() == twin.end() || d.cbegin() == twin.cbegin() ||
+        !(d.begin() != twin.begin())) {
+      return 17;
+    }
+
     metl::fixed_deque<int, 4>::const_iterator converted = d.begin();
     if (*converted != 1) {
       return 16;
