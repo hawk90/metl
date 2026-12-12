@@ -1,0 +1,1 @@
+- **Breaking (ABI):** the 2.0.0-alpha.4 tree opens `metl::v2::alpha4_h<level>_noexc<0|1>_tabi<0|1>` (#717). An object built against 2.0.0-alpha.3 no longer links with one built against this tree, so rebuild everything. The prefix now moves right after a pre-release is tagged, instead of in the next release commit, so no development tree shares a name with the tag before it.

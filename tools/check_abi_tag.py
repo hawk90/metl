@@ -21,8 +21,8 @@ inline function (config.hpp, "ABI tag"). So:
                                  the application calls the h1 one
     the same settings            links and runs
 
-The pre-release is part of the name too (#717): a tree cut as 2.0.0-alpha.3
-opens `metl::v2::alpha3_<config>`, and a release opens `metl::v2::<config>`.
+The pre-release is part of the name too (#717): a tree cut as 2.0.0-alpha.4
+opens `metl::v2::alpha4_<config>`, and a release opens `metl::v2::<config>`.
 Pre-releases change return types, which are not in a mangled name, so without
 the prefix an alpha.2 object and an alpha.3 object link and run each other's
 code. --release-tag checks that the prefix in <metl/detail/abi.hpp> is the one
