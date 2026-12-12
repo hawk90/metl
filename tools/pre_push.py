@@ -99,6 +99,8 @@ GATES = [
     ["tools/check_ci_gate.py"],
     ["tools/check_compile_fail.py"],
     ["tools/check_changelog.py", "--base", "origin/main"],
+    # Step 5 finds the same thing only after three builds.
+    ["tools/check_mutants.py", "--check-anchors"],
 ]
 
 

@@ -173,16 +173,37 @@ class StaleAnchor(RuntimeError):
     """A mutant's `old` text no longer occurs exactly once in its file."""
 
 
+def anchor_problem(mutant, text):
+    """Why `old` cannot be applied to `text`, or None when it occurs exactly once."""
+    occurrences = text.count(mutant["old"])
+    if occurrences == 1:
+        return None
+    return (f"{mutant['name']}: its anchor matched {occurrences} times in "
+            f"{mutant['file']}, expected exactly 1. The code moved; re-read the "
+            f"mutant rather than loosening the anchor.")
+
+
+def stale_anchors(mutants):
+    """Every anchor problem in `mutants`, without building anything."""
+    problems = []
+    for mutant in mutants:
+        path = REPO / mutant["file"]
+        if not path.is_file():
+            problems.append(f"{mutant['name']}: {mutant['file']} does not exist")
+            continue
+        problem = anchor_problem(mutant, path.read_text(encoding="utf-8"))
+        if problem:
+            problems.append(problem)
+    return problems
+
+
 def apply_mutant(mutant):
     """Patch the file. Returns the original text so it can be restored."""
     path = REPO / mutant["file"]
     original = path.read_text(encoding="utf-8")
-    occurrences = original.count(mutant["old"])
-    if occurrences != 1:
-        raise StaleAnchor(
-            f"{mutant['name']}: its anchor matched {occurrences} times in "
-            f"{mutant['file']}, expected exactly 1. The code moved; re-read the "
-            f"mutant rather than loosening the anchor.")
+    problem = anchor_problem(mutant, original)
+    if problem:
+        raise StaleAnchor(problem)
     path.write_text(original.replace(mutant["old"], mutant["new"]), encoding="utf-8")
     force_rebuild(path)
     return original
@@ -498,6 +519,18 @@ def self_test():
             if fake.read_text() != "int marker = 1;\n":
                 failures.append("the fixture file was not restored after a stale anchor")
 
+            # --check-anchors: the same verdict before any build, so a branch
+            # that duplicates an anchor's text fails in seconds, not after the
+            # builds. An anchor found twice is as stale as one found nowhere.
+            fake.write_text("int marker = 1;\nint marker = 1;\n")
+            if not stale_anchors([survivor]):
+                failures.append("--check-anchors accepted an anchor that matches twice")
+            fake.write_text("int marker = 1;\n")
+            if stale_anchors([survivor]):
+                failures.append("--check-anchors rejected an anchor that matches once")
+            if not stale_anchors([stale]):
+                failures.append("--check-anchors accepted an anchor that matches nowhere")
+
             # An empty run must fail.
             if attempt("empty", []) == 0:
                 failures.append("a run over NO mutants reported success")
@@ -632,7 +665,7 @@ def self_test():
         for failure in failures:
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
         return 1
-    print("self-test passed: survivors, stale anchors, broken builds, gates that fail or "
+    print("self-test passed: survivors, stale and duplicated anchors, broken builds, gates that fail or "
           "cannot run on the unmutated tree, tsan: failures without a race report, empty "
           "runs and malformed mutant files are "
           "rejected, killed mutants pass, mutated and restored files are stamped newer "
@@ -652,6 +685,9 @@ def main():
     parser.add_argument("--shard", type=shard_spec, metavar="K/N",
                         help="run only shard K (0-based) of N, after the other selections")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--check-anchors", action="store_true",
+                        help="only check that every selected mutant's anchor occurs exactly "
+                             "once; no build")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -678,6 +714,14 @@ def main():
 
     if args.shard:
         selected = shard(selected, *args.shard)
+
+    if args.check_anchors:
+        problems = stale_anchors(selected)
+        for problem in problems:
+            print(f"::error::{problem}", file=sys.stderr)
+        if not problems:
+            print(f"every anchor of {len(selected)} mutant(s) occurs exactly once")
+        return 1 if problems else 0
 
     if args.list:
         for mutant in selected:
