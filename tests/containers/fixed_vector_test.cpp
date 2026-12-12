@@ -6,6 +6,43 @@
 
 namespace {
 
+// Counts copies apart from moves, so an operation that copies where it should
+// move shows at run time (#776); `move_only_value` makes the same point at
+// compile time and has no default constructor.
+int g_copies = 0;
+int g_live = 0;
+
+struct copy_counted {
+  int value;
+  copy_counted() noexcept : value(0) { ++g_live; }
+  explicit copy_counted(int input) noexcept : value(input) { ++g_live; }
+  copy_counted(const copy_counted& other) noexcept : value(other.value) {
+    ++g_live;
+    ++g_copies;
+  }
+  copy_counted(copy_counted&& other) noexcept : value(other.value) { ++g_live; }
+  copy_counted& operator=(const copy_counted& other) noexcept {
+    value = other.value;
+    ++g_copies;
+    return *this;
+  }
+  copy_counted& operator=(copy_counted&& other) noexcept {
+    value = other.value;
+    return *this;
+  }
+  ~copy_counted() { --g_live; }
+};
+
+struct move_only_value {
+  int value;
+  explicit move_only_value(int input) noexcept : value(input) {}
+  move_only_value(const move_only_value&) = delete;
+  move_only_value& operator=(const move_only_value&) = delete;
+  move_only_value(move_only_value&&) noexcept = default;
+  move_only_value& operator=(move_only_value&&) noexcept = default;
+  ~move_only_value() = default;
+};
+
 struct tracker {
   static int constructions;
   static int destructions;
@@ -536,6 +573,36 @@ int main() {
     CHECK(v[0] == std::string(40, 'a'));
     CHECK(v[1] == std::string(40, 'b'));
     CHECK(v[2] == std::string(40, 'c'));
+  }
+
+  // Middle insert and erase, range erase and resize only move (#776).
+  {
+    g_copies = 0;
+    metl::fixed_vector<copy_counted, 6> v;
+    for (int k = 1; k <= 4; ++k) {
+      (void)v.emplace_back(k);
+    }
+    (void)v.insert(v.begin() + 1, copy_counted(9));  // 1 9 2 3 4
+    (void)v.erase(v.begin() + 2);                    // 1 9 3 4
+    (void)v.erase(v.begin(), v.begin() + 1);         // 9 3 4
+    v.resize(5);
+    v.resize(2);  // 9 3
+    CHECK_EQ(g_copies, 0);
+    CHECK_EQ(v.size(), 2u);
+    CHECK_EQ(v[0].value, 9);
+    CHECK_EQ(v[1].value, 3);
+    CHECK_EQ(g_live, 2);
+  }
+  CHECK_EQ(g_live, 0);
+  {
+    metl::fixed_vector<move_only_value, 4> v;
+    (void)v.emplace_back(1);
+    (void)v.emplace_back(2);
+    (void)v.insert(v.begin(), move_only_value(0));  // 0 1 2
+    (void)v.erase(v.begin() + 1);                   // 0 2
+    CHECK_EQ(v.size(), 2u);
+    CHECK_EQ(v[0].value, 0);
+    CHECK_EQ(v[1].value, 2);
   }
 
   return metl_test::exit_code();
