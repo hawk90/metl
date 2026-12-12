@@ -212,6 +212,19 @@ int main() {
     }
   }
 
+  // ---- ordering between equal iterators (#776) -------------------------------
+  {
+    metl::ring_buffer<int, 4> r;
+    for (int v = 1; v <= 3; ++v) {
+      r.push_back(v);
+    }
+    const auto a = r.begin() + 1;
+    const auto b = r.end() - 2;
+    if (a < b || a > b || !(a <= b) || !(a >= b)) {
+      return 25;
+    }
+  }
+
   // ---- iterators of two rings never compare equal --------------------------
   // Same contents, so the logical indices match; only the container differs.
   {

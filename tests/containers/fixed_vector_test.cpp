@@ -297,6 +297,15 @@ int main() {
     CHECK_EQ(v[3], 0);
   }
 
+  // try_resize to exactly the capacity fits (#776); one past it does not.
+  {
+    metl::fixed_vector<int, 4> v{1};
+    CHECK(v.try_resize(4));
+    CHECK_EQ(v.size(), 4u);
+    CHECK(!v.try_resize(5));
+    CHECK_EQ(v.size(), 4u);
+  }
+
   // resize(n, value).
   {
     metl::fixed_vector<int, 8> v{1, 2};

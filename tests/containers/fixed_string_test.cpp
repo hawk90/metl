@@ -152,6 +152,12 @@ int main() {
     return 20;
   }
 
+  // Text on the left against equal contents (#776): not greater, and both <=
+  // and >= hold, as with the text on the right.
+  if ("abc" > abc8 || "abc" < abc8 || !("abc" <= abc8) || !("abc" >= abc8)) {
+    return 30;
+  }
+
   // Prefix ordering: a proper prefix is less than the longer string.
   metl::fixed_string<8> ab8("ab");
   metl::fixed_string<16> abc16b("abc");
