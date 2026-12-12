@@ -12,6 +12,12 @@ namespace {
 // A stateful hasher: each default-constructed instance gets its own id, and
 // every call is counted against the id of the instance that made it. Copying
 // the hasher copies the id, so the counts show whose hasher a map is using.
+// A hasher that may throw (it never does). The in-place rebuild then takes its
+// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
+struct may_throw_hash {
+  std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
+};
+
 struct counting_hash {
   static int next_id;
   static int calls[4];
@@ -452,6 +458,27 @@ int main() {
     CHECK(!(a.find(2) == b.find(2)));
     CHECK(a.cbegin() != b.cbegin());
     CHECK(!(a.cend() == b.cend()));
+  }
+
+  // A rebuild with a hasher that may throw places every element where a lookup
+  // finds it (#770). Erasing six of twelve keys leaves more than an eighth of
+  // the table as tombstones, so the next new key rebuilds in place.
+  {
+    static_assert(!noexcept(may_throw_hash{}(0)));
+    metl::static_unordered_map<int, int, 16, may_throw_hash> m;
+    for (int k = 0; k < 12; ++k) {
+      CHECK(m.try_emplace(k, k * 10).second);
+    }
+    for (int k = 0; k < 6; ++k) {
+      CHECK_EQ(m.erase(k), 1u);
+    }
+    CHECK(m.try_emplace(100, 1000).second);
+    CHECK_EQ(m.size(), 7u);
+    for (int k = 6; k < 12; ++k) {
+      CHECK(m.find_value(k) != nullptr && *m.find_value(k) == k * 10);
+    }
+    CHECK(m.find_value(100) != nullptr && *m.find_value(100) == 1000);
+    CHECK(!m.contains(0));
   }
 
   // A zero-capacity map finds nothing.

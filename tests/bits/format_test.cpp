@@ -189,5 +189,15 @@ int main() {
     CHECK(text_is(metl::try_format_int(metl::span<char>(wide, sizeof(wide)), 42U), "42"));
   }
 
+  // A buffer exactly as long as the digits is enough (#770).
+  {
+    char exact[3];
+    const auto written = metl::try_format_uint(metl::span<char>(exact, sizeof exact), 123u);
+    CHECK_EQ(written.size(), std::size_t{3});
+    CHECK(text_is(written, "123"));
+    char short_by_one[2];
+    CHECK(metl::try_format_uint(metl::span<char>(short_by_one, sizeof short_by_one), 123u).empty());
+  }
+
   return metl_test::exit_code();
 }

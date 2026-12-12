@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require every METL_ASSERT precondition to be tripped by a test (#364).
+"""Require every METL_ASSERT and METL_DASSERT check to be tripped by a test (#364).
 
 A precondition check that no test makes fail can be deleted or inverted with
 every test still passing. METL_HARDEN failures are tripped on purpose
@@ -8,8 +8,9 @@ mostly were not.
 
 HOW. Tests trip an assert through tests/assert_trip.hpp, whose handler prints
 `metl-assert-trip <file>:<line>` for the location it was handed. This script
-runs ctest verbosely, then compares those lines with every METL_ASSERT
-invocation in include/metl. A trip counts for an invocation when its line falls
+runs ctest verbosely, then compares those lines with every METL_ASSERT and
+METL_DASSERT invocation in include/metl. A METL_DASSERT is live only at
+METL_HARDENING_DEBUG, so the test that trips one pins that level itself (#770). A trip counts for an invocation when its line falls
 inside the invocation's lines, since compilers differ on which line a macro
 spanning several reports. (Output rather than a file: nothing is created, and
 it works on QEMU too.)
@@ -36,10 +37,11 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 INCLUDE = REPO / "include" / "metl"
-ASSERT = re.compile(r"\bMETL_ASSERT\(")
+ASSERT = re.compile(r"\bMETL_D?ASSERT\(")
 
 # header -> (asserts not yet tripped by any test, why). May only shrink.
 ALLOWED = {
+    "lock.hpp": (1, "irq_lock's METL_DASSERT(primask_set()) reads PRIMASK, which exists only on Cortex-M; irq_lock_unprivileged_test trips it under QEMU, which does not feed this ratchet"),
     "static_unordered_map.hpp": (4, "after size_ < Capacity holds a free slot always exists, so `available` and the free-slot check are internal invariants no caller can break"),
 }
 
@@ -51,7 +53,7 @@ def strip_comment(line):
 
 
 def find_sites(include_dir=INCLUDE):
-    """Every METL_ASSERT invocation: (header, first line, last line, text)."""
+    """Every METL_ASSERT and METL_DASSERT invocation: (header, first line, last line, text)."""
     sites = []
     for path in sorted(include_dir.rglob("*.hpp")):
         header = path.relative_to(include_dir).as_posix()
@@ -113,7 +115,7 @@ def check(sites, tripped, allowed, quiet=False):
         count = len(missing.get(header, []))
         limit, _reason = allowed.get(header, (0, ""))
         if header not in headers:
-            problems.append(f"{header}: in ALLOWED but has no METL_ASSERT; remove the entry")
+            problems.append(f"{header}: in ALLOWED but has no METL_ASSERT or METL_DASSERT; remove the entry")
         elif count > limit:
             listing = "\n".join(f"    line {line}: {text}" for line, text in missing[header])
             problems.append(f"{header}: {count} assert(s) no test trips, {limit} allowed:\n{listing}")
@@ -123,7 +125,7 @@ def check(sites, tripped, allowed, quiet=False):
     if not quiet:
         total = len(sites)
         hit = total - sum(len(v) for v in missing.values())
-        print(f"assert trips: {hit} of {total} METL_ASSERTs in include/metl tripped by a test")
+        print(f"assert trips: {hit} of {total} METL_ASSERTs and METL_DASSERTs in include/metl tripped by a test")
     return problems
 
 
@@ -156,22 +158,25 @@ def self_test():
             "  METL_ASSERT(i > 0);  // METL_ASSERT(not this)\n"
             "  METL_ASSERT(i <\n"
             "              9);\n"
+            "  METL_DASSERT(i != 4);\n"
             "}\n", encoding="utf-8")
         sites = find_sites(root)
-        expect(f"sites: got {[(s[1], s[2]) for s in sites]}, want [(3, 3), (4, 5)]",
-               [(s[1], s[2]) for s in sites] == [(3, 3), (4, 5)])
+        expect(f"sites: got {[(s[1], s[2]) for s in sites]}, want [(3, 3), (4, 5), (6, 6)]",
+               [(s[1], s[2]) for s in sites] == [(3, 3), (4, 5), (6, 6)])
         tripped = read_trips("12: metl-assert-trip /x/include/metl/a.hpp:5\nnot a line\n"
                              "metl-assert-trip /y/elsewhere.hpp:3\n")
         expect(f"trips: got {tripped}, want {{('a.hpp', 5)}}", tripped == {("a.hpp", 5)})
-        expect("a multi-line assert tripped on its last line, with one allowed, was refused",
-               check(sites, tripped, {"a.hpp": (1, "r")}, quiet=True) == [])
+        expect("a multi-line assert tripped on its last line, with two allowed, was refused",
+               check(sites, tripped, {"a.hpp": (2, "r")}, quiet=True) == [])
         expect("an untripped assert passed", check(sites, tripped, {}, quiet=True))
+        expect("an untripped METL_DASSERT passed",
+               check(sites, tripped | {("a.hpp", 3)}, {}, quiet=True))
         expect("a stale allowance passed",
-               check(sites, tripped, {"a.hpp": (2, "r")}, quiet=True))
+               check(sites, tripped, {"a.hpp": (3, "r")}, quiet=True))
         expect("an allowance for a header with no assert passed",
-               check(sites, tripped, {"a.hpp": (1, "r"), "gone.hpp": (1, "r")}, quiet=True))
+               check(sites, tripped, {"a.hpp": (2, "r"), "gone.hpp": (1, "r")}, quiet=True))
         expect("every assert tripped was refused",
-               check(sites, tripped | {("a.hpp", 3)}, {}, quiet=True) == [])
+               check(sites, tripped | {("a.hpp", 3), ("a.hpp", 6)}, {}, quiet=True) == [])
     for failure in failures:
         print(f"self-test FAILED: {failure}", file=sys.stderr)
     if failures:

@@ -13,6 +13,22 @@
 
 namespace {
 
+// An element whose move constructor may throw (it never does), with a live
+// count. Erasing from the middle then relocates through the guarded path, or
+// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
+struct live_throwing_move {
+  static int live;
+  int value;
+  explicit live_throwing_move(int input) noexcept : value(input) { ++live; }
+  live_throwing_move(const live_throwing_move& other) noexcept : value(other.value) { ++live; }
+  live_throwing_move(live_throwing_move&& other) noexcept(false) : value(other.value) { ++live; }
+  live_throwing_move& operator=(const live_throwing_move&) = default;
+  live_throwing_move& operator=(live_throwing_move&&) = default;
+  ~live_throwing_move() { --live; }
+};
+
+int live_throwing_move::live = 0;
+
 struct tracker {
   static int constructions;
   static int destructions;
@@ -479,6 +495,22 @@ int main() {
     CHECK_EQ(m.size(), std::size_t{3});
     CHECK_EQ(g_dead_reads, 0);
   }
+
+  // Erase from the middle with a value whose move may throw: the later
+  // elements move down, and every one moved from is destroyed exactly once.
+  {
+    metl::flat_map<int, live_throwing_move, 4> m;
+    for (int k = 1; k <= 4; ++k) {
+      CHECK(m.try_emplace(k, k * 10).second);
+    }
+    CHECK_EQ(live_throwing_move::live, 4);
+    CHECK(m.erase(2));
+    CHECK_EQ(m.size(), std::size_t{3});
+    CHECK_EQ(live_throwing_move::live, 3);
+    CHECK(m.find_value(3) != nullptr && m.find_value(3)->value == 30);
+    CHECK(m.find_value(4) != nullptr && m.find_value(4)->value == 40);
+  }
+  CHECK_EQ(live_throwing_move::live, 0);
 
   return metl_test::exit_code();
 }

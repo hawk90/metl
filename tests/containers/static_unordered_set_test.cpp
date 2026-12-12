@@ -28,6 +28,12 @@ inline bool cstr_equal(const char* a, const char* b) noexcept {
   return a[i] == b[i];
 }
 
+// A hasher that may throw (it never does). The in-place rebuild then takes its
+// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
+struct may_throw_hash {
+  std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
+};
+
 struct tracker {
   static int constructions;
   static int destructions;
@@ -420,6 +426,31 @@ int main() {
     if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() || a.find(2) == b.find(2) ||
         !(a.begin() != b.begin())) {
       return 30;
+    }
+  }
+
+  // A rebuild with a hasher that may throw places every key where a lookup finds
+  // it (#770): six tombstones of sixteen slots make the next new key rebuild.
+  {
+    static_assert(!noexcept(may_throw_hash{}(0)));
+    metl::static_unordered_set<int, 16, may_throw_hash> s;
+    for (int k = 0; k < 12; ++k) {
+      if (!s.try_emplace(k).second) {
+        return 31;
+      }
+    }
+    for (int k = 0; k < 6; ++k) {
+      if (s.erase(k) != 1u) {
+        return 32;
+      }
+    }
+    if (!s.try_emplace(100).second || s.size() != 7u || s.contains(0) || !s.contains(100)) {
+      return 33;
+    }
+    for (int k = 6; k < 12; ++k) {
+      if (!s.contains(k)) {
+        return 34;
+      }
     }
   }
 

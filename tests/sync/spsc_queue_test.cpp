@@ -29,6 +29,21 @@ struct tracker {
 int tracker::constructions = 0;
 int tracker::destructions = 0;
 
+// Move-only, with no default constructor: try_pop must move the element out,
+// and the queue must not build a T it was not given (#770).
+struct move_only_value {
+  explicit move_only_value(int input) : value(input) {}
+  move_only_value(move_only_value&& other) noexcept : value(other.value) { other.value = -1; }
+  move_only_value& operator=(move_only_value&& other) noexcept {
+    value = other.value;
+    other.value = -1;
+    return *this;
+  }
+  move_only_value(const move_only_value&) = delete;
+  move_only_value& operator=(const move_only_value&) = delete;
+  int value;
+};
+
 }  // namespace
 
 int main() {
@@ -135,6 +150,20 @@ int main() {
   int popped_mq = 0;
   if (!mq.try_pop(popped_mq) || popped_mq != 42) {
     return 22;
+  }
+
+  {
+    metl::spsc_queue<move_only_value, 4> move_only_queue;
+    move_only_value pushed_value(7);
+    if (!move_only_queue.try_push(static_cast<move_only_value&&>(pushed_value)) ||
+        !move_only_queue.try_emplace(8)) {
+      return 23;
+    }
+    move_only_value popped(0);
+    if (!move_only_queue.try_pop(popped) || popped.value != 7 || !move_only_queue.try_pop(popped) ||
+        popped.value != 8 || move_only_queue.try_pop(popped)) {
+      return 24;
+    }
   }
 
   return 0;

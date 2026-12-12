@@ -185,5 +185,17 @@ int main() {
     return 13;
   }
 
+  // Past the largest power of two the type holds, bit_ceil returns 0, as its
+  // contract says, rather than shifting by the type's width (#770).
+  volatile std::uint32_t over32 = 0x80000001u;
+  volatile std::uint64_t over64 = 0x8000000000000001ull;
+  if (metl::bit_ceil<std::uint32_t>(over32) != 0u || metl::bit_ceil<std::uint64_t>(over64) != 0u) {
+    return 14;
+  }
+  volatile std::uint32_t top32 = 0x80000000u;
+  if (metl::bit_ceil<std::uint32_t>(top32) != 0x80000000u) {
+    return 15;
+  }
+
   return 0;
 }

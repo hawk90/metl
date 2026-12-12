@@ -55,6 +55,21 @@ struct built_from_source {
   built_from_source& operator=(built_from_source&&) noexcept = default;
 };
 
+// Move-only, with no default constructor: try_pop must move the element out,
+// and the queue must not build a T it was not given (#770).
+struct move_only_value {
+  explicit move_only_value(int input) : value(input) {}
+  move_only_value(move_only_value&& other) noexcept : value(other.value) { other.value = -1; }
+  move_only_value& operator=(move_only_value&& other) noexcept {
+    value = other.value;
+    other.value = -1;
+    return *this;
+  }
+  move_only_value(const move_only_value&) = delete;
+  move_only_value& operator=(const move_only_value&) = delete;
+  int value;
+};
+
 }  // namespace
 
 // A queue whose constructor has not run yet: zeroed storage, as a
@@ -196,6 +211,19 @@ int main() {
     CHECK_EQ(out, std::uint32_t{7});
     CHECK(queue.try_pop(out));
     CHECK_EQ(out, std::uint32_t{9});
+  }
+
+  {
+    metl::mpmc_queue<move_only_value, 4> move_only_queue;
+    move_only_value pushed_value(7);
+    CHECK(move_only_queue.try_push(static_cast<move_only_value&&>(pushed_value)));
+    CHECK(move_only_queue.try_emplace(8));
+    move_only_value popped(0);
+    CHECK(move_only_queue.try_pop(popped));
+    CHECK_EQ(popped.value, 7);
+    CHECK(move_only_queue.try_pop(popped));
+    CHECK_EQ(popped.value, 8);
+    CHECK(!move_only_queue.try_pop(popped));
   }
 
   return metl_test::exit_code();
