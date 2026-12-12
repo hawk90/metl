@@ -278,6 +278,39 @@ def _by_check(findings):
     return counts
 
 
+BASELINE = "tools/clang_tidy_baseline.txt"
+
+
+def _baseline_by_check(text):
+    """tools/clang_tidy_baseline.txt's entries counted per file and check, as
+    _by_check counts findings."""
+    counts = collections.Counter()
+    for line in text.splitlines():
+        match = re.match(r"(\d+) (.+)$", line)
+        if match and not line.startswith("#"):
+            counts.update(_by_check(collections.Counter({match.group(2): int(match.group(1))})))
+    return counts
+
+
+def stale_baseline(before, after, base_baseline, head_baseline):
+    """The baseline keys this change made findings of disappear from, without
+    lowering the baseline by as many. CI's clang-tidy job fails on a baseline
+    entry that occurs less often than listed, so slack cannot hide a new
+    finding; a local clang-tidy of another version can count a file differently,
+    so this compares what the change removed, not the absolute counts.
+    Returns [(key, removed here, lowered in the baseline)]."""
+    gone = _by_check(before) - _by_check(after)
+    base_counts, head_counts = _baseline_by_check(base_baseline), _baseline_by_check(head_baseline)
+    stale = []
+    for key, removed in sorted(gone.items()):
+        if key not in base_counts:
+            continue
+        lowered = base_counts[key] - head_counts.get(key, 0)
+        if lowered < min(removed, base_counts[key]):
+            stale.append((key, removed, lowered))
+    return stale
+
+
 def clang_tidy_delta(python):
     tidy = find_clang_tidy()
     if tidy is None:
@@ -336,6 +369,16 @@ def clang_tidy_delta(python):
         for line in sorted((after - before).elements()):
             if next(iter(_by_check(collections.Counter([line]))), None) in grown:
                 print(f"      | {line}")
+        return False
+    base_baseline = subprocess.run(["git", "show", f"{base}:{BASELINE}"], cwd=REPO,
+                                   capture_output=True, text=True).stdout
+    head_baseline = (REPO / BASELINE).read_text(encoding="utf-8")
+    stale = stale_baseline(before, after, base_baseline, head_baseline)
+    if stale:
+        print(f" FAILED ({elapsed:.0f}s): findings this change removed are still in {BASELINE};"
+              f" lower or delete them, as CI's clang-tidy job requires")
+        for key, removed, lowered in stale:
+            print(f"      | {key}: {removed} fewer here, baseline lowered by {lowered}")
         return False
     print(f" ok ({elapsed:.0f}s): {total_before} -> {total_after} distinct findings")
     return True

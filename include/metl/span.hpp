@@ -85,6 +85,12 @@ template <typename T, typename U>
 struct is_qualification_convertible : std::integral_constant<bool, std::is_convertible_v<U (*)[], T (*)[]>> {
 };
 
+// The end of an iterator-pair range: a pointer to `T` or to a less qualified
+// `T`, never a derived class.
+template <typename T, typename Last>
+inline constexpr bool span_last_v =
+    std::is_pointer_v<Last> && is_qualification_convertible<T, std::remove_pointer_t<Last>>::value;
+
 // Storage helper: stores only data when extent is fixed; data + size otherwise.
 template <typename T, std::size_t Extent>
 struct span_storage {
@@ -153,27 +159,47 @@ class span {
     METL_HARDEN(count == Extent);
   }
 
+  /// A pointer to another element type, such as a derived class, is refused,
+  /// as by std::span: the span would step by `sizeof(T)` through elements of
+  /// another size. Only a qualification conversion (`int*` to `const int*`)
+  /// is accepted, as for the array, container and span constructors.
+  template <typename U,
+            std::enable_if_t<!detail::is_qualification_convertible<T, U>::value &&
+                                 std::is_convertible_v<U*, pointer>,
+                             int> = 0>
+  span(U* ptr, size_type count) = delete;
+
   /// Constructs a span over the range [first, last).
   /// @pre `last >= first`, and for a fixed extent the length equals Extent.
-  /// @note A template on `Last`, like std::span's iterator-pair form, so that
-  ///       `span(ptr, 0)` picks the count constructor: a literal 0 is a null
-  ///       pointer constant and would be ambiguous between the two. Explicit for
-  ///       a fixed extent, as the count form.
+  /// @note `last` is a pointer to `T` or to a less qualified `T`, as
+  ///       std::span's iterator-pair form accepts: `span<const int>(p, p + 3)`
+  ///       with an `int* p`. A template on `Last`, so that `span(ptr, 0)` picks
+  ///       the count constructor: a literal 0 is a null pointer constant and
+  ///       would be ambiguous between the two. Explicit for a fixed extent, as
+  ///       the count form.
   template <typename Last,
             std::size_t E = Extent,
-            std::enable_if_t<std::is_same_v<Last, pointer> && E == dynamic_extent, int> = 0>
+            std::enable_if_t<detail::span_last_v<T, Last> && E == dynamic_extent, int> = 0>
   constexpr span(pointer first, Last last) noexcept : storage_(first, static_cast<size_type>(last - first)) {
     METL_HARDEN(last >= first);
   }
 
   template <typename Last,
             std::size_t E = Extent,
-            std::enable_if_t<std::is_same_v<Last, pointer> && E != dynamic_extent, int> = 0>
+            std::enable_if_t<detail::span_last_v<T, Last> && E != dynamic_extent, int> = 0>
   constexpr explicit span(pointer first, Last last) noexcept
       : storage_(first, static_cast<size_type>(last - first)) {
     METL_HARDEN(last >= first);
     METL_HARDEN(static_cast<size_type>(last - first) == Extent);
   }
+
+  /// As for the count form: a `first` of another element type is refused.
+  template <typename U,
+            typename Last,
+            std::enable_if_t<!detail::is_qualification_convertible<T, U>::value &&
+                                 std::is_convertible_v<U*, pointer> && std::is_pointer_v<Last>,
+                             int> = 0>
+  span(U* first, Last last) = delete;
 
   /// Constructs a span viewing all `N` elements of a C array.
   /// METL_LIFETIME_BOUND: the span refers into `array`; the array must outlive

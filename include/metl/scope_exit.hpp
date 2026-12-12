@@ -15,6 +15,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/detail/copy_move_gate.hpp"
 
 #include <type_traits>
 #include <utility>
@@ -32,7 +33,10 @@ METL_DETAIL_ABI_BEGIN
 ///          noexcept; a static_assert on the class enforces this.
 // METL_NODISCARD on the class: an unnamed `scope_exit(...);` is a temporary
 // that runs its callable at the semicolon, not at the end of the scope (#640).
+// The move constructor is the gated one below, which clang-tidy does not
+// recognize as such (detail/copy_move_gate.hpp).
 template <typename F>
+// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class METL_NODISCARD scope_exit {
   static_assert(noexcept(std::declval<F&>()()),
                 "metl::scope_exit requires the stored callable to be noexcept");
@@ -47,6 +51,10 @@ class METL_NODISCARD scope_exit {
   // else an lvalue, so a throwing construction leaves `func` usable.
   template <typename G>
   using store_as = std::conditional_t<std::is_nothrow_constructible_v<F, G>, G, std::remove_reference_t<G>&>;
+
+  // What the move constructor builds func_ from, and whether it has one.
+  using move_source = std::conditional_t<std::is_nothrow_move_constructible_v<F>, F&&, const F&>;
+  static constexpr bool movable = std::is_nothrow_move_constructible_v<F> || std::is_copy_constructible_v<F>;
 
  public:
   /// @brief Construct an armed guard owning a copy/move of the callable.
@@ -75,8 +83,15 @@ class METL_NODISCARD scope_exit {
 #endif
 
   /// @brief Move constructor; transfers the armed state and disarms the source.
-  scope_exit(scope_exit&& other) noexcept(std::is_nothrow_move_constructible_v<F>)
-      : func_(std::move(other.func_)), active_(other.active_) {
+  /// @note As P0052's `scope_exit`: the callable is moved only when that
+  ///       cannot throw, and otherwise copied, so a throw leaves `other` armed
+  ///       with its callable intact. A callable that can only be moved, by a
+  ///       move that can throw, leaves the guard without a move constructor.
+  // The gated move constructor, not a conversion (detail/copy_move_gate.hpp).
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
+  scope_exit(detail::gated_param<movable, scope_exit&&, 1> other) noexcept(
+      std::is_nothrow_move_constructible_v<F> || std::is_nothrow_copy_constructible_v<F>)
+      : func_(static_cast<move_source>(other.func_)), active_(other.active_) {
     other.active_ = false;
   }
 
