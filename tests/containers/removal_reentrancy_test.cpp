@@ -102,6 +102,29 @@ void flat_map_unregisters() {
   CHECK_EQ(m.size(), 0u);
 }
 
+// erase(iterator) returns the position after the erased element, but never past
+// end(): here the erased element's destructor erases every other element, so
+// the container is empty and its old position is beyond the new end (#770).
+void flat_map_erase_iterator_stays_in_range() {
+  reset_counts();
+  auto& m = fmap();
+  m.clear();
+  const auto erase_rest = [](int) {
+    (void)fmap().erase(1);
+    (void)fmap().erase(3);
+    (void)fmap().erase(4);
+  };
+  m.emplace(1, tracked(1, nullptr));
+  m.emplace(2, tracked(2, erase_rest));
+  m.emplace(3, tracked(3, nullptr));
+  m.emplace(4, tracked(4, nullptr));
+
+  const auto next = m.erase(m.find(2));
+  CHECK_EQ(m.size(), 0u);
+  CHECK(next == m.end());
+  CHECK_EQ(g_destroyed[1] + g_destroyed[2] + g_destroyed[3] + g_destroyed[4], 4);
+}
+
 // --- flat_set ------------------------------------------------------------------
 
 metl::flat_set<tracked, 4>& fset() {
@@ -122,6 +145,27 @@ void flat_set_unregisters() {
   s.clear();
   CHECK_EQ(g_destroyed[5], 1);
   CHECK_EQ(s.size(), 0u);
+}
+
+// As flat_map_erase_iterator_stays_in_range.
+void flat_set_erase_iterator_stays_in_range() {
+  reset_counts();
+  auto& s = fset();
+  s.clear();
+  const auto erase_rest = [](int) {
+    (void)fset().erase(key(1));
+    (void)fset().erase(key(3));
+    (void)fset().erase(key(4));
+  };
+  s.emplace(tracked(1, nullptr));
+  s.emplace(tracked(2, erase_rest));
+  s.emplace(tracked(3, nullptr));
+  s.emplace(tracked(4, nullptr));
+
+  const auto next = s.erase(s.find(key(2)));
+  CHECK_EQ(s.size(), 0u);
+  CHECK(next == s.end());
+  CHECK_EQ(g_destroyed[1] + g_destroyed[2] + g_destroyed[3] + g_destroyed[4], 4);
 }
 
 // --- static_unordered_map / static_unordered_set -------------------------------
@@ -193,7 +237,9 @@ void optional_disengages_first() {
 
 int main() {
   flat_map_unregisters();
+  flat_map_erase_iterator_stays_in_range();
   flat_set_unregisters();
+  flat_set_erase_iterator_stays_in_range();
   unordered_map_unregisters();
   unordered_set_unregisters();
   optional_disengages_first();

@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <functional>
+#include <type_traits>
 
 #include <metl/fixed_string.hpp>
 #include <metl/hash.hpp>
@@ -76,6 +77,28 @@ struct string_equal {
   bool operator()(const test_string& a, const test_string& b) const noexcept { return a == b; }
   bool operator()(const test_string& a, const char* b) const noexcept { return cstr_equal(a.c_str(), b); }
   bool operator()(const char* a, const test_string& b) const noexcept { return cstr_equal(a, b.c_str()); }
+};
+
+int g_moves = 0;
+
+// A move that may throw (it never does here), so the set must not run its
+// in-place rebuild: a throw half way would leave the table unrecoverable.
+struct throwing_move_key {
+  int key;
+  explicit throwing_move_key(int k) noexcept : key(k) {}
+  throwing_move_key(const throwing_move_key&) = default;
+  // NOLINTNEXTLINE(performance-noexcept-move-constructor): the point of the type
+  throwing_move_key(throwing_move_key&& other) noexcept(false) : key(other.key) { ++g_moves; }
+  throwing_move_key& operator=(const throwing_move_key&) = default;
+  throwing_move_key& operator=(throwing_move_key&&) = default;
+  ~throwing_move_key() = default;
+  bool operator==(const throwing_move_key& other) const noexcept { return key == other.key; }
+};
+
+struct throwing_move_key_hash {
+  std::size_t operator()(const throwing_move_key& k) const noexcept {
+    return static_cast<std::size_t>(k.key);
+  }
 };
 
 }  // namespace
@@ -337,6 +360,50 @@ int main() {
     metl::static_unordered_set<int, 0> zero;
     if (zero.contains(3) || zero.contains(3)) {
       return 22;
+    }
+  }
+
+  // Past the tombstone threshold a nothrow-movable key rebuilds the table,
+  // which moves every live element; a key whose move may throw must not
+  // (#770). The insert moves as many keys as the same insert into a set with
+  // no tombstones.
+  {
+    using move_set = metl::static_unordered_set<throwing_move_key, 8, throwing_move_key_hash>;
+    static_assert(!std::is_nothrow_move_constructible_v<throwing_move_key>, "the key's move may throw");
+    static_assert(move_set::bucket_count / 8 < 4, "the erases below must pass the rebuild threshold");
+
+    move_set fresh;
+    for (int k = 4; k < 8; ++k) {
+      if (!fresh.try_emplace(throwing_move_key(k)).second) {
+        return 23;
+      }
+    }
+    g_moves = 0;
+    if (!fresh.try_emplace(throwing_move_key(100)).second) {
+      return 24;
+    }
+    const int moves_without_tombstones = g_moves;
+
+    move_set tombstoned;
+    for (int k = 0; k < 8; ++k) {
+      if (!tombstoned.try_emplace(throwing_move_key(k)).second) {
+        return 25;
+      }
+    }
+    for (int k = 0; k < 4; ++k) {
+      if (!tombstoned.erase(throwing_move_key(k))) {
+        return 26;
+      }
+    }
+    g_moves = 0;
+    if (!tombstoned.try_emplace(throwing_move_key(100)).second || g_moves != moves_without_tombstones ||
+        tombstoned.size() != 5) {
+      return 27;
+    }
+    for (int k = 4; k < 8; ++k) {
+      if (!tombstoned.contains(throwing_move_key(k))) {
+        return 28;
+      }
     }
   }
 
