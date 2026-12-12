@@ -10,8 +10,8 @@ MUTANT = {
     } else if (!holds_value() && !other.holds_value()) {
       using std::swap;
       swap(*error_ptr(), *other.error_ptr());
-    } else if (holds_value() && !other.holds_value()) {""",
+    } else if (holds_value()) {""",
     "new": """      swap(*value_ptr(), *other.value_ptr());
     } else if (!holds_value() && !other.holds_value()) {
-    } else if (holds_value() && !other.holds_value()) {""",
+    } else if (holds_value()) {""",
 }
