@@ -1,1 +1,0 @@
-- `ring_buffer`, `fixed_deque`, `static_unordered_map` and `static_unordered_set`: iterators of two different containers compare unequal, as pointers into two arrays do (#780). The behaviour is unchanged; it is now stated in each header and pinned by a test. The standard leaves this comparison undefined.
