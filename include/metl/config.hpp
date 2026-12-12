@@ -109,13 +109,10 @@
     "METL_ASSERT must not be predefined: it is METL's precondition check. Use METL_HARDENING to choose the level and metl::set_assert_handler to act on a failure"
 #endif
 #if METL_HARDENING >= METL_HARDENING_FAST
-#define METL_ASSERT(expr)                                                        \
-  do {                                                                           \
-    if (METL_PREDICT_FALSE(!(expr))) {                                           \
-      ::metl::detail::assertion_failed(                                          \
-          METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__); \
-    }                                                                            \
-  } while (false)
+#define METL_ASSERT(expr)                                                                                  \
+  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
+                               : static_cast<void>(0))
 #else
 // Type-checks `expr` without running it. Not `sizeof(expr)`: that is an
 // unevaluated operand, where C++17 forbids a lambda, so an assertion that
@@ -145,13 +142,10 @@
 #error \
     "METL_HARDEN must not be predefined: it is METL's always-on security floor. Use metl::set_assert_handler to act on a failure"
 #endif
-#define METL_HARDEN(expr)                                                        \
-  do {                                                                           \
-    if (METL_PREDICT_FALSE(!(expr))) {                                           \
-      ::metl::detail::assertion_failed(                                          \
-          METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__); \
-    }                                                                            \
-  } while (false)
+#define METL_HARDEN(expr)                                                                                  \
+  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
+                               : static_cast<void>(0))
 
 // METL_DASSERT — debug-only assertion (a DCHECK). Active only at
 // METL_HARDENING_DEBUG; at FAST and NONE it compiles to nothing — `expr` is
@@ -175,10 +169,7 @@
 #endif
 
 #ifndef METL_PANIC
-#define METL_PANIC(message)                                     \
-  do {                                                          \
-    ::metl::panic((message), METL_DETAIL_CHECK_FILE, __LINE__); \
-  } while (false)
+#define METL_PANIC(message) (::metl::panic((message), METL_DETAIL_CHECK_FILE, __LINE__))
 #endif
 
 // The library version: METL_VERSION_MAJOR, _MINOR and _PATCH are defined in

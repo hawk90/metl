@@ -2429,7 +2429,14 @@ jobs:
           python -m pip install --require-hashes -r metl/.github/zephyr/requirements.txt
           # man-db rebuilds its index on every package install; skip it.
           sudo rm -f /var/lib/man-db/auto-update
-          sudo apt-get update -y
+          # Not .github/actions/apt-install: this job checks METL out under
+          # metl/, where that action cannot find apt-sources. Retried, as the
+          # action does: one 403 from packages.microsoft.com failed the job.
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=3 update -y && break
+            if (( attempt == 3 )); then exit 1; fi
+            sleep 15
+          done
           sudo apt-get install -y --no-install-recommends ccache
           echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
 
@@ -2741,7 +2748,13 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          apt-get update
+          # A container: no sudo, so not .github/actions/apt-install. Retried
+          # as that action does; a transient mirror error failed zephyr once.
+          for attempt in 1 2 3; do
+            apt-get -o Acquire::Retries=3 update && break
+            if [ "${attempt}" = 3 ]; then exit 1; fi
+            sleep 15
+          done
           apt-get install -y --no-install-recommends ca-certificates git make cmake python3 \
             ${{ matrix.packages }}
           cmake --version | head -1
