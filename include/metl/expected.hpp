@@ -216,6 +216,9 @@ template <typename T, typename E>
 inline constexpr bool expected_trivially_destructible_v =
     std::is_trivially_destructible_v<T> && std::is_trivially_destructible_v<E>;
 
+// A union of a one-byte empty member and T or E: padded for an over-aligned
+// T or E (C4324 on MSVC, #784).
+METL_DETAIL_PADDING_OK_BEGIN
 template <typename T, typename E, bool Trivial = expected_trivially_destructible_v<T, E>>
 union expected_union {
   expected_empty empty;
@@ -285,6 +288,7 @@ union expected_error_union<E, true> {
   expected_error_union& operator=(expected_error_union&&) = default;
   ~expected_error_union() = default;  // trivial: E is
 };
+METL_DETAIL_PADDING_OK_END
 
 // The members of expected<T, E> and the operations on them. The special
 // members are layered on top, one per operation (expected_members and the

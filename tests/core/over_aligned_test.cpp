@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 #include <metl/expected.hpp>
 #include <metl/fixed_deque.hpp>
@@ -52,6 +53,21 @@ inline bool operator==(const wide& a, const wide& b) noexcept {
 struct wide_hash {
   std::size_t operator()(const wide& w) const noexcept { return static_cast<std::size_t>(w.value); }
 };
+
+// The same, with a destructor: optional and expected store it in their
+// non-trivial unions, a different definition from the trivial one.
+struct alignas(64) owned {
+  int value;
+  unsigned char pad[60];
+  explicit owned(int v) noexcept : value(v), pad{} {}
+  owned(const owned& other) noexcept : value(other.value), pad{} {}
+  owned& operator=(const owned& other) noexcept {
+    value = other.value;
+    return *this;
+  }
+  ~owned() { value = -1; }
+};
+static_assert(sizeof(owned) == 64 && !std::is_trivially_destructible_v<owned>, "owned has a destructor");
 
 bool on_64(const void* p) {
   return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
@@ -123,6 +139,19 @@ void vocabulary() {
 
   static metl::expected<void, wide> void_error(metl::unexpect, make(1));
   CHECK(on_64(&void_error.error()));
+
+  static metl::optional<owned> owned_optional;
+  owned_optional.emplace(1);
+  CHECK(on_64(&*owned_optional));
+
+  static metl::expected<owned, int> owned_value(metl::in_place, 1);
+  CHECK(on_64(&*owned_value));
+
+  static metl::expected<int, owned> owned_error(metl::unexpect, 1);
+  CHECK(on_64(&owned_error.error()));
+
+  static metl::expected<void, owned> owned_void_error(metl::unexpect, 1);
+  CHECK(on_64(&owned_void_error.error()));
 }
 
 void memory() {

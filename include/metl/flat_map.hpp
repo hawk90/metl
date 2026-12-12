@@ -94,11 +94,14 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // sort order, and a later lookup would miss the element (#722). Elements are
   // relocated by construct-then-destroy, which copies the key: `const Key&&`
   // binds to the copy constructor.
+  // Padded for an over-aligned T (C4324 on MSVC, #784).
+  METL_DETAIL_PADDING_OK_BEGIN
   struct value_type {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members): const is the contract above
     const Key key;
     T value;
   };
+  METL_DETAIL_PADDING_OK_END
 
   using key_type = Key;
   using mapped_type = T;
