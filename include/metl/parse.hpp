@@ -50,12 +50,14 @@
 //     const metl::span<const char> line(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 //     const auto parsed = metl::try_parse_uint<std::uint16_t>(line);
 //
-// CONSTANT-EVALUABLE SINCE C++20, NOT IN C++17. These return `metl::expected`,
-// which is a literal type since C++20, so a table of text can be parsed at
-// build time there, and a bad entry fails the build. In C++17 no destructor can
-// be `constexpr`, so `expected` is not a literal type and a table is parsed at
-// startup; that is the one place parse.hpp does not mirror format.hpp, whose
-// `span` results are literal in every standard. The arithmetic core in
+// CONSTANT-EVALUABLE SINCE C++20; IN C++17 ONLY THE VERDICT. These return a
+// `metl::expected`, so a table of text can be parsed at build time from C++20,
+// and a bad entry fails the build. In C++17 a call is a constant expression
+// too, and `has_value()` on its result is, so a bad entry can still fail the
+// build; but the parsed value cannot be read in one (`expected`'s `operator*`
+// and `value()` are constexpr from C++20), so a table's values are parsed at
+// startup. That is the one place parse.hpp does not mirror format.hpp, whose
+// `span` results are readable at compile time in every standard. The arithmetic core in
 // `detail` is constant-evaluable in C++17 too, and is tested that way.
 
 #include "metl/assert.hpp"
@@ -155,9 +157,9 @@ struct digit_run {
 /// The test is `value > limit_head || (value == limit_head && digit >
 /// limit_tail)` rather than the tempting `value * 10 + digit > limit`, which
 /// cannot work: the product it needs to compare has already wrapped by the time
-/// the comparison runs. Digits keep being consumed after an overflow so that
-/// `consumed` still describes the whole number -- a caller that stopped early
-/// would resume parsing in the middle of one.
+/// the comparison runs. Digits keep being consumed after an overflow, so
+/// `consumed` covers the whole number; the public parsers report only
+/// `out_of_range` then, not where the number ended.
 template <typename Acc>
 constexpr digit_run<Acc> fold_decimal(span<const char> text, Acc limit_head, Acc limit_tail) noexcept {
   Acc value = 0;

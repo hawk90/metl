@@ -38,10 +38,12 @@
 //   - No exceptions, no heap, no RTTI.
 //   - target<T>() / target_type() are intentionally omitted because they
 //     require RTTI to be useful in the general case.
-//   - Storage is aligned to alignof(std::max_align_t); callables with stricter
-//     alignment requirements fail a static_assert at assign time.
-//   - A callable whose move constructor can throw fails a static_assert, so
-//     the wrappers' own moves are noexcept.
+//   - Storage is aligned to alignof(std::max_align_t). A callable with
+//     stricter alignment, or whose move constructor can throw (so that the
+//     wrappers' own moves are noexcept), is rejected: the converting
+//     constructors and assignments do not take it, so the error reads "no
+//     matching constructor", and assign() names the condition in a
+//     static_assert.
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -564,15 +566,21 @@ class fixed_any_invocable_impl {
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
 /// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
-///          answers the question at compile time. Alignment stricter than std::max_align_t fails a
-///          static_assert.
+///          answers the question at compile time. A callable aligned more
+///          strictly than `std::max_align_t` is rejected too (see the next note).
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
 ///       another signature or capacity gives an empty one, as `std::function`
 ///       does; an engaged one is stored as a callable like any other.
-/// @note The stored callable must be nothrow move constructible (a
-///       static_assert): moving, move-assigning and swapping the wrapper are
-///       `noexcept` and relocate it. Every lambda whose
-///       captures move without throwing qualifies.
+/// @note The stored callable must be nothrow move constructible: moving,
+///       move-assigning and swapping the wrapper are `noexcept` and relocate
+///       it. Every lambda whose captures move without throwing qualifies. One
+///       that is not, or that is over-aligned, is not taken by the converting
+///       constructors and assignments ("no matching constructor"); `assign`
+///       names the condition in a static_assert.
+/// @note Copy assignment destroys the current callable before it copies the
+///       other one in: if that copy throws, the wrapper is left empty, where
+///       `std::function` keeps its old target. There is no second buffer to
+///       build the copy in first.
 template <typename Signature, std::size_t Capacity = 32>
 class fixed_function;  // primary template, undefined.
 
@@ -837,10 +845,12 @@ inline void swap(fixed_function<Sig, Cap>& lhs, fixed_function<Sig, Cap>& rhs) n
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
 ///       another signature or capacity gives an empty one, as `std::function`
 ///       does; an engaged one is stored as a callable like any other.
-/// @note The stored callable must be nothrow move constructible (a
-///       static_assert): moving, move-assigning and swapping the wrapper are
-///       `noexcept` and relocate it. Every lambda whose
-///       captures move without throwing qualifies.
+/// @note The stored callable must be nothrow move constructible: moving,
+///       move-assigning and swapping the wrapper are `noexcept` and relocate
+///       it. Every lambda whose captures move without throwing qualifies. One
+///       that is not, or that is over-aligned, is not taken by the converting
+///       constructors and assignments ("no matching constructor"); `assign`
+///       names the condition in a static_assert.
 template <typename Signature, std::size_t Capacity = 32>
 class fixed_any_invocable;  // primary template, undefined.
 

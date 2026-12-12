@@ -41,7 +41,12 @@ using mmio_bits_t =
     typename std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>, mmio_identity<T>>::type;
 // The bit helpers refuse a bool register, and an enum whose underlying type is
 // bool: there `~mask` promotes to int and converts back to true, so clear_bits
-// left the register at 1 (#576).
+// left the register at 1 (#576). They take any other integer, signed or not,
+// or an enum of one; a float or pointer register has no bits to mask, and is
+// refused here rather than by an operator error inside the helpers.
+template <typename T>
+inline constexpr bool mmio_has_bits_v = std::is_integral_v<std::remove_cv_t<mmio_bits_t<T>>> &&
+                                        !std::is_same_v<std::remove_cv_t<mmio_bits_t<T>>, bool>;
 
 template <typename T>
 constexpr T mmio_set(T current, T bits) noexcept {
@@ -79,8 +84,8 @@ constexpr T mmio_merge(T current, T mask, T value) noexcept {
 template <typename T, std::uintptr_t Address>
 struct mmio_register {
   static_assert(std::is_scalar_v<T>,
-                "mmio_register requires a scalar register type (an integer, enum or pointer): a class has no "
-                "copy from a volatile lvalue");
+                "mmio_register requires a scalar register type (an integer, enum, floating-point or "
+                "pointer): a class has no copy from a volatile lvalue");
   // One bus access per read or write, as this header promises: a 64-bit T is
   // two on a 32-bit core (ldrd on M4; two ldr, high word first, on M0), so a
   // latching register tears.
@@ -106,25 +111,28 @@ struct mmio_register {
   ///        corresponding bits of `value`; all other bits are preserved.
   /// @param mask Bits to update. @param value Source of the new bit values.
   static void modify(T mask, T value) noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_merge(read(), mask, value));
   }
 
   /// @brief Set (OR-in) the given bits. @param bits Bits to set.
   static void set_bits(T bits) noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_set(read(), bits));
   }
 
   /// @brief Clear the given bits. @param bits Bits to clear.
   static void clear_bits(T bits) noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_clear(read(), bits));
   }
 };
@@ -134,12 +142,13 @@ struct mmio_register {
 /// Same volatile-access semantics as `mmio_register`, but the address is held in
 /// the instance and may be configured at runtime (e.g. when the same peripheral
 /// block exists at several addresses).
-/// @tparam T Scalar register value type (integer, enum or pointer).
+/// @tparam T Scalar register value type (integer, enum, floating-point or
+///         pointer). The bit operations need an integer or an enum, not `bool`.
 template <typename T>
 class mmio_ptr {
   static_assert(std::is_scalar_v<T>,
-                "mmio_ptr requires a scalar register type (an integer, enum or pointer): a class has no copy "
-                "from a volatile lvalue");
+                "mmio_ptr requires a scalar register type (an integer, enum, floating-point or "
+                "pointer): a class has no copy from a volatile lvalue");
   // One bus access per read or write, as this header promises: a 64-bit T is
   // two on a 32-bit core (ldrd on M4; two ldr, high word first, on M0), so a
   // latching register tears.
@@ -178,25 +187,28 @@ class mmio_ptr {
   ///        bits of `value`; all other bits are preserved.
   /// @param mask Bits to update. @param value Source of the new bit values.
   void modify(T mask, T value) const noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_merge(read(), mask, value));
   }
 
   /// @brief Set (OR-in) the given bits. @param bits Bits to set.
   void set_bits(T bits) const noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_set(read(), bits));
   }
 
   /// @brief Clear the given bits. @param bits Bits to clear.
   void clear_bits(T bits) const noexcept {
-    static_assert(!std::is_same_v<std::remove_cv_t<detail::mmio_bits_t<T>>, bool>,
-                  "mmio bit operations need an unsigned integer T: on a bool, or an enum with a "
-                  "bool underlying type, ~mask is always true");
+    static_assert(
+        detail::mmio_has_bits_v<T>,
+        "mmio bit operations need an integer or enum T: a float or pointer register has no "
+        "bits to mask, and on a bool, or an enum with a bool underlying type, ~mask is always true");
     write(detail::mmio_clear(read(), bits));
   }
 

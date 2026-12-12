@@ -1,4 +1,4 @@
-// EXPECT-ERROR: mmio bit operations need an unsigned integer T
+// EXPECT-ERROR: mmio bit operations need an integer or enum T
 //
 // `bool` is a valid register type for read and write, so the type itself stays
 // allowed. The bit helpers are not: they clear with `~mask`, which is always

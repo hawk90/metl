@@ -296,7 +296,9 @@ int main() {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
     metl::static_unordered_map<int, int, 4, identity_hash> m;
-    // bucket_count == 8, all of these hash to bucket 0 then collide.
+    // bucket_count == 8: multiples of it, which the identity hash alone would
+    // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
+    // bucket 0 with a 64-bit size_t; 16 goes to bucket 5).
     if (!m.try_emplace(0, 100).second || !m.try_emplace(8, 108).second || !m.try_emplace(16, 116).second ||
         !m.try_emplace(24, 124).second) {
       return 22;

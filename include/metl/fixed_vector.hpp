@@ -107,8 +107,8 @@ inline constexpr bool is_reverse_iterator_over_pointer_v = is_reverse_iterator_o
 /// invalidates only `end()`. `insert`/`emplace` at a position and `erase` shift
 /// the elements at and after that position, invalidating iterators, pointers
 /// and references to them; those before it stay valid. `pop_back` and a
-/// shrinking `resize` invalidate only the elements they remove, and `clear` and
-/// `assign` invalidate all. `swap` exchanges values in place: an iterator keeps
+/// shrinking `resize` invalidate the elements they remove and `end()`, and
+/// `clear` and `assign` invalidate all. `swap` exchanges values in place: an iterator keeps
 /// its position, and positions past the new size are invalid.
 ///
 /// @tparam T Element type.
@@ -848,7 +848,7 @@ inline bool operator!=(const fixed_vector<T, N1>& lhs, const fixed_vector<T, N2>
 /// Three-way lexicographic comparison (C++20), as std::vector's: the elements'
 /// own <=>, or an ordering built from their <.
 template <typename T, std::size_t N1, std::size_t N2>
-constexpr detail::synth_three_way_result<T> operator<=>(const fixed_vector<T, N1>& lhs,
+inline detail::synth_three_way_result<T> operator<=>(const fixed_vector<T, N1>& lhs,
                                                         const fixed_vector<T, N2>& rhs) {
   const std::size_t n = (lhs.size() < rhs.size()) ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < n; ++i) {
