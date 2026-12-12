@@ -14,15 +14,27 @@ an untracked file would be tested here and be missing on CI.
 
   1. every tools/*.py --self-test   -- the checkers can still fail
   2. the source gates               -- docs, API contract, progress guarantees,
-                                       the CI merge boundary, compile-fail cases
+                                       the CI merge boundary, and the compile-fail
+                                       cases with each compiler and standard ci.yml
+                                       runs them with
+  2b. the compile-only jobs: `mixed-abi` (intrusive_ptr across GCC and Clang
+     both ways, and check_abi_tag.py as the job runs it), and, when an
+     arm-none-eabi-g++ with C++ headers and newlib-nano is found ($METL_ARM_GXX
+     or PATH), the ARM checks that are not measurements: each core's recorded
+     layouts, the invariant probes' symbol audits and their canary, the
+     lock-free capability both ways and the mmio word width, as the
+     `invariants` and `handle-atomics` jobs do. Flags, sources and the core
+     matrix are read from the workflows.
   3. Release + -Werror builds and ctest, once per compiler found:
        the default `c++` and the newest `g++-NN` on PATH. GCC and Clang
        disagree about warnings, and CI builds with both.
   4. an ASan + UBSan Debug build and ctest, as the `sanitizers / asan-ubsan`
-     job does.
+     job does, with its UBSAN_OPTIONS and ASAN_OPTIONS read from ci.yml:
+     without them a sanitizer report does not fail the test.
   5. the mutation gate (tools/check_mutants.py) for the mutants of the headers
-     this branch changes, which also catches a mutant whose anchor text a
-     change has moved. CI runs every mutant, split across the `mutants` shards.
+     and the killing tests this branch changes, which also catches a mutant
+     whose anchor text a change has moved. CI runs every mutant, split across
+     the `mutants` shards.
   5b. the last release's tests and examples built and run against this
      include/ (tools/check_source_compat.py), as the `source-compat` job does
      -- only when this branch changes include/ or the checker, the two inputs
@@ -30,10 +42,12 @@ an untracked file would be tested here and be missing on CI.
   6. every test built and run through the amalgamation
      (tools/check_amalgamation.py), as the `amalgamation` job does.
   7. clang-tidy, as a DELTA: the same local binary over the merge-base with
-     origin/main and over this tree, failing if any check fires more often
-     in a file than it did. CI's baseline (tools/clang_tidy_baseline.txt)
-     cannot be checked here -- the findings depend on the clang-tidy version
-     -- but a change that adds findings adds them under any version. Skipped, and said so, when no clang-tidy is installed.
+     origin/main and over this tree, keyed as CI's baseline is (file, message,
+     check), failing unless tools/clang_tidy_baseline.txt changes by as much
+     as the findings do. The baseline's absolute counts cannot be checked
+     here -- the findings depend on the clang-tidy version -- but a change
+     that adds or removes a finding does so under any version. Skipped, and
+     said so, when no clang-tidy is installed.
   8. every TU under a consumer's warning flags, as the `consumer-warnings`
      job does. The flags and the compiler/standard matrix are read from
      ci.yml, so there is one list.
@@ -52,12 +66,18 @@ WHAT DOES NOT, and why:
     (tools/check_size.py says so at length), and the clang-tidy ABSOLUTE count
     (step 7 compares within one local binary instead).
   * Toolchains a workstation rarely has: QEMU, Zephyr, ESP-IDF, arm-hints,
-    the cross and big-endian jobs, MSVC.
+    the cross and big-endian jobs, MSVC; compiler-floors (GCC 9, Clang 11 and
+    arm-none-eabi GCC 10, in Ubuntu 20.04/22.04 containers) and
+    compiler-ceiling (a pinned Clang newer than any release).
   * Further full builds, left to CI for time: TSan, LTO, ASan at
-    RelWithDebInfo, C++20 and CRC-table-off in config-matrix. Each would add a
-    complete build and test run to every push.
+    RelWithDebInfo; config-matrix's C++20/23/26 and CRC-table-off builds and
+    their GCC variants; host-test's Debug/Release/MinSizeRel per compiler
+    (step 3 is Release only). Each would add a complete build and test run to
+    every push.
   * Packaging and tooling with their own dependencies: conan, install-check,
     fuzz-smoke (libFuzzer), bench-smoke, docs (Doxygen).
+  * Analysis run by GitHub's own workflows: CodeQL (codeql.yml) and the
+    ClusterFuzzLite PR fuzzing (cflite-pr.yml).
 
 A gate left to CI is found red on a pushed branch instead of here; the
 amalgamation's exit codes, the clang-tidy ratchet, a mutant's anchor and a
@@ -69,13 +89,14 @@ only recompiles what changed.
 Usage:
     tools/pre_push.py            # what the hook runs
     tools/pre_push.py --quick    # steps 1-2 only (no builds)
-                                 # (also what a docs-only branch gets: docs/,
-                                 # changelog.d/, top-level *.md)
+                                 # (also what a docs-only branch gets: one that
+                                 # tools/classify_change.py calls documentation,
+                                 # so CI skips its builds too)
     git push --no-verify         # skip the hook (CI still runs everything)
 """
 
 import argparse
-import collections
+import concurrent.futures
 import os
 import re
 import shutil
@@ -85,6 +106,10 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+import check_mutants  # noqa: E402 -- it loads the mutants from tools/mutants/
+import clang_tidy_report  # noqa: E402
+import classify_change  # noqa: E402
 BUILD_ROOT = REPO / "build-prepush"
 GATES = [
     ["tools/check_docs.py"],
@@ -97,7 +122,6 @@ GATES = [
     ["tools/check_progress_guarantee.py"],
     ["tools/check_conformance.py", "--base", "origin/main"],
     ["tools/check_ci_gate.py"],
-    ["tools/check_compile_fail.py"],
     ["tools/check_changelog.py", "--base", "origin/main"],
     # Step 5 finds the same thing only after three builds.
     ["tools/check_mutants.py", "--check-anchors"],
@@ -179,16 +203,47 @@ def newest_gcc():
     return None
 
 
-def build_and_test(name, cxx, cmake_args):
+def build_and_test(name, cxx, cmake_args, test_env=None):
     build_dir = BUILD_ROOT / name
     env = dict(os.environ, CXX=cxx)
     configure = ["cmake", "-B", str(build_dir), "-S", str(REPO), "-DMETL_BUILD_EXAMPLES=ON",
                  "-DMETL_INSTALL=OFF", *cmake_args]
     jobs = str(os.cpu_count() or 2)
+    # --no-tests=error, as every ctest in ci.yml: a build that registered no
+    # tests must not read as a passing run.
     return (step(f"{name}: configure", configure, env=env)
             and step(f"{name}: build", ["cmake", "--build", str(build_dir), "-j", jobs])
-            and step(f"{name}: ctest", ["ctest", "--test-dir", str(build_dir), "-j", jobs,
-                                        "--output-on-failure"]))
+            and step(f"{name}: ctest", ["ctest", "--no-tests=error", "--test-dir", str(build_dir),
+                                        "-j", jobs, "--output-on-failure"], env=test_env or {}))
+
+
+def sanitizer_env(cxx):
+    """UBSAN_OPTIONS and ASAN_OPTIONS from the `sanitizers` job's Test step in ci.yml.
+
+    Without them a sanitizer REPORTS and the test still exits 0: a signed
+    overflow under -fsanitize=undefined printed "runtime error" and passed
+    here while CI, which halts on the first report, failed (#740). Read from
+    ci.yml, so there is one list. Returns None when the job cannot be read.
+
+    Apple clang has no LeakSanitizer: detect_leaks=1 aborts every test with
+    "not supported on this platform". There the leak check is CI's alone."""
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    start = text.find("\n  sanitizers:\n")
+    if start < 0:
+        return None
+    job = text[start + 1:]
+    end = re.search(r"\n  [a-z][a-z0-9-]*:\n", job)
+    job = job[:end.start()] if end else job
+    found = {name: re.search(rf'\b{name}: "([^"]+)"', job) for name in ("UBSAN_OPTIONS", "ASAN_OPTIONS")}
+    if not all(found.values()):
+        return None
+    env = {name: match.group(1) for name, match in found.items()}
+    version = subprocess.run([cxx, "--version"], capture_output=True, text=True).stdout
+    if "Apple" in version:
+        options = [o for o in env["ASAN_OPTIONS"].split(":") if not o.startswith("detect_leaks")]
+        env["ASAN_OPTIONS"] = ":".join(options)
+        print("  (Apple clang has no LeakSanitizer: leaks are checked by CI's sanitizers job only)")
+    return env
 
 
 def branch_changes():
@@ -200,7 +255,9 @@ def branch_changes():
                           capture_output=True, text=True).stdout.strip()
     if not base:
         return "", []
-    changed = subprocess.run(["git", "diff", "--name-only", base], cwd=REPO,
+    # --no-renames, as CI's classify_change.py: a rename is listed by its new
+    # path only, so moving a header under docs/ would list just the .md.
+    changed = subprocess.run(["git", "diff", "--name-only", "--no-renames", base], cwd=REPO,
                              capture_output=True, text=True).stdout.split()
     return base, changed
 
@@ -257,60 +314,39 @@ def tidy_findings(python, tidy, source_dir, build_dir, env):
                              "-p", str(build_dir), "--clang-tidy", tidy],
                             cwd=source_dir, capture_output=True, text=True, check=True, env=env).stdout
     lines = report.split("Distinct findings:", 1)[-1].splitlines()
-    # Line numbers move with any edit above a finding, so they are dropped --
-    # but the result is a COUNT per message, not a set: two findings with the
-    # same message in one file are two findings, and a new one must show.
-    return collections.Counter(re.sub(r":\d+:\d+:", ":", line.strip())
-                               for line in lines if "warning:" in line)
-
-
-def _by_check(findings):
-    """The findings counted per file and check, without their messages.
-
-    A message can name what it found: `constructor does not initialize these
-    fields: next_, active_`. Initialize one of the two and the message changes
-    while the finding count stays the same, so a comparison of messages read
-    the fix as one finding gone and one new, and blocked the push. Counted per
-    check, a finding is new only when its check fires more often in that file.
-    The cost: in one file, fixing one finding of a check while adding another
-    of the same check reads as no change."""
-    counts = collections.Counter()
-    for line, count in findings.items():
-        counts[re.sub(r" warning: .*(\[[^\]]+\])$", r" \1", line)] += count
-    return counts
+    # Keyed as CI's baseline keys them: file, message and check, without the
+    # line, which moves with any edit above a finding. A count per key, not a
+    # set: two findings with the same message in one file are two findings.
+    return clang_tidy_report.keyed(line.strip() for line in lines if "warning:" in line)
 
 
 BASELINE = "tools/clang_tidy_baseline.txt"
 
 
-def _baseline_by_check(text):
-    """tools/clang_tidy_baseline.txt's entries counted per file and check, as
-    _by_check counts findings."""
-    counts = collections.Counter()
-    for line in text.splitlines():
-        match = re.match(r"(\d+) (.+)$", line)
-        if match and not line.startswith("#"):
-            counts.update(_by_check(collections.Counter({match.group(2): int(match.group(1))})))
-    return counts
+def baseline_mismatch(before, after, base_baseline, head_baseline):
+    """[(key, change here, change in the baseline)] for every key whose
+    finding count this branch changes by a different amount than it changes
+    the baseline.
 
+    CI's clang-tidy job requires its findings to equal tools/clang_tidy_baseline.txt,
+    key by key, and main passes it, so a branch passes when each key changes as
+    much in the baseline as in the findings. A local clang-tidy of another
+    version counts some keys differently, so this compares the two changes,
+    never absolute counts. A finding whose message names what it found (`does
+    not initialize these fields: next_, active_`) changes key when the code
+    changes: CI then needs the old entry deleted and the new one added, and so
+    does this (#740; per check, the hook passed what CI failed).
 
-def stale_baseline(before, after, base_baseline, head_baseline):
-    """The baseline keys this change made findings of disappear from, without
-    lowering the baseline by as many. CI's clang-tidy job fails on a baseline
-    entry that occurs less often than listed, so slack cannot hide a new
-    finding; a local clang-tidy of another version can count a file differently,
-    so this compares what the change removed, not the absolute counts.
-    Returns [(key, removed here, lowered in the baseline)]."""
-    gone = _by_check(before) - _by_check(after)
-    base_counts, head_counts = _baseline_by_check(base_baseline), _baseline_by_check(head_baseline)
-    stale = []
-    for key, removed in sorted(gone.items()):
-        if key not in base_counts:
-            continue
-        lowered = base_counts[key] - head_counts.get(key, 0)
-        if lowered < min(removed, base_counts[key]):
-            stale.append((key, removed, lowered))
-    return stale
+    A key this clang-tidy reports in neither tree is not compared: its check
+    may not exist in this version, and its baseline change is CI's to judge."""
+    accepted_before, _ = clang_tidy_report.read_baseline(base_baseline)
+    accepted_after, _ = clang_tidy_report.read_baseline(head_baseline)
+    mismatched = []
+    for key in sorted(set(before) | set(after) | set(accepted_before) | set(accepted_after)):
+        found, accepted = after[key] - before[key], accepted_after[key] - accepted_before[key]
+        if found != accepted and (before[key] or after[key]):
+            mismatched.append((key, found, accepted))
+    return mismatched
 
 
 def clang_tidy_delta(python):
@@ -352,37 +388,56 @@ def clang_tidy_delta(python):
         print("\n".join("      | " + line for line in detail.strip().splitlines()[-30:]))
         return False
     elapsed = time.monotonic() - started
-    added = sorted((_by_check(after) - _by_check(before)).elements())
-    if added:
-        # A real regression is deterministic; run this tree once more so a
+    base_baseline = subprocess.run(["git", "show", f"{base}:{BASELINE}"], cwd=REPO,
+                                   capture_output=True, text=True).stdout
+    head_baseline = (REPO / BASELINE).read_text(encoding="utf-8")
+    mismatched = baseline_mismatch(before, after, base_baseline, head_baseline)
+    if mismatched:
+        # A real difference is deterministic; run this tree once more so a
         # one-off difference is reported as such instead of blocking the push.
         again = tidy_findings(python, tidy, REPO, BUILD_ROOT / "tidy-head", env)
         if again != after:
             print(f" (first run: {sum(after.values())} findings, second: {sum(again.values())};"
                   f" clang-tidy output differed between two runs)", end="")
         after = again
-        added = sorted((_by_check(after) - _by_check(before)).elements())
+        mismatched = baseline_mismatch(before, after, base_baseline, head_baseline)
     total_before, total_after = sum(before.values()), sum(after.values())
-    if added:
-        print(f" FAILED ({elapsed:.0f}s): {total_before} -> {total_after} distinct findings, "
-              f"{len(added)} new")
-        # The messages of the checks that grew, for what to look at.
-        grown = set(added)
-        for line in sorted((after - before).elements()):
-            if next(iter(_by_check(collections.Counter([line]))), None) in grown:
-                print(f"      | {line}")
+    if mismatched:
+        print(f" FAILED ({elapsed:.0f}s): {total_before} -> {total_after} findings, and {len(mismatched)} "
+              f"key(s) of {BASELINE} do not change with them, as CI's clang-tidy job requires")
+        for key, found, accepted in mismatched:
+            print(f"      | {found:+d} here, {accepted:+d} in the baseline: {key}")
         return False
-    base_baseline = subprocess.run(["git", "show", f"{base}:{BASELINE}"], cwd=REPO,
-                                   capture_output=True, text=True).stdout
-    head_baseline = (REPO / BASELINE).read_text(encoding="utf-8")
-    stale = stale_baseline(before, after, base_baseline, head_baseline)
-    if stale:
-        print(f" FAILED ({elapsed:.0f}s): findings this change removed are still in {BASELINE};"
-              f" lower or delete them, as CI's clang-tidy job requires")
-        for key, removed, lowered in stale:
-            print(f"      | {key}: {removed} fewer here, baseline lowered by {lowered}")
+    print(f" ok ({elapsed:.0f}s): {total_before} -> {total_after} findings, the baseline changed with them")
+    return True
+
+
+def compile_fail_cells():
+    """[(cxx, std), ...] of every check_compile_fail.py run in ci.yml but the canary."""
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    return re.findall(r"run: tools/check_compile_fail\.py --cxx (\S+) --std (\S+)\s*$", text, re.MULTILINE)
+
+
+def compile_fail(python):
+    """check_compile_fail.py with each compiler and standard CI uses (#740).
+
+    A static_assert can be defeated by a constant-folding difference, and the
+    diagnostic text differs between compilers, so one run proves less than
+    CI's three. A compiler not found here is said so and left to CI."""
+    cells = compile_fail_cells()
+    if not cells:
+        print("  FAILED: found no `check_compile_fail.py --cxx X --std Y` run in .github/workflows/ci.yml; "
+              "update compile_fail_cells() in tools/pre_push.py to its layout")
         return False
-    print(f" ok ({elapsed:.0f}s): {total_before} -> {total_after} distinct findings")
+    gcc = newest_gcc()
+    for cxx, std in cells:
+        local = gcc if cxx == "g++" else cxx
+        if local is None or shutil.which(local) is None:
+            print(f"  ({cxx} not found -- CI's check_compile_fail.py --cxx {cxx} --std {std} is the only run)")
+            continue
+        if not step(f"check_compile_fail.py --cxx {local} --std {std}",
+                    [python, "tools/check_compile_fail.py", "--cxx", local, "--std", std]):
+            return False
     return True
 
 
@@ -452,16 +507,196 @@ def qemu_toolchain_usable() -> bool:
     return probe.returncode == 0
 
 
-# A branch that changes only these builds nothing a compiler reads, so steps 3
-# onward cannot fail on it: they rebuilt and reran the whole suite for a
-# paragraph of SCOPE.md. The source gates in step 2 still run -- check_docs reads
-# these files, check_changelog the fragments -- and CI still runs everything.
-DOCS_ONLY = re.compile(r"^(?:docs/[^/]+\.md|docs/assets/.*|changelog\.d/.*|[^/]+\.md|LICENSE|NOTICE)$")
+def workflow_job(workflow, name):
+    """The text of job `name` in .github/workflows/`workflow`, or ""."""
+    text = (REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+    start = text.find(f"\n  {name}:\n")
+    if start < 0:
+        return ""
+    job = text[start + 1:]
+    end = re.search(r"\n  [a-z][a-z0-9-]*:\n", job)
+    return job[:end.start()] if end else job
+
+
+def workflow_env(workflow, name, matrix=None):
+    """A workflow `env:` value, a `>-` block joined into one line, with
+    ${{ matrix.KEY }} replaced from `matrix`; "" when it is not there."""
+    text = (REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+    # A `>-` block is the lines indented deeper than its key.
+    block = re.search(rf"^( +){name}: >-\n((?:\1 +\S[^\n]*\n)+)", text, re.MULTILINE)
+    line = re.search(rf"^ +{name}: ([^>\n][^\n]*)$", text, re.MULTILINE)
+    value = " ".join(block.group(2).split()) if block else line.group(1).strip() if line else ""
+    for key, item in (matrix or {}).items():
+        value = value.replace(f"${{{{ matrix.{key} }}}}", str(item))
+    return value
+
+
+MIXED_WORKER = """
+import pathlib, subprocess, sys
+lib, app, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+out.mkdir(parents=True, exist_ok=True)
+for command in ([lib, "-std=c++17", "-O2", "-Iinclude", "-c", "tests/abi/intrusive_ptr_lib.cpp",
+                 "-o", str(out / "lib.o")],
+                [app, "-std=c++17", "-O2", "-Iinclude", "-c", "tests/abi/intrusive_ptr_main.cpp",
+                 "-o", str(out / "main.o")],
+                [app, str(out / "lib.o"), str(out / "main.o"), "-o", str(out / "mixed")],
+                [str(out / "mixed")]):
+    if subprocess.run(command).returncode != 0:
+        print("FAIL", " ".join(command))
+        sys.exit(1)
+"""
+
+
+def mixed_abi(python):
+    """The `mixed-abi` job (#740): intrusive_ptr built by one compiler and used
+    from the other, both ways, and each check_abi_tag.py run the job makes."""
+    job = workflow_job("ci.yml", "mixed-abi")
+    runs = re.findall(r"python3 tools/check_abi_tag\.py ([^\n]+)", job)
+    if not runs or "intrusive_ptr_lib.cpp" not in job:
+        print("  FAILED: could not read the check_abi_tag.py runs and the intrusive_ptr pair from the "
+              "mixed-abi job in .github/workflows/ci.yml; update mixed_abi() in tools/pre_push.py")
+        return False
+    gcc, clang = newest_gcc(), shutil.which("clang++") and "clang++"
+    if gcc and clang:
+        for lib, app in ((gcc, clang), (clang, gcc)):
+            if not step(f"intrusive_ptr built by {lib}, used from {app}",
+                        [python, "-c", MIXED_WORKER, lib, app, str(BUILD_ROOT / "mixed-abi")]):
+                return False
+    else:
+        print("  (GCC and Clang are not both here -- CI's mixed-abi pair is the only check)")
+    for run in runs:
+        argv = run.split()
+        cxx = argv[argv.index("--cxx") + 1] if "--cxx" in argv else None
+        local = gcc if cxx == "g++" else cxx
+        if cxx and (local is None or shutil.which(local) is None):
+            print(f"  ({cxx} not found -- CI's check_abi_tag.py {run} is the only run)")
+            continue
+        if cxx:
+            argv[argv.index("--cxx") + 1] = local
+        if not step(f"check_abi_tag.py {' '.join(argv)}", [python, "tools/check_abi_tag.py", *argv]):
+            return False
+    return True
+
+
+def arm_compiler():
+    """(g++, nm) of an arm-none-eabi toolchain with C++ headers and newlib-nano,
+    or None. $METL_ARM_GXX names one; else the one on PATH. Homebrew's
+    arm-none-eabi-gcc has neither, and cannot build any of the probes."""
+    gxx = os.environ.get("METL_ARM_GXX") or shutil.which("arm-none-eabi-g++")
+    if not gxx or not Path(gxx).is_file():
+        return None
+    specs = subprocess.run([gxx, "-print-file-name=nano.specs"], capture_output=True, text=True).stdout.strip()
+    headers = subprocess.run([gxx, "-mcpu=cortex-m3", "-mthumb", "-x", "c++", "-fsyntax-only", "-"],
+                             input="#include <cstddef>\n", capture_output=True, text=True)
+    if specs == "nano.specs" or headers.returncode != 0:
+        return None
+    nm = Path(gxx).with_name(Path(gxx).name.replace("g++", "nm"))
+    return (gxx, str(nm)) if nm.is_file() else None
+
+
+def arm_cells():
+    """[(cpu, lock_free, opposite)] from the handle-atomics matrix in ci.yml."""
+    job = workflow_job("ci.yml", "handle-atomics")
+    return re.findall(r"\{ cpu: (\S+), lock_free: (\d), opposite: (\d) \}", job)
+
+
+def arm_core(gxx, nm, cpu, lock_free, opposite, out):
+    """The deterministic checks of the invariants and handle-atomics jobs on
+    one core; [] or the failures."""
+    out.mkdir(parents=True, exist_ok=True)
+    link = workflow_env("invariants.yml", "METL_LINK_FLAGS", {"cpu": cpu}).split()
+    cap = workflow_env("ci.yml", "METL_CAP_FLAGS", {"cpu": cpu}).split()
+    src = {name: workflow_env(workflow, name) for workflow, name in (
+        ("invariants.yml", "METL_INVARIANT_PROBE_SRC"), ("invariants.yml", "METL_INVARIANT_API_PROBE_SRC"),
+        ("invariants.yml", "METL_INVARIANT_CANARY_SRC"), ("ci.yml", "METL_LOCKFREE_CAP_SRC"),
+        ("ci.yml", "METL_MMIO_WIDTH_SRC"))}
+    job = workflow_job("ci.yml", "handle-atomics")
+    cap_message = re.search(r'grep -q "([^"$]+)" opposite\.err', job)
+    mmio_names = re.search(r"names=\(([^)]+)\)", job)
+    mmio_message = re.search(r'grep -q "\$name ([^"]+)" mmio_wide\.err', job)
+    if not (link and cap and all(src.values()) and cap_message and mmio_names and mmio_message):
+        return [f"{cpu}: could not read the flags, sources and messages from invariants.yml and "
+                "the handle-atomics job; update arm_core() in tools/pre_push.py"]
+
+    def run(*command):
+        return subprocess.run(list(command), cwd=REPO, capture_output=True, text=True)
+
+    failures = []
+
+    def must_pass(label, result):
+        if result.returncode != 0:
+            failures.append(f"{cpu}: {label}\n{(result.stdout + result.stderr).strip()[-1500:]}")
+
+    def must_refuse(label, result, message):
+        if result.returncode == 0:
+            failures.append(f"{cpu}: {label} compiled; the gate is dead")
+        elif message not in result.stderr:
+            failures.append(f"{cpu}: {label} failed, but not on '{message}':\n{result.stderr.strip()[-1500:]}")
+
+    must_pass("layout_probe.cpp", run(gxx, *link, "-fsyntax-only", "-Iinclude", "tests/embedded/layout_probe.cpp"))
+    for name, elf in (("METL_INVARIANT_PROBE_SRC", "probe"), ("METL_INVARIANT_API_PROBE_SRC", "api_probe")):
+        built = run(gxx, *link, "-Iinclude", src[name], "-o", str(out / f"{elf}.elf"))
+        must_pass(f"link {src[name]}", built)
+        if built.returncode == 0:
+            must_pass(f"check_invariants.py {src[name]}",
+                      run(sys.executable, "tools/check_invariants.py", "--nm", nm, str(out / f"{elf}.elf")))
+    canary = run(gxx, *link, "-Iinclude", src["METL_INVARIANT_CANARY_SRC"], "-o", str(out / "canary.elf"))
+    must_pass("link the canary", canary)
+    if canary.returncode == 0:
+        audit = run(sys.executable, "tools/check_invariants.py", "--nm", nm, str(out / "canary.elf"))
+        if audit.returncode != 1:
+            failures.append(f"{cpu}: the canary's audit exited {audit.returncode}, not 1 (violations found)")
+    capability = [gxx, *cap, "-Iinclude", "-c", src["METL_LOCKFREE_CAP_SRC"], "-o", str(out / "capability.o")]
+    must_pass(f"lock-free capability = {lock_free}", run(*capability, f"-DMETL_EXPECT_LOCK_FREE_HANDLE={lock_free}"))
+    must_refuse(f"lock-free capability = {opposite}", run(*capability, f"-DMETL_EXPECT_LOCK_FREE_HANDLE={opposite}"),
+                cap_message.group(1))
+    mmio = [gxx, *cap, "-Iinclude", "-c", src["METL_MMIO_WIDTH_SRC"], "-o", str(out / "mmio.o")]
+    must_pass("mmio control", run(*mmio))
+    for form, name in enumerate(mmio_names.group(1).split(), 1):
+        must_refuse(f"64-bit {name}", run(*mmio, f"-DMETL_MMIO_WIDE_FORM={form}"),
+                    f"{name} {mmio_message.group(1)}")
+    return failures
+
+
+def arm_checks():
+    """The ARM checks that are not measurements (#740): each core's recorded
+    layouts, the invariant probes' symbol audits and their canary, the
+    lock-free capability both ways and the mmio word width, with the flags,
+    sources and matrix read from the workflows. The budgets and instruction
+    counts stay CI's: a local toolchain measures something else."""
+    found = arm_compiler()
+    if found is None:
+        print("  (no arm-none-eabi-g++ with C++ headers and newlib-nano here; set METL_ARM_GXX to "
+              "one -- CI's invariants and handle-atomics jobs are the only check)")
+        return True
+    gxx, nm = found
+    cells = arm_cells()
+    if not cells:
+        print("  FAILED: could not read the cpu/lock_free/opposite matrix of the handle-atomics job "
+              "in .github/workflows/ci.yml; update arm_cells() in tools/pre_push.py")
+        return False
+    started = time.monotonic()
+    print(f"  ARM probes ({gxx}, {len(cells)} cores) ...", end="", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(len(cells)) as pool:
+        results = list(pool.map(lambda cell: arm_core(gxx, nm, *cell, BUILD_ROOT / "arm" / cell[0]), cells))
+    failures = [failure for result in results for failure in result]
+    elapsed = time.monotonic() - started
+    if failures:
+        print(f" FAILED ({elapsed:.0f}s)")
+        for failure in failures[:4]:
+            print("\n".join("      | " + line for line in failure.splitlines()))
+        return False
+    print(f" ok ({elapsed:.0f}s)")
+    return True
 
 
 def docs_only(changed):
-    """True when every changed path is prose that no build reads."""
-    return bool(changed) and all(DOCS_ONLY.match(path) for path in changed)
+    """Whether CI classifies this change as documentation-only, so its builds
+    are skipped: tools/classify_change.py decides for both, so a path CI
+    builds for is never skipped here. The source gates in step 2 have run by
+    then -- check_docs reads the Markdown -- and CI still runs everything."""
+    code, _ = classify_change.is_code("pull_request", changed)
+    return not code
 
 
 def main():
@@ -489,6 +724,8 @@ def main():
     for gate in GATES:
         if not step(gate[0], [python, *gate]):
             return 1
+    if not compile_fail(python):
+        return 1
     if args.quick:
         print("pre-push: --quick, builds skipped")
         return 0
@@ -497,6 +734,10 @@ def main():
         print(f"pre-push: this branch changes only documentation ({len(changed)} file(s)), "
               "so the builds are skipped; CI runs them")
         return 0
+
+    print("2b. compile-only jobs: mixed ABI and the ARM probes")
+    if not (mixed_abi(python) and arm_checks()):
+        return 1
 
     print("3. Release + -Werror builds")
     werror = ["-DCMAKE_BUILD_TYPE=Release", "-DMETL_WARNINGS_AS_ERRORS=ON"]
@@ -511,7 +752,12 @@ def main():
     print("4. ASan + UBSan")
     sanitizers = ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_ENABLE_ASAN=ON", "-DMETL_ENABLE_UBSAN=ON",
                   "-DMETL_WARNINGS_AS_ERRORS=ON"]
-    if not build_and_test("sanitizers", "c++", sanitizers):
+    halt = sanitizer_env("c++")
+    if halt is None:
+        print("  FAILED: could not read UBSAN_OPTIONS and ASAN_OPTIONS from the sanitizers job in "
+              ".github/workflows/ci.yml; update sanitizer_env() in tools/pre_push.py to its layout")
+        return 1
+    if not build_and_test("sanitizers", "c++", sanitizers, test_env=halt):
         return 1
     # Every METL_ASSERT a test trips is logged; the ratchet says how many each
     # header may still leave untripped (#364). Asserts are live in this build.
@@ -522,30 +768,29 @@ def main():
     print("4b. the two configurations most likely to differ")
     # METL_ASSERT stripped: what a misuse does when only METL_HARDEN is left.
     if not build_and_test("sanitizers-hardening-none", "c++",
-                          sanitizers + ["-DCMAKE_CXX_FLAGS=-DMETL_HARDENING=0"]):
+                          sanitizers + ["-DCMAKE_CXX_FLAGS=-DMETL_HARDENING=0"], test_env=halt):
         return 1
     # The library's primary embedded configuration, on the host.
     if not build_and_test("no-exceptions", "c++", ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_WARNINGS_AS_ERRORS=ON",
                                                    "-DCMAKE_CXX_FLAGS=-fno-exceptions -fno-rtti"]):
         return 1
 
-    print("5. mutation gate (mutants of the headers this branch changes)")
+    print("5. mutation gate (mutants of the headers and tests this branch changes)")
     # CI runs the whole set (ci.yml `mutants`). Locally, a mutant can
     # only start surviving -- or stop applying, which is the anchor drift this
-    # step exists to catch before CI -- if its header changed, so those are run.
-    # A change to the gate itself runs everything.
+    # step exists to catch before CI -- if its header, its own file or the
+    # test that kills it changed, so those are run. A change to the gate
+    # itself runs everything.
     base, changed = branch_changes()
     if not base:
         print("  (no merge-base with origin/main, so what this branch changes is unknown: "
               "fetch origin; CI runs every mutant)")
-    sys.path.insert(0, str(REPO / "tools"))
-    import check_mutants  # noqa: E402 -- it loads the mutants from tools/mutants/
     everything = "tools/check_mutants.py" in changed
     selected = [m for m in check_mutants.MUTANTS
-                if everything or m["file"] in changed or m["source"] in changed]
+                if everything or check_mutants.selected_by_change(m, set(changed))]
     if not selected:
         if base:
-            print("  (no mutated header changed -- CI runs all of them)")
+            print("  (no mutated header or killing test changed -- CI runs all of them)")
     else:
         # The tree CI's `mutants` job builds: Debug, without -Werror. A mutant
         # is a behaviour change; one that only trips a warning (a variable left
