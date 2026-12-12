@@ -48,6 +48,7 @@ Usage:
 
 import argparse
 import os
+import re
 import pathlib
 import runpy
 import shutil
@@ -149,6 +150,39 @@ def shard_spec(text):
     if not slash or index is None or total < 1 or not 0 <= index < total:
         raise argparse.ArgumentTypeError(f"{text!r}: expected K/N with 0 <= K < N")
     return index, total
+
+
+def test_names(path):
+    """The ctest names a test source registers: tests/<dir>/<name>_test.cpp is
+    target and test metl_<name>_test (CMakeLists.txt), and the threaded and
+    explicitly wired tests keep their file's stem."""
+    stem = pathlib.PurePosixPath(path).stem
+    return {stem, f"metl_{stem}"}
+
+
+def selected_by_change(mutant, changed):
+    """Whether `changed` (repository paths) can change this mutant's verdict:
+    the header it mutates, its own file, or the test that kills it. A change
+    that deletes or rewrites the killing test leaves the header alone, and the
+    mutant then survives on CI alone (#740)."""
+    if mutant["file"] in changed or mutant["source"] in changed:
+        return True
+    kind, _, rest = mutant["kills"].partition(":")
+    tests = [path for path in changed if path.startswith("tests/") and path.endswith(".cpp")]
+    if kind == "ctest":
+        return any(re.search(rest, name) for path in tests for name in test_names(path))
+    if kind == "tsan":
+        return any(rest in test_names(path) for path in tests)
+    if kind == "qemu":
+        test = rest.partition(":")[2]
+        return any(path == f"tests/{test}" or test in test_names(path) for path in tests)
+    if kind == "tool":
+        argv = rest.split()
+        if any(path in argv for path in changed):
+            return True
+        return (any(arg.endswith("check_compile_fail.py") for arg in argv)
+                and any(path.startswith("tests/compile_fail/") for path in changed))
+    return False
 
 
 def force_rebuild(path):
@@ -632,6 +666,30 @@ def self_test():
                 pass
             (directory / f"{bad_name}.py").unlink()
 
+    # --files: a mutant is selected by its header, its own file, and the test
+    # that kills it -- and by nothing else.
+    base = {"name": "sel", "file": "include/metl/x.hpp", "source": "tools/mutants/sel.py",
+            "why": "w", "old": "a", "new": "b"}
+    for kills, hit, miss in (
+            ("ctest:metl_flat_set_test", "tests/containers/flat_set_test.cpp",
+             "tests/containers/flat_map_test.cpp"),
+            ("ctest:pool_reentrancy", "tests/memory/pool_reentrancy_test.cpp",
+             "tests/memory/pool_test.cpp"),
+            ("tsan:metl_spsc_queue_threaded_test", "tests/sync/spsc_queue_threaded_test.cpp",
+             "tests/sync/mpmc_queue_threaded_test.cpp"),
+            ("qemu:cortex-m3:sync/lock_test.cpp", "tests/sync/lock_test.cpp",
+             "tests/sync/once_test.cpp"),
+            ("tool:clang++ -fsyntax-only tests/containers/a_test.cpp", "tests/containers/a_test.cpp",
+             "tests/containers/b_test.cpp"),
+            ("tool:tools/check_compile_fail.py --cxx clang++", "tests/compile_fail/x.cpp",
+             "tests/containers/x.cpp")):
+        mutant = dict(base, kills=kills)
+        for changed, want in (([hit], True), ([miss], False), (["include/metl/x.hpp"], True),
+                              (["tools/mutants/sel.py"], True), (["README.md"], False)):
+            if selected_by_change(mutant, set(changed)) is not want:
+                failures.append(f"--files {changed} {'missed' if want else 'selected'} a mutant "
+                                f"killed by {kills}")
+
     # --shard: the shards of any N hold every mutant exactly once, never split
     # a file, keep a file's mutants back to back, and differ in size by no more
     # than the largest file's mutant count.
@@ -678,8 +736,10 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build-dir", default="build")
     parser.add_argument("--only", help="substring of a mutant name")
-    parser.add_argument("--files", help="comma-separated paths: run only the mutants of these "
-                                        "files (an empty list selects none)")
+    parser.add_argument("--files", help="comma-separated paths: run only the mutants these "
+                                        "changed files can affect -- the mutated header, the "
+                                        "mutant's file, the killing test (an empty list "
+                                        "selects none)")
     parser.add_argument("--kinds", help="comma-separated gate kinds: run only the mutants they kill")
     parser.add_argument("--skip-kinds", help="comma-separated gate kinds whose mutants to leave out")
     parser.add_argument("--shard", type=shard_spec, metavar="K/N",
@@ -706,8 +766,7 @@ def main():
         selected = [m for m in selected if m["kills"].partition(":")[0] not in skipped]
     if args.files is not None:
         wanted = {path for path in args.files.split(",") if path}
-        # A mutant runs when the header it mutates changed, or its own file did.
-        selected = [m for m in selected if m["file"] in wanted or m["source"] in wanted]
+        selected = [m for m in selected if selected_by_change(m, wanted)]
         if not selected:
             print(f"no mutant targets {sorted(wanted) or 'any changed file'}; nothing to run")
             return 0
