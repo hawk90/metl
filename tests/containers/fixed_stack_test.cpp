@@ -138,7 +138,7 @@ int main() {
     metl::fixed_stack<copy_counted, 2> s;
     (void)s.push(copy_counted(1));
     (void)s.push(copy_counted(2));
-    if (g_copies != 0 || s.top().value != 2) {
+    if (g_copies != 0 || g_live != 2 || s.top().value != 2) {
       return 11;
     }
     metl::fixed_stack<move_only_value, 2> m;

@@ -275,6 +275,10 @@ void switches_with_a_throwing_member_leave_one_live() {
     CHECK_EQ(e->value, 5);
     CHECK_EQ(g_pinned_live[0], 1);
     CHECK_EQ(live_error::live(), 0);
+    // value -> value: replace_live destroys the pinned value and builds in place.
+    e.emplace(8);
+    CHECK_EQ(e->value, 8);
+    CHECK_EQ(g_pinned_live[0], 1);
   }
   {
     // value -> error built in place: reinit_as_error with a pinned error.
@@ -284,6 +288,10 @@ void switches_with_a_throwing_member_leave_one_live() {
     CHECK_EQ(e.error().value, 6);
     CHECK_EQ(g_pinned_live[1], 1);
     CHECK_EQ(live_value::live(), 0);
+    // error -> error: the same in-place replace.
+    e.emplace_error(10);
+    CHECK_EQ(e.error().value, 10);
+    CHECK_EQ(g_pinned_live[1], 1);
   }
   {
     // value -> error with an error built aside and moved in: commit_error.

@@ -192,7 +192,7 @@ int main() {
     (void)d.push_front(copy_counted(1));
     (void)d.push_back(copy_counted(2));
     (void)d.push_front(copy_counted(0));
-    if (g_copies != 0 || d.front().value != 0 || d.back().value != 2) {
+    if (g_copies != 0 || g_live != 3 || d.front().value != 0 || d.back().value != 2) {
       return 18;
     }
     metl::fixed_deque<move_only_value, 2> m;

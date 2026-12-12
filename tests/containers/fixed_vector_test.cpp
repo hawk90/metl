@@ -123,6 +123,7 @@ void three_way_comparison() {
   CHECK(right.try_push_back(less_only{2}));
   CHECK(left.try_push_back(less_only{3}));
   CHECK(std::is_gt(left <=> right));
+  CHECK(std::is_lt(right <=> left));
 }
 }  // namespace
 // clang-format on
