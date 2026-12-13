@@ -1,409 +1,409 @@
 LLVMFuzzerTestOneInput:
-   77|    608|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-   78|    608|  metl_fuzz::byte_reader in(data, size);
-   79|    608|  map_type map;
-   80|    608|  oracle_type oracle(map);
+   77|    655|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+   78|    655|  metl_fuzz::byte_reader in(data, size);
+   79|    655|  map_type map;
+   80|    655|  oracle_type oracle(map);
    81|       |
-   82|  45.3k|  while (!in.empty()) {
+   82|  54.5k|  while (!in.empty()) {
   ------------------
-  |  Branch (82:10): [True: 44.7k, False: 608]
+  |  Branch (82:10): [True: 53.9k, False: 655]
   ------------------
-   83|  44.7k|    const key_type key = static_cast<key_type>(in.integer<key_type>() % kKeySpace);
-   84|  44.7k|    switch (in.byte() % 8u) {
-   85|  20.4k|      case 0: {  // try_emplace — false on duplicate key or full (no assert)
+   83|  53.9k|    const key_type key = static_cast<key_type>(in.integer<key_type>() % kKeySpace);
+   84|  53.9k|    switch (in.byte() % 8u) {
+   85|  24.6k|      case 0: {  // try_emplace — false on duplicate key or full (no assert)
   ------------------
-  |  Branch (85:7): [True: 20.4k, False: 24.3k]
+  |  Branch (85:7): [True: 24.6k, False: 29.2k]
   ------------------
-   86|  20.4k|        oracle.try_emplace(key, in.integer<mapped_type>());
-   87|  20.4k|        break;
+   86|  24.6k|        oracle.try_emplace(key, in.integer<mapped_type>());
+   87|  24.6k|        break;
    88|      0|      }
-   89|  8.05k|      case 1: {  // try_insert_or_assign — false only if a NEW key cannot fit
+   89|  9.68k|      case 1: {  // try_insert_or_assign — false only if a NEW key cannot fit
   ------------------
-  |  Branch (89:7): [True: 8.05k, False: 36.7k]
+  |  Branch (89:7): [True: 9.68k, False: 44.2k]
   ------------------
-   90|  8.05k|        oracle.try_insert_or_assign(key, in.integer<mapped_type>());
-   91|  8.05k|        break;
+   90|  9.68k|        oracle.try_insert_or_assign(key, in.integer<mapped_type>());
+   91|  9.68k|        break;
    92|      0|      }
-   93|  2.40k|      case 2: {  // erase — false if absent
+   93|  2.91k|      case 2: {  // erase — false if absent
   ------------------
-  |  Branch (93:7): [True: 2.40k, False: 42.3k]
+  |  Branch (93:7): [True: 2.91k, False: 51.0k]
   ------------------
-   94|  2.40k|        oracle.erase(key);
-   95|  2.40k|        break;
+   94|  2.91k|        oracle.erase(key);
+   95|  2.91k|        break;
    96|      0|      }
-   97|  3.24k|      case 3: {  // find / contains, and the VALUE behind them
+   97|  3.81k|      case 3: {  // find / contains, and the VALUE behind them
   ------------------
-  |  Branch (97:7): [True: 3.24k, False: 41.5k]
+  |  Branch (97:7): [True: 3.81k, False: 50.1k]
   ------------------
-   98|  3.24k|        oracle.lookup(key);
-   99|  3.24k|        break;
+   98|  3.81k|        oracle.lookup(key);
+   99|  3.81k|        break;
   100|      0|      }
-  101|  2.07k|      case 4: {  // positional access, always bounded
+  101|  2.31k|      case 4: {  // positional access, always bounded
   ------------------
-  |  Branch (101:7): [True: 2.07k, False: 42.7k]
+  |  Branch (101:7): [True: 2.31k, False: 51.6k]
   ------------------
-  102|  2.07k|        if (!map.empty()) {
+  102|  2.31k|        if (!map.empty()) {
   ------------------
-  |  Branch (102:13): [True: 1.75k, False: 321]
+  |  Branch (102:13): [True: 1.96k, False: 356]
   ------------------
-  103|  1.75k|          const std::size_t idx = in.byte() % map.size();
+  103|  1.96k|          const std::size_t idx = in.byte() % map.size();
   104|       |          // nth(i) must name the same element the model has at position i.
   105|       |          // Sorted order is the whole reason a caller would index into this
   106|       |          // container rather than look a key up.
-  107|  1.75k|          auto expected = oracle.model().begin();
-  108|  1.75k|          std::advance(expected, static_cast<std::ptrdiff_t>(idx));
-  109|  1.75k|          metl_fuzz::require(map.nth(idx).key == expected->first);
-  110|  1.75k|          metl_fuzz::require(map.nth(idx).value == expected->second);
-  111|  1.75k|        }
-  112|  2.07k|        break;
+  107|  1.96k|          auto expected = oracle.model().begin();
+  108|  1.96k|          std::advance(expected, static_cast<std::ptrdiff_t>(idx));
+  109|  1.96k|          metl_fuzz::require(map.nth(idx).key == expected->first);
+  110|  1.96k|          metl_fuzz::require(map.nth(idx).value == expected->second);
+  111|  1.96k|        }
+  112|  2.31k|        break;
   113|      0|      }
-  114|  2.31k|      case 5: {  // full iteration
+  114|  2.72k|      case 5: {  // full iteration
   ------------------
-  |  Branch (114:7): [True: 2.31k, False: 42.4k]
+  |  Branch (114:7): [True: 2.72k, False: 51.2k]
   ------------------
-  115|  2.31k|        std::uint64_t acc = 0;
-  116|  13.6k|        for (const auto& item : map) {
+  115|  2.72k|        std::uint64_t acc = 0;
+  116|  16.2k|        for (const auto& item : map) {
   ------------------
-  |  Branch (116:31): [True: 13.6k, False: 2.31k]
+  |  Branch (116:31): [True: 16.2k, False: 2.72k]
   ------------------
-  117|  13.6k|          acc += item.value;
-  118|  13.6k|        }
-  119|  2.31k|        std::uint64_t expected = 0;
-  120|  13.6k|        for (const auto& entry : oracle.model()) {
+  117|  16.2k|          acc += item.value;
+  118|  16.2k|        }
+  119|  2.72k|        std::uint64_t expected = 0;
+  120|  16.2k|        for (const auto& entry : oracle.model()) {
   ------------------
-  |  Branch (120:32): [True: 13.6k, False: 2.31k]
+  |  Branch (120:32): [True: 16.2k, False: 2.72k]
   ------------------
-  121|  13.6k|          expected += entry.second;
-  122|  13.6k|        }
-  123|  2.31k|        metl_fuzz::require(acc == expected);
-  124|  2.31k|        break;
+  121|  16.2k|          expected += entry.second;
+  122|  16.2k|        }
+  123|  2.72k|        metl_fuzz::require(acc == expected);
+  124|  2.72k|        break;
   125|      0|      }
-  126|  4.08k|      case 6: {  // erase_run — consecutive erases, walking the shift path
+  126|  5.09k|      case 6: {  // erase_run — consecutive erases, walking the shift path
   ------------------
-  |  Branch (126:7): [True: 4.08k, False: 40.6k]
+  |  Branch (126:7): [True: 5.09k, False: 48.8k]
   ------------------
-  127|  4.08k|        const std::size_t run = 1u + (in.byte() % kMaxEraseRun);
-  128|  88.6k|        for (std::size_t i = 0; i < run; ++i) {
+  127|  5.09k|        const std::size_t run = 1u + (in.byte() % kMaxEraseRun);
+  128|   112k|        for (std::size_t i = 0; i < run; ++i) {
   ------------------
-  |  Branch (128:33): [True: 84.5k, False: 4.08k]
+  |  Branch (128:33): [True: 106k, False: 5.09k]
   ------------------
-  129|  84.5k|          oracle.erase(static_cast<key_type>((key + i) % kKeySpace));
-  130|  84.5k|        }
-  131|  4.08k|        break;
+  129|   106k|          oracle.erase(static_cast<key_type>((key + i) % kKeySpace));
+  130|   106k|        }
+  131|  5.09k|        break;
   132|      0|      }
-  133|  2.16k|      default: {  // clear
+  133|  2.71k|      default: {  // clear
   ------------------
-  |  Branch (133:7): [True: 2.16k, False: 42.6k]
+  |  Branch (133:7): [True: 2.71k, False: 51.2k]
   ------------------
-  134|  2.16k|        oracle.clear();
-  135|  2.16k|        break;
+  134|  2.71k|        oracle.clear();
+  135|  2.71k|        break;
   136|      0|      }
-  137|  44.7k|    }
-  138|  44.7k|    check_sorted(map);
-  139|  44.7k|  }
+  137|  53.9k|    }
+  138|  53.9k|    check_sorted(map);
+  139|  53.9k|  }
   140|       |
-  141|    608|  oracle.verify();
-  142|    608|  return 0;
-  143|    608|}
-fuzz_flat_map.cpp:_ZN12_GLOBAL__N_112check_sortedERKN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEE:
-   68|  44.7k|void check_sorted(const map_type& map) {
-   69|  44.7k|  metl_fuzz::require(map.size() <= map.capacity());
-   70|   293k|  for (std::size_t i = 1; i < map.size(); ++i) {
+  141|    655|  oracle.verify();
+  142|    655|  return 0;
+  143|    655|}
+fuzz_flat_map.cpp:_ZN12_GLOBAL__N_112check_sortedERKN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEE:
+   68|  53.9k|void check_sorted(const map_type& map) {
+   69|  53.9k|  metl_fuzz::require(map.size() <= map.capacity());
+   70|   346k|  for (std::size_t i = 1; i < map.size(); ++i) {
   ------------------
-  |  Branch (70:27): [True: 248k, False: 44.7k]
+  |  Branch (70:27): [True: 292k, False: 53.9k]
   ------------------
-   71|   248k|    metl_fuzz::require(map.nth(i - 1).key < map.nth(i).key);
-   72|   248k|  }
-   73|  44.7k|}
+   71|   292k|    metl_fuzz::require(map.nth(i - 1).key < map.nth(i).key);
+   72|   292k|  }
+   73|  53.9k|}
 
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    608|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    655|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZNK9metl_fuzz11byte_reader5emptyEv:
-   45|  45.3k|  bool empty() const noexcept { return remaining() == 0; }
+   45|  54.5k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  45.3k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  54.5k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 44.7k, False: 608]
+  |  Branch (44:51): [True: 53.9k, False: 655]
   ------------------
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|   254k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|   306k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 252k, False: 1.68k]
+  |  Branch (48:41): [True: 304k, False: 1.79k]
   ------------------
 _ZN9metl_fuzz11byte_reader7integerItEET_v:
-   52|  44.7k|  UInt integer() noexcept {
-   53|  44.7k|    UInt value = 0;
-   54|   134k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
+   52|  53.9k|  UInt integer() noexcept {
+   53|  53.9k|    UInt value = 0;
+   54|   161k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
   ------------------
-  |  Branch (54:29): [True: 89.5k, False: 44.7k]
+  |  Branch (54:29): [True: 107k, False: 53.9k]
   ------------------
-   55|  89.5k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
-   56|  89.5k|    }
-   57|  44.7k|    return value;
-   58|  44.7k|  }
+   55|   107k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
+   56|   107k|    }
+   57|  53.9k|    return value;
+   58|  53.9k|  }
 _ZN9metl_fuzz11byte_reader7integerIjEET_v:
-   52|  28.4k|  UInt integer() noexcept {
-   53|  28.4k|    UInt value = 0;
-   54|   142k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
+   52|  34.3k|  UInt integer() noexcept {
+   53|  34.3k|    UInt value = 0;
+   54|   171k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
   ------------------
-  |  Branch (54:29): [True: 113k, False: 28.4k]
+  |  Branch (54:29): [True: 137k, False: 34.3k]
   ------------------
-   55|   113k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
-   56|   113k|    }
-   57|  28.4k|    return value;
-   58|  28.4k|  }
+   55|   137k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
+   56|   137k|    }
+   57|  34.3k|    return value;
+   58|  34.3k|  }
 
 _ZN9metl_fuzz7requireEb:
-   45|  4.73M|inline void require(bool condition) noexcept {
-   46|  4.73M|  if (!condition) {
+   45|  5.66M|inline void require(bool condition) noexcept {
+   46|  5.66M|  if (!condition) {
   ------------------
-  |  Branch (46:7): [True: 0, False: 4.73M]
+  |  Branch (46:7): [True: 0, False: 5.66M]
   ------------------
    47|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    48|      0|  }
-   49|  4.73M|}
-_ZN9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EEC2ERS8_:
-   63|    608|  explicit map_oracle(Map& map) noexcept : map_(map) {}
-_ZN9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE11try_emplaceEtj:
-   65|  20.4k|  void try_emplace(Key key, Value value) {
-   66|  20.4k|    const bool absent = model_.find(key) == model_.end();
-   67|  20.4k|    const bool room = model_.size() < map_.capacity();
-   68|  20.4k|    const bool expected = absent && room;
+   49|  5.66M|}
+_ZN9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EEC2ERS8_:
+   63|    655|  explicit map_oracle(Map& map) noexcept : map_(map) {}
+_ZN9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE11try_emplaceEtj:
+   65|  24.6k|  void try_emplace(Key key, Value value) {
+   66|  24.6k|    const bool absent = model_.find(key) == model_.end();
+   67|  24.6k|    const bool room = model_.size() < map_.capacity();
+   68|  24.6k|    const bool expected = absent && room;
   ------------------
-  |  Branch (68:27): [True: 14.0k, False: 6.43k]
-  |  Branch (68:37): [True: 13.8k, False: 195]
+  |  Branch (68:27): [True: 16.9k, False: 7.72k]
+  |  Branch (68:37): [True: 16.7k, False: 229]
   ------------------
    69|       |
-   70|  20.4k|    const auto result = map_.try_emplace(Key{key}, Value{value});
-   71|  20.4k|    require(result.second == expected);
+   70|  24.6k|    const auto result = map_.try_emplace(Key{key}, Value{value});
+   71|  24.6k|    require(result.second == expected);
    72|       |    // The iterator: the new element, the one already there, or end() when full.
-   73|  20.4k|    require((result.first == map_.end()) == (absent && !room));
+   73|  24.6k|    require((result.first == map_.end()) == (absent && !room));
   ------------------
-  |  Branch (73:46): [True: 14.0k, False: 6.43k]
-  |  Branch (73:56): [True: 195, False: 13.8k]
+  |  Branch (73:46): [True: 16.9k, False: 7.72k]
+  |  Branch (73:56): [True: 229, False: 16.7k]
   ------------------
-   74|  20.4k|    if (result.first != map_.end()) {
+   74|  24.6k|    if (result.first != map_.end()) {
   ------------------
-  |  Branch (74:9): [True: 20.2k, False: 195]
+  |  Branch (74:9): [True: 24.4k, False: 229]
   ------------------
-   75|  20.2k|      require(result.first->key == key);
-   76|  20.2k|      require(absent || result.first->value == model_.find(key)->second);
+   75|  24.4k|      require(result.first->key == key);
+   76|  24.4k|      require(absent || result.first->value == model_.find(key)->second);
   ------------------
-  |  Branch (76:15): [True: 13.8k, False: 6.43k]
-  |  Branch (76:25): [True: 6.43k, False: 0]
+  |  Branch (76:15): [True: 16.7k, False: 7.72k]
+  |  Branch (76:25): [True: 7.72k, False: 0]
   ------------------
-   77|  20.2k|    }
-   78|  20.4k|    if (expected) {
+   77|  24.4k|    }
+   78|  24.6k|    if (expected) {
   ------------------
-  |  Branch (78:9): [True: 13.8k, False: 6.62k]
+  |  Branch (78:9): [True: 16.7k, False: 7.95k]
   ------------------
-   79|  13.8k|      model_.emplace(key, value);
-   80|  13.8k|    }
-   81|  20.4k|    verify();
-   82|  20.4k|  }
-_ZN9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE20try_insert_or_assignEtj:
-   84|  8.05k|  void try_insert_or_assign(Key key, Value value) {
-   85|  8.05k|    const bool present = model_.find(key) != model_.end();
-   86|  8.05k|    const bool room = model_.size() < map_.capacity();
+   79|  16.7k|      model_.emplace(key, value);
+   80|  16.7k|    }
+   81|  24.6k|    verify();
+   82|  24.6k|  }
+_ZN9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE20try_insert_or_assignEtj:
+   84|  9.68k|  void try_insert_or_assign(Key key, Value value) {
+   85|  9.68k|    const bool present = model_.find(key) != model_.end();
+   86|  9.68k|    const bool room = model_.size() < map_.capacity();
    87|       |    // Assigning over an existing key always fits; only a NEW key can be
    88|       |    // refused. Getting this backwards is exactly the kind of contract detail a
    89|       |    // hand-written invariant check does not notice.
-   90|  8.05k|    const bool expected = present || room;
+   90|  9.68k|    const bool expected = present || room;
   ------------------
-  |  Branch (90:27): [True: 2.60k, False: 5.44k]
-  |  Branch (90:38): [True: 5.37k, False: 75]
+  |  Branch (90:27): [True: 3.10k, False: 6.58k]
+  |  Branch (90:38): [True: 6.50k, False: 76]
   ------------------
    91|       |
-   92|  8.05k|    const auto result = map_.try_insert_or_assign(Key{key}, Value{value});
+   92|  9.68k|    const auto result = map_.try_insert_or_assign(Key{key}, Value{value});
    93|       |    // .second is std's "inserted rather than assigned"; end() means full.
-   94|  8.05k|    require(result.second == (!present && room));
+   94|  9.68k|    require(result.second == (!present && room));
   ------------------
-  |  Branch (94:31): [True: 5.44k, False: 2.60k]
-  |  Branch (94:43): [True: 5.37k, False: 75]
+  |  Branch (94:31): [True: 6.58k, False: 3.10k]
+  |  Branch (94:43): [True: 6.50k, False: 76]
   ------------------
-   95|  8.05k|    require((result.first == map_.end()) == !expected);
-   96|  8.05k|    if (result.first != map_.end()) {
+   95|  9.68k|    require((result.first == map_.end()) == !expected);
+   96|  9.68k|    if (result.first != map_.end()) {
   ------------------
-  |  Branch (96:9): [True: 7.97k, False: 75]
+  |  Branch (96:9): [True: 9.60k, False: 76]
   ------------------
-   97|  7.97k|      require(result.first->key == key && result.first->value == value);
+   97|  9.60k|      require(result.first->key == key && result.first->value == value);
   ------------------
-  |  Branch (97:15): [True: 7.97k, False: 0]
-  |  Branch (97:43): [True: 7.97k, False: 0]
+  |  Branch (97:15): [True: 9.60k, False: 0]
+  |  Branch (97:43): [True: 9.60k, False: 0]
   ------------------
-   98|  7.97k|    }
-   99|  8.05k|    if (expected) {
+   98|  9.60k|    }
+   99|  9.68k|    if (expected) {
   ------------------
-  |  Branch (99:9): [True: 7.97k, False: 75]
+  |  Branch (99:9): [True: 9.60k, False: 76]
   ------------------
-  100|  7.97k|      model_[key] = value;
-  101|  7.97k|    }
-  102|  8.05k|    verify();
-  103|  8.05k|  }
-_ZN9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5eraseEt:
-  105|  86.9k|  void erase(Key key) {
-  106|  86.9k|    const bool expected = model_.erase(key) != 0;
-  107|  86.9k|    require(map_.erase(key) == expected);
-  108|  86.9k|    verify();
-  109|  86.9k|  }
-_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE6lookupEt:
-  111|  3.24k|  void lookup(Key key) const {
-  112|  3.24k|    const auto entry = model_.find(key);
-  113|  3.24k|    const auto it = map_.find(key);
-  114|  3.24k|    const Value* found = it == map_.end() ? nullptr : &it->value;
+  100|  9.60k|      model_[key] = value;
+  101|  9.60k|    }
+  102|  9.68k|    verify();
+  103|  9.68k|  }
+_ZN9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5eraseEt:
+  105|   109k|  void erase(Key key) {
+  106|   109k|    const bool expected = model_.erase(key) != 0;
+  107|   109k|    require(map_.erase(key) == expected);
+  108|   109k|    verify();
+  109|   109k|  }
+_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE6lookupEt:
+  111|  3.81k|  void lookup(Key key) const {
+  112|  3.81k|    const auto entry = model_.find(key);
+  113|  3.81k|    const auto it = map_.find(key);
+  114|  3.81k|    const Value* found = it == map_.end() ? nullptr : &it->value;
   ------------------
-  |  Branch (114:26): [True: 2.30k, False: 936]
+  |  Branch (114:26): [True: 2.73k, False: 1.07k]
   ------------------
   115|       |
-  116|  3.24k|    require((found != nullptr) == (entry != model_.end()));
-  117|  3.24k|    require(map_.contains(key) == (entry != model_.end()));
+  116|  3.81k|    require((found != nullptr) == (entry != model_.end()));
+  117|  3.81k|    require(map_.contains(key) == (entry != model_.end()));
   118|       |    // The check the old harness could not make: not just THAT the key is there,
   119|       |    // but that the value stored under it is the one that was put there.
-  120|  3.24k|    if (found != nullptr) {
+  120|  3.81k|    if (found != nullptr) {
   ------------------
-  |  Branch (120:9): [True: 936, False: 2.30k]
+  |  Branch (120:9): [True: 1.07k, False: 2.73k]
   ------------------
-  121|    936|      require(*found == entry->second);
-  122|    936|    }
-  123|  3.24k|  }
-_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5modelEv:
-  171|  4.07k|  const std::map<Key, Value>& model() const noexcept { return model_; }
-_ZN9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5clearEv:
-  125|  2.16k|  void clear() {
-  126|  2.16k|    map_.clear();
-  127|  2.16k|    model_.clear();
-  128|  2.16k|    verify();
-  129|  2.16k|  }
-_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE6verifyEv:
-  134|   118k|  void verify() const {
-  135|   118k|    require(map_.size() == model_.size());
-  136|   118k|    require(map_.empty() == model_.empty());
-  137|   118k|    require(map_.size() <= map_.capacity());
+  121|  1.07k|      require(*found == entry->second);
+  122|  1.07k|    }
+  123|  3.81k|  }
+_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5modelEv:
+  171|  4.68k|  const std::map<Key, Value>& model() const noexcept { return model_; }
+_ZN9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE5clearEv:
+  125|  2.71k|  void clear() {
+  126|  2.71k|    map_.clear();
+  127|  2.71k|    model_.clear();
+  128|  2.71k|    verify();
+  129|  2.71k|  }
+_ZNK9metl_fuzz10map_oracleIN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEEtjLb1EE6verifyEv:
+  134|   147k|  void verify() const {
+  135|   147k|    require(map_.size() == model_.size());
+  136|   147k|    require(map_.empty() == model_.empty());
+  137|   147k|    require(map_.size() <= map_.capacity());
   138|       |
   139|       |    // Model -> container: everything that should be there is, with the right
   140|       |    // value.
-  141|   626k|    for (const auto& entry : model_) {
+  141|   746k|    for (const auto& entry : model_) {
   ------------------
-  |  Branch (141:28): [True: 626k, False: 118k]
+  |  Branch (141:28): [True: 746k, False: 147k]
   ------------------
-  142|   626k|      const auto it = map_.find(entry.first);
-  143|   626k|      const Value* found = it == map_.end() ? nullptr : &it->value;
+  142|   746k|      const auto it = map_.find(entry.first);
+  143|   746k|      const Value* found = it == map_.end() ? nullptr : &it->value;
   ------------------
-  |  Branch (143:28): [True: 0, False: 626k]
+  |  Branch (143:28): [True: 0, False: 746k]
   ------------------
   144|       |      // An explicit trap rather than require(): gcc's -Wnull-dereference cannot
   145|       |      // see through require() when it is not inlined (MinSizeRel), and warned.
-  146|   626k|      if (found == nullptr) {
+  146|   746k|      if (found == nullptr) {
   ------------------
-  |  Branch (146:11): [True: 0, False: 626k]
+  |  Branch (146:11): [True: 0, False: 746k]
   ------------------
   147|      0|        METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   148|      0|      }
-  149|   626k|      require(*found == entry.second);
-  150|   626k|    }
+  149|   746k|      require(*found == entry.second);
+  150|   746k|    }
   151|       |
   152|       |    // Container -> model: nothing extra, and iteration agrees with lookup. With
   153|       |    // equal sizes and both directions clean, the two are exactly equal.
-  154|   118k|    std::size_t seen = 0;
-  155|   118k|    auto expected = model_.begin();
-  156|   626k|    for (const auto& item : map_) {
+  154|   147k|    std::size_t seen = 0;
+  155|   147k|    auto expected = model_.begin();
+  156|   746k|    for (const auto& item : map_) {
   ------------------
-  |  Branch (156:27): [True: 626k, False: 118k]
+  |  Branch (156:27): [True: 746k, False: 147k]
   ------------------
-  157|   626k|      const auto entry = model_.find(item.key);
-  158|   626k|      require(entry != model_.end());
-  159|   626k|      require(item.value == entry->second);
-  160|   626k|      if (Ordered) {
+  157|   746k|      const auto entry = model_.find(item.key);
+  158|   746k|      require(entry != model_.end());
+  159|   746k|      require(item.value == entry->second);
+  160|   746k|      if (Ordered) {
   ------------------
-  |  Branch (160:11): [True: 626k, Folded]
+  |  Branch (160:11): [True: 746k, Folded]
   ------------------
-  161|   626k|        require(expected != model_.end());
-  162|   626k|        require(item.key == expected->first);
-  163|   626k|        require(item.value == expected->second);
-  164|   626k|        ++expected;
-  165|   626k|      }
-  166|   626k|      ++seen;
-  167|   626k|    }
-  168|   118k|    require(seen == model_.size());
-  169|   118k|  }
+  161|   746k|        require(expected != model_.end());
+  162|   746k|        require(item.key == expected->first);
+  163|   746k|        require(item.value == expected->second);
+  164|   746k|        ++expected;
+  165|   746k|      }
+  166|   746k|      ++seen;
+  167|   746k|    }
+  168|   147k|    require(seen == model_.size());
+  169|   147k|  }
 
-_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4dataEv:
-   70|  2.87M|  METL_NODISCARD const T* data() const noexcept {
-   71|  2.87M|    return *std::launder(reinterpret_cast<const T(*)[N]>(&bytes));
-   72|  2.87M|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4dataEv:
-   68|  2.54M|  METL_NODISCARD T* data() noexcept { return *std::launder(reinterpret_cast<T(*)[N]>(&bytes)); }
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4slotEm:
-   77|   127k|  void* slot(std::size_t index) noexcept { return &bytes[index * sizeof(T)]; }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4dataEv:
+   70|  3.39M|  METL_NODISCARD const T* data() const noexcept {
+   71|  3.39M|    return *std::launder(reinterpret_cast<const T(*)[N]>(&bytes));
+   72|  3.39M|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4dataEv:
+   68|  3.04M|  METL_NODISCARD T* data() noexcept { return *std::launder(reinterpret_cast<T(*)[N]>(&bytes)); }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EE4slotEm:
+   77|   151k|  void* slot(std::size_t index) noexcept { return &bytes[index * sizeof(T)]; }
 
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail22zero_for_constant_initINS2_13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EEEvEEvRT_:
-   85|    608|constexpr void zero_for_constant_init(S& storage) noexcept {
-   86|    608|  if (in_constant_evaluation()) {
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail22zero_for_constant_initINS2_13array_storageINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeELm32EEEvEEvRT_:
+   85|    655|constexpr void zero_for_constant_init(S& storage) noexcept {
+   86|    655|  if (in_constant_evaluation()) {
   ------------------
-  |  Branch (86:7): [Folded, False: 608]
+  |  Branch (86:7): [Folded, False: 655]
   ------------------
    87|      0|    storage = S{};
    88|      0|  }
-   89|    608|}
+   89|    655|}
 
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detailneENS2_19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EESA_:
-   92|   789k|  friend constexpr bool operator!=(contiguous_iterator a, contiguous_iterator b) noexcept {
-   93|   789k|    return a.p_ != b.p_;
-   94|   789k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EdeEv:
-   45|   640k|  constexpr reference operator*() const noexcept { return *p_; }
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EppEv:
-   49|   640k|  constexpr contiguous_iterator& operator++() noexcept {
-   50|   640k|    ++p_;
-   51|   640k|    return *this;
-   52|   640k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EC2EPS9_:
-  110|  1.58M|  constexpr explicit contiguous_iterator(T* p) noexcept : p_(p) {}
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detaileqENS2_19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EESA_:
-   89|   658k|  friend constexpr bool operator==(contiguous_iterator a, contiguous_iterator b) noexcept {
-   90|   658k|    return a.p_ == b.p_;
-   91|   658k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EptEv:
-   46|   669k|  constexpr pointer operator->() const noexcept { return p_; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detailneENS2_19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EESA_:
+   92|   947k|  friend constexpr bool operator!=(contiguous_iterator a, contiguous_iterator b) noexcept {
+   93|   947k|    return a.p_ != b.p_;
+   94|   947k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EdeEv:
+   45|   762k|  constexpr reference operator*() const noexcept { return *p_; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EppEv:
+   49|   762k|  constexpr contiguous_iterator& operator++() noexcept {
+   50|   762k|    ++p_;
+   51|   762k|    return *this;
+   52|   762k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EC2EPS9_:
+  110|  1.90M|  constexpr explicit contiguous_iterator(T* p) noexcept : p_(p) {}
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detaileqENS2_19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EESA_:
+   89|   784k|  friend constexpr bool operator==(contiguous_iterator a, contiguous_iterator b) noexcept {
+   90|   784k|    return a.p_ == b.p_;
+   91|   784k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi06detail19contiguous_iteratorINS1_8flat_mapItjLm32ENSt3__14lessItEEE10value_typeES8_EptEv:
+   46|   799k|  constexpr pointer operator->() const noexcept { return p_; }
 
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail11direct_initIjjEET_OT0_:
-   30|  19.1k|constexpr T direct_init(V&& value) noexcept(std::is_nothrow_constructible_v<T, V&&>) {
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail11direct_initIjjEET_OT0_:
+   30|  23.2k|constexpr T direct_init(V&& value) noexcept(std::is_nothrow_constructible_v<T, V&&>) {
    31|       |  if constexpr (std::is_class_v<T> || std::is_union_v<T>) {
    32|       |    return static_cast<T>(std::forward<V>(value));
-   33|  19.1k|  } else {
-   34|  19.1k|    T converted(std::forward<V>(value));
-   35|  19.1k|    return converted;
-   36|  19.1k|  }
-   37|  19.1k|}
+   33|  23.2k|  } else {
+   34|  23.2k|    T converted(std::forward<V>(value));
+   35|  23.2k|    return converted;
+   36|  23.2k|  }
+   37|  23.2k|}
 
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EEC2IJmEEENS2_27value_initialized_functor_tEDpOT_:
-   64|    608|      : F(), value(std::forward<VArgs>(args)...) {}
-_ZNK4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EE7functorEv:
-   67|  2.37M|  constexpr const F& functor() const noexcept { return *this; }
-_ZN4metl2v222alpha3_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EE7functorEv:
-   66|   706k|  constexpr F& functor() noexcept { return *this; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EEC2IJmEEENS2_27value_initialized_functor_tEDpOT_:
+   64|    655|      : F(), value(std::forward<VArgs>(args)...) {}
+_ZNK4metl2v222alpha4_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EE7functorEv:
+   67|  2.81M|  constexpr const F& functor() const noexcept { return *this; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi06detail8ebo_pairINSt3__14lessItEEmLb1EE7functorEv:
+   66|   844k|  constexpr F& functor() noexcept { return *this; }
 
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEC2Ev:
-  134|    608|      : comp_size_(detail::value_initialized_functor_t{}, size_type{0}) {
-  135|    608|    detail::zero_for_constant_init(storage_);
-  136|    608|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8capacityEv:
-  237|   191k|  METL_NODISCARD size_type capacity() const noexcept { return Capacity; }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
-  253|   497k|  METL_NODISCARD const_reference nth(size_type index) const noexcept {
-  254|   497k|    METL_ASSERT(index < comp_size_.value);
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEEC2Ev:
+  137|    655|      : comp_size_(detail::value_initialized_functor_t{}, size_type{0}) {
+  138|    655|    detail::zero_for_constant_init(storage_);
+  139|    655|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8capacityEv:
+  240|   235k|  METL_NODISCARD size_type capacity() const noexcept { return Capacity; }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
+  256|   585k|  METL_NODISCARD const_reference nth(size_type index) const noexcept {
+  257|   585k|    METL_ASSERT(index < comp_size_.value);
   ------------------
-  |  |  113|   497k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  113|   585k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   24|   497k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|   585k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 497k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 585k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  114|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -414,284 +414,284 @@ _ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
   |  |  ------------------
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  115|   497k|                               : static_cast<void>(0))
+  |  |  115|   585k|                               : static_cast<void>(0))
   ------------------
-  255|   497k|    return data()[index];
-  256|   497k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4dataEv:
-  707|  2.87M|  METL_NODISCARD const value_type* data() const noexcept { return storage_.data(); }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4sizeEv:
-  235|   576k|  METL_NODISCARD size_type size() const noexcept { return comp_size_.value; }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEED2Ev:
-  179|    608|  ~flat_map() { clear(); }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5clearEv:
-  566|  2.77k|  void clear() noexcept {
-  567|       |    // From the back, in place, as fixed_vector::pop_back: the last element never
-  568|       |    // needs relocating, so nothing is moved and nothing here can throw. size()
-  569|       |    // drops before each destructor runs, so a destructor that erases its own
-  570|       |    // element from this container finds it already gone.
-  571|  11.5k|    while (comp_size_.value > 0) {
+  258|   585k|    return data()[index];
+  259|   585k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4dataEv:
+  710|  3.39M|  METL_NODISCARD const value_type* data() const noexcept { return storage_.data(); }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4sizeEv:
+  238|   697k|  METL_NODISCARD size_type size() const noexcept { return comp_size_.value; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEED2Ev:
+  182|    655|  ~flat_map() { clear(); }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5clearEv:
+  569|  3.36k|  void clear() noexcept {
+  570|       |    // From the back, in place, as fixed_vector::pop_back: the last element never
+  571|       |    // needs relocating, so nothing is moved and nothing here can throw. size()
+  572|       |    // drops before each destructor runs, so a destructor that erases its own
+  573|       |    // element from this container finds it already gone.
+  574|  14.0k|    while (comp_size_.value > 0) {
   ------------------
-  |  Branch (571:12): [True: 8.81k, False: 2.77k]
+  |  Branch (574:12): [True: 10.6k, False: 3.36k]
   ------------------
-  572|  8.81k|      --comp_size_.value;
-  573|  8.81k|      data()[comp_size_.value].~value_type();
-  574|  8.81k|    }
-  575|  2.77k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4dataEv:
-  706|  2.54M|  METL_NODISCARD value_type* data() noexcept { return storage_.data(); }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE11try_emplaceItjvEENS3_4pairINS1_6detail19contiguous_iteratorINS6_10value_typeES6_EEbEEOT_OT0_:
-  460|  20.4k|  METL_NODISCARD std::pair<iterator, bool> try_emplace(K&& key, V&& value) {
-  461|       |    if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
-  462|       |      // Convert first, so the position, the duplicate check and the stored
-  463|       |      // key all come from the same value; a narrowing conversion would
-  464|       |      // otherwise store a key that does not belong where the argument put it.
-  465|       |      // Direct-initialised, not cast, so a consumer still gets the conversion
-  466|       |      // warning a narrowing key deserves.
-  467|       |      key_type converted(std::forward<K>(key));
-  468|       |      return try_emplace(static_cast<key_type&&>(converted), std::forward<V>(value));
-  469|  20.4k|    } else {
-  470|  20.4k|      const size_type index = lower_bound_index(key);
-  471|  20.4k|      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+  575|  10.6k|      --comp_size_.value;
+  576|  10.6k|      data()[comp_size_.value].~value_type();
+  577|  10.6k|    }
+  578|  3.36k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4dataEv:
+  709|  3.04M|  METL_NODISCARD value_type* data() noexcept { return storage_.data(); }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE11try_emplaceItjvEENS3_4pairINS1_6detail19contiguous_iteratorINS6_10value_typeES6_EEbEEOT_OT0_:
+  463|  24.6k|  METL_NODISCARD std::pair<iterator, bool> try_emplace(K&& key, V&& value) {
+  464|       |    if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
+  465|       |      // Convert first, so the position, the duplicate check and the stored
+  466|       |      // key all come from the same value; a narrowing conversion would
+  467|       |      // otherwise store a key that does not belong where the argument put it.
+  468|       |      // Direct-initialised, not cast, so a consumer still gets the conversion
+  469|       |      // warning a narrowing key deserves.
+  470|       |      key_type converted(std::forward<K>(key));
+  471|       |      return try_emplace(static_cast<key_type&&>(converted), std::forward<V>(value));
+  472|  24.6k|    } else {
+  473|  24.6k|      const size_type index = lower_bound_index(key);
+  474|  24.6k|      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
   ------------------
-  |  Branch (471:11): [True: 16.8k, False: 3.57k]
-  |  Branch (471:39): [True: 6.43k, False: 10.4k]
+  |  Branch (474:11): [True: 20.3k, False: 4.30k]
+  |  Branch (474:39): [True: 7.72k, False: 12.6k]
   ------------------
-  472|  6.43k|        return {iterator_at(index), false};
-  473|  6.43k|      }
-  474|  14.0k|      if (!try_insert_at(index, std::forward<K>(key), std::forward<V>(value))) {
+  475|  7.72k|        return {iterator_at(index), false};
+  476|  7.72k|      }
+  477|  16.9k|      if (!try_insert_at(index, std::forward<K>(key), std::forward<V>(value))) {
   ------------------
-  |  Branch (474:11): [True: 195, False: 13.8k]
+  |  Branch (477:11): [True: 229, False: 16.7k]
   ------------------
-  475|    195|        return {end(), false};
-  476|    195|      }
-  477|  13.8k|      return {iterator_at(index), true};
-  478|  14.0k|    }
-  479|  20.4k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE17lower_bound_indexItEEmRKT_:
-  723|   748k|  size_type lower_bound_index(const K& key) const noexcept(compare_cannot_throw<K>) {
-  724|   748k|    size_type first = 0;
-  725|   748k|    size_type count = comp_size_.value;
-  726|  3.11M|    while (count > 0) {
+  478|    229|        return {end(), false};
+  479|    229|      }
+  480|  16.7k|      return {iterator_at(index), true};
+  481|  16.9k|    }
+  482|  24.6k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE17lower_bound_indexItEEmRKT_:
+  726|   898k|  size_type lower_bound_index(const K& key) const noexcept(compare_cannot_throw<K>) {
+  727|   898k|    size_type first = 0;
+  728|   898k|    size_type count = comp_size_.value;
+  729|  3.70M|    while (count > 0) {
   ------------------
-  |  Branch (726:12): [True: 2.37M, False: 748k]
+  |  Branch (729:12): [True: 2.81M, False: 898k]
   ------------------
-  727|  2.37M|      const size_type step = count / 2;
-  728|  2.37M|      const size_type index = first + step;
-  729|  2.37M|      if (comp_size_.functor()(data()[index].key, key)) {
+  730|  2.81M|      const size_type step = count / 2;
+  731|  2.81M|      const size_type index = first + step;
+  732|  2.81M|      if (comp_size_.functor()(data()[index].key, key)) {
   ------------------
-  |  Branch (729:11): [True: 935k, False: 1.43M]
+  |  Branch (732:11): [True: 1.10M, False: 1.70M]
   ------------------
-  730|   935k|        first = index + 1;
-  731|   935k|        count -= step + 1;
-  732|  1.43M|      } else {
-  733|  1.43M|        count = step;
-  734|  1.43M|      }
-  735|  2.37M|    }
-  736|   748k|    return first;
-  737|   748k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE11iterator_atEm:
-  710|   655k|  iterator iterator_at(size_type index) noexcept { return iterator(data() + index); }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE13try_insert_atItjEEbmOT_OT0_:
-  774|  19.4k|  METL_NODISCARD bool try_insert_at(size_type index, K&& key, V&& value) {
-  775|  19.4k|    if (full()) {
+  733|  1.10M|        first = index + 1;
+  734|  1.10M|        count -= step + 1;
+  735|  1.70M|      } else {
+  736|  1.70M|        count = step;
+  737|  1.70M|      }
+  738|  2.81M|    }
+  739|   898k|    return first;
+  740|   898k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE11iterator_atEm:
+  713|   781k|  iterator iterator_at(size_type index) noexcept { return iterator(data() + index); }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE13try_insert_atItjEEbmOT_OT0_:
+  777|  23.5k|  METL_NODISCARD bool try_insert_at(size_type index, K&& key, V&& value) {
+  778|  23.5k|    if (full()) {
   ------------------
-  |  Branch (775:9): [True: 270, False: 19.1k]
+  |  Branch (778:9): [True: 305, False: 23.2k]
   ------------------
-  776|    270|      return false;
-  777|    270|    }
-  778|       |
-  779|       |    // Build the entry before shifting: `value` may refer to a mapped value in
-  780|       |    // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
-  781|  19.1k|    value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
-  782|  19.1k|    insert_shifting(index, static_cast<value_type&&>(entry));
-  783|  19.1k|    return true;
-  784|  19.4k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4fullEv:
-  233|  19.4k|  METL_NODISCARD bool full() const noexcept { return comp_size_.value == Capacity; }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE15insert_shiftingEmONS6_10value_typeE:
-  792|  19.1k|  void insert_shifting(size_type index, value_type&& entry) {
-  793|  19.1k|    shift_right_from(index);
-  794|       |    // The shift left slot `index` dead and [0, index) and (index, size()]
-  795|       |    // live. If moving the entry in throws, clean up exactly those, as
-  796|       |    // shift_right_from does, rather than leave a dead slot inside size().
-  797|  19.1k|#if !METL_NO_EXCEPTIONS
-  798|  19.1k|    try {
-  799|  19.1k|#endif
-  800|  19.1k|      ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
-  801|  19.1k|#if !METL_NO_EXCEPTIONS
-  802|  19.1k|    } catch (...) {
-  803|      0|      for (size_type j = 0; j < index; ++j) {
+  779|    305|      return false;
+  780|    305|    }
+  781|       |
+  782|       |    // Build the entry before shifting: `value` may refer to a mapped value in
+  783|       |    // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
+  784|  23.2k|    value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+  785|  23.2k|    insert_shifting(index, static_cast<value_type&&>(entry));
+  786|  23.2k|    return true;
+  787|  23.5k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4fullEv:
+  236|  23.5k|  METL_NODISCARD bool full() const noexcept { return comp_size_.value == Capacity; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE15insert_shiftingEmONS6_10value_typeE:
+  795|  23.2k|  void insert_shifting(size_type index, value_type&& entry) {
+  796|  23.2k|    shift_right_from(index);
+  797|       |    // The shift left slot `index` dead and [0, index) and (index, size()]
+  798|       |    // live. If moving the entry in throws, clean up exactly those, as
+  799|       |    // shift_right_from does, rather than leave a dead slot inside size().
+  800|  23.2k|#if !METL_NO_EXCEPTIONS
+  801|  23.2k|    try {
+  802|  23.2k|#endif
+  803|  23.2k|      ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
+  804|  23.2k|#if !METL_NO_EXCEPTIONS
+  805|  23.2k|    } catch (...) {
+  806|      0|      for (size_type j = 0; j < index; ++j) {
   ------------------
-  |  Branch (803:29): [True: 0, False: 0]
-  ------------------
-  804|      0|        data()[j].~value_type();
-  805|      0|      }
-  806|      0|      for (size_type j = index + 1; j <= comp_size_.value; ++j) {
-  ------------------
-  |  Branch (806:37): [True: 0, False: 0]
+  |  Branch (806:29): [True: 0, False: 0]
   ------------------
   807|      0|        data()[j].~value_type();
   808|      0|      }
-  809|      0|      comp_size_.value = 0;
-  810|      0|      throw;
-  811|      0|    }
-  812|      0|#endif
-  813|      0|    ++comp_size_.value;
-  814|      0|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE16shift_right_fromEm:
-  821|  19.1k|  void shift_right_from(size_type index) {
-  822|  19.1k|    size_type i = comp_size_.value;
-  823|  19.1k|#if !METL_NO_EXCEPTIONS
-  824|  19.1k|    try {
-  825|  19.1k|#endif
-  826|  74.6k|      for (; i > index; --i) {
+  809|      0|      for (size_type j = index + 1; j <= comp_size_.value; ++j) {
   ------------------
-  |  Branch (826:14): [True: 55.4k, False: 19.1k]
+  |  Branch (809:37): [True: 0, False: 0]
   ------------------
-  827|  55.4k|        ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i - 1]));
-  828|  55.4k|        data()[i - 1].~value_type();
-  829|  55.4k|      }
-  830|  19.1k|#if !METL_NO_EXCEPTIONS
-  831|  19.1k|    } catch (...) {
-  832|      0|      for (size_type j = 0; j < i; ++j) {
+  810|      0|        data()[j].~value_type();
+  811|      0|      }
+  812|      0|      comp_size_.value = 0;
+  813|      0|      throw;
+  814|      0|    }
+  815|      0|#endif
+  816|      0|    ++comp_size_.value;
+  817|      0|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE16shift_right_fromEm:
+  824|  23.2k|  void shift_right_from(size_type index) {
+  825|  23.2k|    size_type i = comp_size_.value;
+  826|  23.2k|#if !METL_NO_EXCEPTIONS
+  827|  23.2k|    try {
+  828|  23.2k|#endif
+  829|  89.0k|      for (; i > index; --i) {
   ------------------
-  |  Branch (832:29): [True: 0, False: 0]
+  |  Branch (829:14): [True: 65.8k, False: 23.2k]
   ------------------
-  833|      0|        data()[j].~value_type();
-  834|      0|      }
-  835|      0|      for (size_type j = i + 1; j <= comp_size_.value; ++j) {
+  830|  65.8k|        ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i - 1]));
+  831|  65.8k|        data()[i - 1].~value_type();
+  832|  65.8k|      }
+  833|  23.2k|#if !METL_NO_EXCEPTIONS
+  834|  23.2k|    } catch (...) {
+  835|      0|      for (size_type j = 0; j < i; ++j) {
   ------------------
-  |  Branch (835:33): [True: 0, False: 0]
+  |  Branch (835:29): [True: 0, False: 0]
   ------------------
   836|      0|        data()[j].~value_type();
   837|      0|      }
-  838|      0|      comp_size_.value = 0;
-  839|      0|      throw;
-  840|      0|    }
-  841|  19.1k|#endif
-  842|  19.1k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE12slot_addressEm:
-  715|   127k|  void* slot_address(size_type index) noexcept {
-  716|       |    if constexpr (Capacity == 0) {
-  717|       |      METL_DETAIL_NO_SLOT_IS_REACHED();
-  718|       |    }
-  719|   127k|    return storage_.slot(index);
-  720|   127k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE20try_insert_or_assignItjEENS3_4pairINS1_6detail19contiguous_iteratorINS6_10value_typeES6_EEbEEOT_OT0_:
-  500|  8.05k|  METL_NODISCARD std::pair<iterator, bool> try_insert_or_assign(K&& key, V&& value) {
-  501|       |    if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
-  502|       |      // Convert first, so the position, the duplicate check and the stored
-  503|       |      // key all come from the same value; a narrowing conversion would
-  504|       |      // otherwise store a key that does not belong where the argument put it.
-  505|       |      // Direct-initialised, not cast, so a consumer still gets the conversion
-  506|       |      // warning a narrowing key deserves.
-  507|       |      key_type converted(std::forward<K>(key));
-  508|       |      return try_insert_or_assign(static_cast<key_type&&>(converted), std::forward<V>(value));
-  509|  8.05k|    } else {
-  510|       |      // One search, shared with the insert below (#644).
-  511|  8.05k|      const size_type index = lower_bound_index(key);
-  512|  8.05k|      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+  838|      0|      for (size_type j = i + 1; j <= comp_size_.value; ++j) {
   ------------------
-  |  Branch (512:11): [True: 5.89k, False: 2.15k]
-  |  Branch (512:39): [True: 2.60k, False: 3.29k]
+  |  Branch (838:33): [True: 0, False: 0]
   ------------------
-  513|  2.60k|        data()[index].value = std::forward<V>(value);
-  514|  2.60k|        return {iterator_at(index), false};
-  515|  2.60k|      }
-  516|  5.44k|      if (!try_insert_at(index, std::forward<K>(key), std::forward<V>(value))) {
+  839|      0|        data()[j].~value_type();
+  840|      0|      }
+  841|      0|      comp_size_.value = 0;
+  842|      0|      throw;
+  843|      0|    }
+  844|  23.2k|#endif
+  845|  23.2k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE12slot_addressEm:
+  718|   151k|  void* slot_address(size_type index) noexcept {
+  719|       |    if constexpr (Capacity == 0) {
+  720|       |      METL_DETAIL_NO_SLOT_IS_REACHED();
+  721|       |    }
+  722|   151k|    return storage_.slot(index);
+  723|   151k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE20try_insert_or_assignItjEENS3_4pairINS1_6detail19contiguous_iteratorINS6_10value_typeES6_EEbEEOT_OT0_:
+  503|  9.68k|  METL_NODISCARD std::pair<iterator, bool> try_insert_or_assign(K&& key, V&& value) {
+  504|       |    if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
+  505|       |      // Convert first, so the position, the duplicate check and the stored
+  506|       |      // key all come from the same value; a narrowing conversion would
+  507|       |      // otherwise store a key that does not belong where the argument put it.
+  508|       |      // Direct-initialised, not cast, so a consumer still gets the conversion
+  509|       |      // warning a narrowing key deserves.
+  510|       |      key_type converted(std::forward<K>(key));
+  511|       |      return try_insert_or_assign(static_cast<key_type&&>(converted), std::forward<V>(value));
+  512|  9.68k|    } else {
+  513|       |      // One search, shared with the insert below (#644).
+  514|  9.68k|      const size_type index = lower_bound_index(key);
+  515|  9.68k|      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
   ------------------
-  |  Branch (516:11): [True: 75, False: 5.37k]
+  |  Branch (515:11): [True: 6.99k, False: 2.68k]
+  |  Branch (515:39): [True: 3.10k, False: 3.89k]
   ------------------
-  517|     75|        return {end(), false};
-  518|     75|      }
-  519|  5.37k|      return {iterator_at(index), true};
-  520|  5.44k|    }
-  521|  8.05k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5eraseERKt:
-  537|  86.9k|  bool erase(const key_type& key) noexcept(compare_cannot_throw<key_type> && relocate_cannot_throw) {
-  538|  86.9k|    const size_type index = lower_bound_index(key);
-  539|  86.9k|    if (index >= comp_size_.value || comp_size_.functor()(key, data()[index].key)) {
+  516|  3.10k|        data()[index].value = std::forward<V>(value);
+  517|  3.10k|        return {iterator_at(index), false};
+  518|  3.10k|      }
+  519|  6.58k|      if (!try_insert_at(index, std::forward<K>(key), std::forward<V>(value))) {
   ------------------
-  |  Branch (539:9): [True: 32.0k, False: 54.9k]
-  |  Branch (539:38): [True: 44.6k, False: 10.3k]
+  |  Branch (519:11): [True: 76, False: 6.50k]
   ------------------
-  540|  76.6k|      return false;
-  541|  76.6k|    }
-  542|       |
-  543|  10.3k|    erase_at(index);
-  544|  10.3k|    return true;
-  545|  86.9k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8erase_atEm:
-  879|  10.3k|  void erase_at(size_type index) noexcept(relocate_cannot_throw) {
-  880|  10.3k|    value_type leaving(static_cast<value_type&&>(data()[index]));
-  881|  10.3k|    data()[index].~value_type();
-  882|  10.3k|    if constexpr (relocate_cannot_throw) {
-  883|  63.0k|      for (size_type i = index; i + 1 < comp_size_.value; ++i) {
+  520|     76|        return {end(), false};
+  521|     76|      }
+  522|  6.50k|      return {iterator_at(index), true};
+  523|  6.58k|    }
+  524|  9.68k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5eraseERKt:
+  540|   109k|  bool erase(const key_type& key) noexcept(compare_cannot_throw<key_type> && relocate_cannot_throw) {
+  541|   109k|    const size_type index = lower_bound_index(key);
+  542|   109k|    if (index >= comp_size_.value || comp_size_.functor()(key, data()[index].key)) {
   ------------------
-  |  Branch (883:33): [True: 52.6k, False: 10.3k]
+  |  Branch (542:9): [True: 42.2k, False: 67.6k]
+  |  Branch (542:38): [True: 55.0k, False: 12.5k]
   ------------------
-  884|  52.6k|        ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
-  885|  52.6k|        data()[i + 1].~value_type();
-  886|  52.6k|      }
-  887|       |    } else {
-  888|       |      size_type i = index;
-  889|       |#if !METL_NO_EXCEPTIONS
-  890|       |      try {
-  891|       |#endif
-  892|       |        for (; i + 1 < comp_size_.value; ++i) {
-  893|       |          ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
-  894|       |          data()[i + 1].~value_type();
-  895|       |        }
-  896|       |#if !METL_NO_EXCEPTIONS
-  897|       |      } catch (...) {
-  898|       |        for (size_type j = 0; j < i; ++j) {
-  899|       |          data()[j].~value_type();
-  900|       |        }
-  901|       |        for (size_type j = i + 1; j < comp_size_.value; ++j) {
+  543|  97.2k|      return false;
+  544|  97.2k|    }
+  545|       |
+  546|  12.5k|    erase_at(index);
+  547|  12.5k|    return true;
+  548|   109k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8erase_atEm:
+  882|  12.5k|  void erase_at(size_type index) noexcept(relocate_cannot_throw) {
+  883|  12.5k|    value_type leaving(static_cast<value_type&&>(data()[index]));
+  884|  12.5k|    data()[index].~value_type();
+  885|  12.5k|    if constexpr (relocate_cannot_throw) {
+  886|  75.0k|      for (size_type i = index; i + 1 < comp_size_.value; ++i) {
+  ------------------
+  |  Branch (886:33): [True: 62.4k, False: 12.5k]
+  ------------------
+  887|  62.4k|        ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
+  888|  62.4k|        data()[i + 1].~value_type();
+  889|  62.4k|      }
+  890|       |    } else {
+  891|       |      size_type i = index;
+  892|       |#if !METL_NO_EXCEPTIONS
+  893|       |      try {
+  894|       |#endif
+  895|       |        for (; i + 1 < comp_size_.value; ++i) {
+  896|       |          ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
+  897|       |          data()[i + 1].~value_type();
+  898|       |        }
+  899|       |#if !METL_NO_EXCEPTIONS
+  900|       |      } catch (...) {
+  901|       |        for (size_type j = 0; j < i; ++j) {
   902|       |          data()[j].~value_type();
   903|       |        }
-  904|       |        comp_size_.value = 0;
-  905|       |        throw;
-  906|       |      }
-  907|       |#endif
-  908|       |    }
-  909|  10.3k|    --comp_size_.value;
-  910|       |    // `leaving` is destroyed here, with the container already consistent.
-  911|  10.3k|    static_cast<void>(leaving);
-  912|  10.3k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4findERKt:
-  322|   629k|  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
-  323|   629k|    const size_type index = lower_bound_index(key);
-  324|   629k|    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+  904|       |        for (size_type j = i + 1; j < comp_size_.value; ++j) {
+  905|       |          data()[j].~value_type();
+  906|       |        }
+  907|       |        comp_size_.value = 0;
+  908|       |        throw;
+  909|       |      }
+  910|       |#endif
+  911|       |    }
+  912|  12.5k|    --comp_size_.value;
+  913|       |    // `leaving` is destroyed here, with the container already consistent.
+  914|  12.5k|    static_cast<void>(leaving);
+  915|  12.5k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE4findERKt:
+  325|   750k|  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
+  326|   750k|    const size_type index = lower_bound_index(key);
+  327|   750k|    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
   ------------------
-  |  Branch (324:9): [True: 628k, False: 752]
-  |  Branch (324:37): [True: 627k, False: 1.55k]
+  |  Branch (327:9): [True: 749k, False: 854]
+  |  Branch (327:37): [True: 747k, False: 1.88k]
   ------------------
-  325|   627k|      return iterator_at(index);
-  326|   627k|    }
-  327|  2.30k|    return end();
-  328|   629k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8containsERKt:
-  294|  3.24k|  METL_NODISCARD bool contains(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
-  295|  3.24k|    const size_type index = lower_bound_index(key);
-  296|  3.24k|    return index < comp_size_.value && !comp_size_.functor()(key, data()[index].key);
+  328|   747k|      return iterator_at(index);
+  329|   747k|    }
+  330|  2.73k|    return end();
+  331|   750k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE8containsERKt:
+  297|  3.81k|  METL_NODISCARD bool contains(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
+  298|  3.81k|    const size_type index = lower_bound_index(key);
+  299|  3.81k|    return index < comp_size_.value && !comp_size_.functor()(key, data()[index].key);
   ------------------
-  |  Branch (296:12): [True: 2.49k, False: 752]
-  |  Branch (296:40): [True: 936, False: 1.55k]
+  |  Branch (299:12): [True: 2.95k, False: 854]
+  |  Branch (299:40): [True: 1.07k, False: 1.88k]
   ------------------
-  297|  3.24k|  }
-_ZNK4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5emptyEv:
-  231|   120k|  METL_NODISCARD bool empty() const noexcept { return comp_size_.value == 0; }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
-  248|  3.51k|  METL_NODISCARD reference nth(size_type index) noexcept {
-  249|  3.51k|    METL_ASSERT(index < comp_size_.value);
+  300|  3.81k|  }
+_ZNK4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5emptyEv:
+  234|   149k|  METL_NODISCARD bool empty() const noexcept { return comp_size_.value == 0; }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
+  251|  3.92k|  METL_NODISCARD reference nth(size_type index) noexcept {
+  252|  3.92k|    METL_ASSERT(index < comp_size_.value);
   ------------------
-  |  |  113|  3.51k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  113|  3.92k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   24|  3.51k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  3.92k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 3.51k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 3.92k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  114|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -702,12 +702,12 @@ _ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3nthEm:
   |  |  ------------------
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  115|  3.51k|                               : static_cast<void>(0))
+  |  |  115|  3.92k|                               : static_cast<void>(0))
   ------------------
-  250|  3.51k|    return data()[index];
-  251|  3.51k|  }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5beginEv:
-  221|   120k|  METL_NODISCARD iterator begin() noexcept { return iterator(data()); }
-_ZN4metl2v222alpha3_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3endEv:
-  226|   809k|  METL_NODISCARD iterator end() noexcept { return iterator(data() + comp_size_.value); }
+  253|  3.92k|    return data()[index];
+  254|  3.92k|  }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE5beginEv:
+  224|   150k|  METL_NODISCARD iterator begin() noexcept { return iterator(data()); }
+_ZN4metl2v222alpha4_h1_noexc0_tabi08flat_mapItjLm32ENSt3__14lessItEEE3endEv:
+  229|   972k|  METL_NODISCARD iterator end() noexcept { return iterator(data() + comp_size_.value); }
 
