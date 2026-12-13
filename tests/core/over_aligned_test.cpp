@@ -172,9 +172,13 @@ void queues() {
   static wide out{};
   CHECK(spsc.try_pop(out) && out.value == 1);
 
+  // ARMv6-M has no compare-exchange, so mpmc_queue refuses to instantiate
+  // there (as layout_probe.cpp guards it); every other type still runs.
+#if !defined(__ARM_ARCH_6M__)
   static metl::mpmc_queue<wide, 2> mpmc;
   CHECK(mpmc.try_push(make(2)));
   CHECK(mpmc.try_pop(out) && out.value == 2);
+#endif
 }
 
 }  // namespace
