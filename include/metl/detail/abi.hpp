@@ -20,8 +20,8 @@
 //
 // What the tag encodes, and what it leaves out:
 //
-//   the pre-release                 `alpha3_` in a tree that becomes
-//                                   2.0.0-alpha.3, nothing in a release
+//   the pre-release                 `alpha4_` in a tree that becomes
+//                                   2.0.0-alpha.4, nothing in a release
 //   METL_HARDENING                  which checks compile in
 //   METL_NO_EXCEPTIONS              35 sites differ with and without exceptions
 //   METL_INTRUSIVE_PTR_TRIVIAL_ABI  its effective value: on only where the
@@ -62,7 +62,7 @@
 
 // ── Pre-release ────────────────────────────────────────────────────────────
 // The pre-release this tree is cut as, spelled as the start of the
-// configuration's namespace: `alpha3_` for 2.0.0-alpha.3, empty for a release.
+// configuration's namespace: `alpha4_` for 2.0.0-alpha.4, empty for a release.
 // Pre-releases change the API and the ABI under one major version, and a
 // return type is not part of a function's mangled name. Without this, an
 // object built against one pre-release links with an object built against
@@ -70,15 +70,17 @@
 // function (#717). With it, the mix fails to link, and the undefined symbol
 // names the pre-release.
 //
-// The release that changes the version numbers above sets this to match its
-// tag; release.yml checks it (tools/check_abi_tag.py --release-tag). 2.0.0-
+// It moves to the next pre-release in the first change after a pre-release
+// tag, so the tree in between never shares a name with the tag before it; a
+// release sets it to empty. release.yml checks it against the tag
+// (tools/check_abi_tag.py --release-tag). 2.0.0-
 // alpha.1 and alpha.2 were cut before it existed, so their names are the
 // release's: rebuild everything built against them.
 //
 // Not a setting. The #ifndef is for tools/check_abi_tag.py, which builds two
 // pre-releases from one tree.
 #ifndef METL_DETAIL_ABI_PRERELEASE
-#define METL_DETAIL_ABI_PRERELEASE alpha3_
+#define METL_DETAIL_ABI_PRERELEASE alpha4_
 #endif
 
 // ── Exceptions ─────────────────────────────────────────────────────────────

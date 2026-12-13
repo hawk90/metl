@@ -1,10 +1,3 @@
-#if defined(_MSC_VER)
-// The over-aligned values below pad value_type, which pairs an int key with a
-// 64-byte value (C4324): the over-alignment is the point. Disabled before the
-// headers, so the instantiation sees it whichever state MSVC applies. METL's
-// own headers should not need this: #784.
-#pragma warning(disable : 4324)
-#endif
 #include "metl_check.hpp"
 
 #include <cstddef>

@@ -79,10 +79,5 @@
 // METL_CACHELINE_ALIGNED. MSVC reports the padding that alignment exists to
 // create (C4324, a level-4 warning), so a consumer building with /W4 /WX could
 // not instantiate the class. Nothing elsewhere: other compilers do not warn.
-#if defined(_MSC_VER) && !defined(__clang__)
-#define METL_CACHELINE_PADDED_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4324))
-#define METL_CACHELINE_PADDED_END __pragma(warning(pop))
-#else
-#define METL_CACHELINE_PADDED_BEGIN
-#define METL_CACHELINE_PADDED_END
-#endif
+#define METL_CACHELINE_PADDED_BEGIN METL_DETAIL_PADDING_OK_BEGIN
+#define METL_CACHELINE_PADDED_END METL_DETAIL_PADDING_OK_END

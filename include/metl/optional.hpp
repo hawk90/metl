@@ -59,6 +59,8 @@ struct optional_empty_byte {};
 // be named directly -- a prerequisite for genuine constexpr use: reaching a
 // byte buffer needs a reinterpret_cast, which is never constant-evaluable,
 // whereas a union's active member is.
+// Padded for an over-aligned T (C4324 on MSVC, #784).
+METL_DETAIL_PADDING_OK_BEGIN
 template <typename T, bool = std::is_trivially_destructible_v<T>>
 union optional_union {
   optional_empty_byte empty;
@@ -84,6 +86,7 @@ union optional_union<T, false> {
   // destruction (constexpr in C++20 so optional can be a literal type).
   METL_DETAIL_CONSTEXPR20 ~optional_union() {}
 };
+METL_DETAIL_PADDING_OK_END
 
 template <typename T>
 struct optional_storage_common {

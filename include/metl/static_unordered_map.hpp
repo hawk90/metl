@@ -156,11 +156,14 @@ class static_unordered_map
   // leave the element in the wrong bucket, and a later lookup would miss it
   // (#722). A relocated element copies its key: `const Key&&` binds to the
   // copy constructor.
+  // Padded for an over-aligned T (C4324 on MSVC, #784).
+  METL_DETAIL_PADDING_OK_BEGIN
   struct value_type {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members): const is the contract above
     const Key key;
     T value;
   };
+  METL_DETAIL_PADDING_OK_END
 
   using key_type = Key;
   using mapped_type = T;

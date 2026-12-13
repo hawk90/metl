@@ -30,11 +30,14 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 
 /// A single key/value pair stored in a lookup_table.
+// Padded for an over-aligned Value (C4324 on MSVC, #784).
+METL_DETAIL_PADDING_OK_BEGIN
 template <typename Key, typename Value>
 struct lookup_entry {
   Key key;
   Value value;
 };
+METL_DETAIL_PADDING_OK_END
 
 /// Immutable key/value lookup table with a compile-time FIXED size.
 ///

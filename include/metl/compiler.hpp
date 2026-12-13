@@ -85,6 +85,21 @@
 #define METL_UNREACHABLE() ((void)0)
 #endif
 
+// METL_DETAIL_PADDING_OK_BEGIN / _END bracket a definition that stores a
+// user's T beside a smaller member, in a struct or a union. For an over-aligned
+// T the compiler pads it, and MSVC reports that at /W4 as C4324 inside METL's
+// header, so a consumer building with /W4 /WX could not use the type with such
+// a T (#784). MSVC's standard library turns C4324 off in its own headers for
+// the same reason. The padding is what alignment requires; nothing to fix.
+// Nothing elsewhere: other compilers do not warn.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define METL_DETAIL_PADDING_OK_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4324))
+#define METL_DETAIL_PADDING_OK_END __pragma(warning(pop))
+#else
+#define METL_DETAIL_PADDING_OK_BEGIN
+#define METL_DETAIL_PADDING_OK_END
+#endif
+
 // Attribute layer (METL_NODISCARD, METL_LIFETIME_BOUND, METL_CONST_INIT, ...).
 // Included last so it can use the detection macros defined above; guarded by
 // #pragma once so the mutual include with attributes.hpp is safe.
