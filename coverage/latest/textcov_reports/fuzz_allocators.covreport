@@ -18,118 +18,118 @@ fuzz_allocators.cpp:_ZN12_GLOBAL__N_111drive_arenaERN9metl_fuzz11byte_readerE:
    41|    141|  auto arena = std::make_unique<metl::arena_allocator<kArenaBytes>>();
    42|    141|  std::vector<metl::arena_allocator<kArenaBytes>::mark_type> marks;
    43|       |
-   44|  5.19k|  while (!in.empty()) {
+   44|  5.05k|  while (!in.empty()) {
   ------------------
-  |  Branch (44:10): [True: 5.05k, False: 141]
+  |  Branch (44:10): [True: 4.91k, False: 141]
   ------------------
-   45|  5.05k|    switch (in.byte() % 6u) {
-   46|  1.51k|      case 0: {  // raw allocate + full write
+   45|  4.91k|    switch (in.byte() % 6u) {
+   46|  1.19k|      case 0: {  // raw allocate + full write
   ------------------
-  |  Branch (46:7): [True: 1.51k, False: 3.53k]
+  |  Branch (46:7): [True: 1.19k, False: 3.71k]
   ------------------
-   47|  1.51k|        const std::size_t bytes = in.byte() % (kArenaBytes / 2 + 1);
-   48|  1.51k|        const std::size_t align = bounded_alignment(in.byte());
-   49|  1.51k|        const std::size_t before = arena->used();
-   50|  1.51k|        void* p = arena->try_allocate(bytes, align);
-   51|  1.51k|        if (p != nullptr) {
+   47|  1.19k|        const std::size_t bytes = in.byte() % (kArenaBytes / 2 + 1);
+   48|  1.19k|        const std::size_t align = bounded_alignment(in.byte());
+   49|  1.19k|        const std::size_t before = arena->used();
+   50|  1.19k|        void* p = arena->try_allocate(bytes, align);
+   51|  1.19k|        if (p != nullptr) {
   ------------------
-  |  Branch (51:13): [True: 757, False: 758]
+  |  Branch (51:13): [True: 432, False: 766]
   ------------------
-   52|    757|          std::memset(p, 0xA5, bytes);
-   53|    757|          if (arena->used() <= before || arena->used() > arena->capacity()) {
+   52|    432|          std::memset(p, 0xA5, bytes);
+   53|    432|          if (arena->used() <= before || arena->used() > arena->capacity()) {
   ------------------
-  |  Branch (53:15): [True: 0, False: 757]
-  |  Branch (53:42): [True: 0, False: 757]
+  |  Branch (53:15): [True: 0, False: 432]
+  |  Branch (53:42): [True: 0, False: 432]
   ------------------
    54|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    55|      0|          }
-   56|    757|        }
-   57|  1.51k|        break;
-   58|  1.51k|      }
-   59|  1.68k|      case 1: {  // typed emplace (destructor tracked for rewind)
+   56|    432|        }
+   57|  1.19k|        break;
+   58|  1.19k|      }
+   59|  1.97k|      case 1: {  // typed emplace (destructor tracked for rewind)
   ------------------
-  |  Branch (59:7): [True: 1.68k, False: 3.36k]
+  |  Branch (59:7): [True: 1.97k, False: 2.94k]
   ------------------
-   60|  1.68k|        std::uint64_t* p = arena->try_emplace<std::uint64_t>(in.integer<std::uint64_t>());
-   61|  1.68k|        if (p != nullptr) {
+   60|  1.97k|        std::uint64_t* p = arena->try_emplace<std::uint64_t>(in.integer<std::uint64_t>());
+   61|  1.97k|        if (p != nullptr) {
   ------------------
-  |  Branch (61:13): [True: 967, False: 720]
+  |  Branch (61:13): [True: 1.25k, False: 715]
   ------------------
-   62|    967|          volatile std::uint64_t v = *p;
-   63|    967|          (void)v;
-   64|    967|        }
-   65|  1.68k|        break;
-   66|  1.51k|      }
-   67|    539|      case 2: {  // capture a savepoint
+   62|  1.25k|          volatile std::uint64_t v = *p;
+   63|  1.25k|          (void)v;
+   64|  1.25k|        }
+   65|  1.97k|        break;
+   66|  1.19k|      }
+   67|    484|      case 2: {  // capture a savepoint
   ------------------
-  |  Branch (67:7): [True: 539, False: 4.51k]
+  |  Branch (67:7): [True: 484, False: 4.43k]
   ------------------
-   68|    539|        marks.push_back(arena->mark());
-   69|    539|        break;
-   70|  1.51k|      }
-   71|    428|      case 3: {  // rewind to the most recent still-valid (LIFO) savepoint
+   68|    484|        marks.push_back(arena->mark());
+   69|    484|        break;
+   70|  1.19k|      }
+   71|    426|      case 3: {  // rewind to the most recent still-valid (LIFO) savepoint
   ------------------
-  |  Branch (71:7): [True: 428, False: 4.62k]
+  |  Branch (71:7): [True: 426, False: 4.49k]
   ------------------
-   72|    428|        if (!marks.empty()) {
+   72|    426|        if (!marks.empty()) {
   ------------------
-  |  Branch (72:13): [True: 207, False: 221]
+  |  Branch (72:13): [True: 203, False: 223]
   ------------------
-   73|    207|          const auto target = marks.back();
-   74|    207|          marks.pop_back();
-   75|    207|          arena->rewind(target);  // LIFO: target.offset <= used()
-   76|    207|        }
-   77|    428|        break;
-   78|  1.51k|      }
-   79|    673|      case 4: {  // reset everything
+   73|    203|          const auto target = marks.back();
+   74|    203|          marks.pop_back();
+   75|    203|          arena->rewind(target);  // LIFO: target.offset <= used()
+   76|    203|        }
+   77|    426|        break;
+   78|  1.19k|      }
+   79|    635|      case 4: {  // reset everything
   ------------------
-  |  Branch (79:7): [True: 673, False: 4.38k]
+  |  Branch (79:7): [True: 635, False: 4.28k]
   ------------------
-   80|    673|        arena->reset();
-   81|    673|        marks.clear();
-   82|    673|        if (!arena->empty()) {
+   80|    635|        arena->reset();
+   81|    635|        marks.clear();
+   82|    635|        if (!arena->empty()) {
   ------------------
-  |  Branch (82:13): [True: 0, False: 673]
+  |  Branch (82:13): [True: 0, False: 635]
   ------------------
    83|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    84|      0|        }
-   85|    673|        break;
-   86|    673|      }
-   87|    673|      default: {
+   85|    635|        break;
+   86|    635|      }
+   87|    635|      default: {
   ------------------
-  |  Branch (87:7): [True: 212, False: 4.84k]
+  |  Branch (87:7): [True: 199, False: 4.71k]
   ------------------
-   88|    212|        if (arena->used() > arena->capacity()) {
+   88|    199|        if (arena->used() > arena->capacity()) {
   ------------------
-  |  Branch (88:13): [True: 0, False: 212]
+  |  Branch (88:13): [True: 0, False: 199]
   ------------------
    89|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    90|      0|        }
-   91|    212|        break;
-   92|    212|      }
-   93|  5.05k|    }
-   94|  5.05k|  }
+   91|    199|        break;
+   92|    199|      }
+   93|  4.91k|    }
+   94|  4.91k|  }
    95|    141|}
 fuzz_allocators.cpp:_ZN12_GLOBAL__N_117bounded_alignmentEh:
-   32|  1.51k|std::size_t bounded_alignment(std::uint8_t raw) {
-   33|  1.51k|  std::size_t align = std::size_t{1} << (raw % 5u);  // 1,2,4,8,16
-   34|  1.51k|  if (align > alignof(std::max_align_t)) {
+   32|  1.19k|std::size_t bounded_alignment(std::uint8_t raw) {
+   33|  1.19k|  std::size_t align = std::size_t{1} << (raw % 5u);  // 1,2,4,8,16
+   34|  1.19k|  if (align > alignof(std::max_align_t)) {
   ------------------
-  |  Branch (34:7): [True: 0, False: 1.51k]
+  |  Branch (34:7): [True: 0, False: 1.19k]
   ------------------
    35|      0|    align = alignof(std::max_align_t);
    36|      0|  }
-   37|  1.51k|  return align;
-   38|  1.51k|}
+   37|  1.19k|  return align;
+   38|  1.19k|}
 fuzz_allocators.cpp:_ZN12_GLOBAL__N_112drive_staticERN9metl_fuzz11byte_readerE:
    97|     77|void drive_static(metl_fuzz::byte_reader& in) {
    98|     77|  auto alloc = std::make_unique<metl::monotonic_buffer<kStaticBytes>>();
@@ -201,28 +201,28 @@ fuzz_allocators.cpp:_ZN12_GLOBAL__N_112drive_staticERN9metl_fuzz11byte_readerE:
 _ZN9metl_fuzz11byte_readerC2EPKhm:
    42|    218|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|  27.6k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|  29.1k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 27.2k, False: 437]
+  |  Branch (48:41): [True: 28.7k, False: 468]
   ------------------
 _ZNK9metl_fuzz11byte_reader5emptyEv:
-   45|  7.40k|  bool empty() const noexcept { return remaining() == 0; }
+   45|  7.26k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  7.40k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  7.26k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 7.18k, False: 218]
+  |  Branch (44:51): [True: 7.04k, False: 218]
   ------------------
 _ZN9metl_fuzz11byte_reader7integerImEET_v:
-   52|  1.68k|  UInt integer() noexcept {
-   53|  1.68k|    UInt value = 0;
-   54|  15.1k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
+   52|  1.97k|  UInt integer() noexcept {
+   53|  1.97k|    UInt value = 0;
+   54|  17.7k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
   ------------------
-  |  Branch (54:29): [True: 13.4k, False: 1.68k]
+  |  Branch (54:29): [True: 15.7k, False: 1.97k]
   ------------------
-   55|  13.4k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
-   56|  13.4k|    }
-   57|  1.68k|    return value;
-   58|  1.68k|  }
+   55|  15.7k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
+   56|  15.7k|    }
+   57|  1.97k|    return value;
+   58|  1.97k|  }
 _ZN9metl_fuzz11byte_reader7integerIjEET_v:
    52|    721|  UInt integer() noexcept {
    53|    721|    UInt value = 0;
@@ -238,13 +238,13 @@ _ZN9metl_fuzz11byte_reader7integerIjEET_v:
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EEC2Ev:
    65|    141|  constexpr arena_allocator() noexcept : offset_(0), storage_{} {}
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE4usedEv:
-  245|  3.24k|  METL_NODISCARD constexpr size_type used() const noexcept { return offset_; }
+  245|  2.26k|  METL_NODISCARD constexpr size_type used() const noexcept { return offset_; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE12try_allocateEmm:
-  100|  1.51k|                                    size_type alignment = alignof(std::max_align_t)) noexcept {
-  101|  1.51k|    return allocate_impl(bytes, alignment, nullptr);
-  102|  1.51k|  }
+  100|  1.19k|                                    size_type alignment = alignof(std::max_align_t)) noexcept {
+  101|  1.19k|    return allocate_impl(bytes, alignment, nullptr);
+  102|  1.19k|  }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE13allocate_implEmmPDoFvPvE:
-  301|  3.20k|  void* allocate_impl(size_type bytes, size_type alignment, destroy_fn_t destroy) noexcept {
+  301|  3.17k|  void* allocate_impl(size_type bytes, size_type alignment, destroy_fn_t destroy) noexcept {
   302|       |    // `align_up`'s bitmask arithmetic is only correct for a power-of-two
   303|       |    // alignment; a non-power-of-two `alignment` (only reachable via the runtime
   304|       |    // `try_allocate(bytes, alignment)` overload) would silently corrupt the offset
@@ -252,15 +252,15 @@ _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE13allocate_implEmmPD
   306|       |    // so this memory-safety floor survives METL_HARDENING_NONE. Checked before
   307|       |    // the size, as monotonic_buffer checks it: a bad alignment is a caller bug
   308|       |    // whatever the size, and an empty request must not hide it.
-  309|  3.20k|    METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
+  309|  3.17k|    METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
   ------------------
-  |  |  146|  3.20k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  146|  3.17k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   24|  6.40k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  6.34k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 3.20k]
-  |  |  |  |  |  Branch (24:70): [True: 3.20k, False: 0]
-  |  |  |  |  |  Branch (24:70): [True: 3.20k, False: 0]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 3.17k]
+  |  |  |  |  |  Branch (24:70): [True: 3.17k, False: 0]
+  |  |  |  |  |  Branch (24:70): [True: 3.17k, False: 0]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  147|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -271,80 +271,80 @@ _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE13allocate_implEmmPD
   |  |  ------------------
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  148|  3.20k|                               : static_cast<void>(0))
+  |  |  148|  3.17k|                               : static_cast<void>(0))
   ------------------
-  310|  3.20k|    if (bytes == 0) {
+  310|  3.17k|    if (bytes == 0) {
   ------------------
-  |  Branch (310:9): [True: 298, False: 2.90k]
+  |  Branch (310:9): [True: 300, False: 2.87k]
   ------------------
-  311|    298|      return nullptr;
-  312|    298|    }
-  313|  2.90k|    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&storage_[0]);
-  314|  2.90k|    const std::uintptr_t current = base + offset_;
-  315|  2.90k|    const std::uintptr_t aligned = align_up(current, alignment);
-  316|  2.90k|    const size_type padding = static_cast<size_type>(aligned - current);
+  311|    300|      return nullptr;
+  312|    300|    }
+  313|  2.87k|    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&storage_[0]);
+  314|  2.87k|    const std::uintptr_t current = base + offset_;
+  315|  2.87k|    const std::uintptr_t aligned = align_up(current, alignment);
+  316|  2.87k|    const size_type padding = static_cast<size_type>(aligned - current);
   317|       |
   318|       |    // Overflow-safe bounds check. Computing `padding + bytes + sizeof(record)`
   319|       |    // up front can wrap size_type for a huge `bytes`, yielding a small total
   320|       |    // that slips past the bound and overruns the arena. Instead subtract each
   321|       |    // component from the remaining space (which never underflows because each
   322|       |    // step is guarded), so no addition can overflow before the check.
-  323|  2.90k|    const size_type space = remaining();
-  324|  2.90k|    if (padding > space) {
+  323|  2.87k|    const size_type space = remaining();
+  324|  2.87k|    if (padding > space) {
   ------------------
-  |  Branch (324:9): [True: 0, False: 2.90k]
+  |  Branch (324:9): [True: 0, False: 2.87k]
   ------------------
   325|      0|      return nullptr;
   326|      0|    }
-  327|  2.90k|    size_type left = space - padding;
-  328|  2.90k|    if (bytes > left) {
+  327|  2.87k|    size_type left = space - padding;
+  328|  2.87k|    if (bytes > left) {
   ------------------
-  |  Branch (328:9): [True: 762, False: 2.14k]
+  |  Branch (328:9): [True: 766, False: 2.10k]
   ------------------
-  329|    762|      return nullptr;
-  330|    762|    }
-  331|  2.14k|    left -= bytes;
-  332|  2.14k|    if (sizeof(allocation_record) > left) {
+  329|    766|      return nullptr;
+  330|    766|    }
+  331|  2.10k|    left -= bytes;
+  332|  2.10k|    if (sizeof(allocation_record) > left) {
   ------------------
-  |  Branch (332:9): [True: 418, False: 1.72k]
+  |  Branch (332:9): [True: 415, False: 1.69k]
   ------------------
-  333|    418|      return nullptr;
-  334|    418|    }
+  333|    415|      return nullptr;
+  334|    415|    }
   335|       |
   336|       |    // Safe now: padding + bytes + sizeof(record) <= space <= Capacity.
-  337|  1.72k|    const size_type total_bytes = padding + bytes + sizeof(allocation_record);
+  337|  1.69k|    const size_type total_bytes = padding + bytes + sizeof(allocation_record);
   338|       |
-  339|  1.72k|    const size_type previous_offset = offset_;
-  340|  1.72k|    const size_type payload_offset = previous_offset + padding;
-  341|  1.72k|    const size_type next_offset = previous_offset + total_bytes;
+  339|  1.69k|    const size_type previous_offset = offset_;
+  340|  1.69k|    const size_type payload_offset = previous_offset + padding;
+  341|  1.69k|    const size_type next_offset = previous_offset + total_bytes;
   342|       |
-  343|  1.72k|    store_record(next_offset, allocation_record{previous_offset, payload_offset, destroy});
-  344|  1.72k|    offset_ = next_offset;
-  345|  1.72k|    return &storage_[payload_offset];
-  346|  2.14k|  }
+  343|  1.69k|    store_record(next_offset, allocation_record{previous_offset, payload_offset, destroy});
+  344|  1.69k|    offset_ = next_offset;
+  345|  1.69k|    return &storage_[payload_offset];
+  346|  2.10k|  }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE8align_upEmm:
-  297|  2.90k|  static constexpr std::uintptr_t align_up(std::uintptr_t value, size_type alignment) noexcept {
-  298|  2.90k|    return (value + (alignment - 1)) & ~(alignment - 1);
-  299|  2.90k|  }
+  297|  2.87k|  static constexpr std::uintptr_t align_up(std::uintptr_t value, size_type alignment) noexcept {
+  298|  2.87k|    return (value + (alignment - 1)) & ~(alignment - 1);
+  299|  2.87k|  }
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE9remainingEv:
-  247|  2.90k|  METL_NODISCARD constexpr size_type remaining() const noexcept { return Capacity - offset_; }
+  247|  2.87k|  METL_NODISCARD constexpr size_type remaining() const noexcept { return Capacity - offset_; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE12store_recordEmRKNS3_17allocation_recordE:
-  348|  4.62k|  void store_record(size_type end_offset, const allocation_record& record) noexcept {
-  349|  4.62k|    const unsigned char* source = reinterpret_cast<const unsigned char*>(&record);
-  350|  4.62k|    unsigned char* destination = &storage_[end_offset - sizeof(allocation_record)];
-  351|   115k|    for (size_type i = 0; i < sizeof(allocation_record); ++i) {
+  348|  5.46k|  void store_record(size_type end_offset, const allocation_record& record) noexcept {
+  349|  5.46k|    const unsigned char* source = reinterpret_cast<const unsigned char*>(&record);
+  350|  5.46k|    unsigned char* destination = &storage_[end_offset - sizeof(allocation_record)];
+  351|   136k|    for (size_type i = 0; i < sizeof(allocation_record); ++i) {
   ------------------
-  |  Branch (351:27): [True: 111k, False: 4.62k]
+  |  Branch (351:27): [True: 131k, False: 5.46k]
   ------------------
-  352|   111k|      destination[i] = source[i];
-  353|   111k|    }
-  354|  4.62k|  }
+  352|   131k|      destination[i] = source[i];
+  353|   131k|    }
+  354|  5.46k|  }
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE8capacityEv:
-  243|    969|  METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+  243|    631|  METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE11try_emplaceImJmEEEPT_DpOT0_:
-  127|  1.68k|  METL_NODISCARD T* try_emplace(Args&&... args) {
-  128|  1.68k|    static_assert(alignof(T) <= alignof(std::max_align_t),
-  129|  1.68k|                  "type alignment exceeds arena_allocator maximum alignment");
+  127|  1.97k|  METL_NODISCARD T* try_emplace(Args&&... args) {
+  128|  1.97k|    static_assert(alignof(T) <= alignof(std::max_align_t),
+  129|  1.97k|                  "type alignment exceeds arena_allocator maximum alignment");
   130|       |
   131|       |    if constexpr (sizeof(T) + sizeof(allocation_record) > Capacity) {
   132|       |      // Never fits, at any offset. Said here rather than found at run time:
@@ -353,88 +353,88 @@ _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE11try_emplaceImJmEEE
   135|       |      // bounds (-Warray-bounds) although it never runs.
   136|       |      ((void)args, ...);
   137|       |      return nullptr;
-  138|  1.68k|    } else {
+  138|  1.97k|    } else {
   139|       |      // Reserve the slot WITHOUT registering the destructor yet. If we committed
   140|       |      // the destroy record up front and T's constructor then threw, `rewind`/
   141|       |      // `reset` would later invoke ~T() on never-constructed storage (UB). Only
   142|       |      // after construction succeeds do we patch the record's destroy pointer in.
-  143|  1.68k|      void* memory = allocate_impl(sizeof(T), alignof(T), nullptr);
-  144|  1.68k|      if (memory == nullptr) {
+  143|  1.97k|      void* memory = allocate_impl(sizeof(T), alignof(T), nullptr);
+  144|  1.97k|      if (memory == nullptr) {
   ------------------
-  |  Branch (144:11): [True: 720, False: 967]
+  |  Branch (144:11): [True: 715, False: 1.25k]
   ------------------
-  145|    720|        return nullptr;
-  146|    720|      }
+  145|    715|        return nullptr;
+  146|    715|      }
   147|       |      // Where this allocation's record ends, captured now: T's constructor may
   148|       |      // allocate from this arena too, and then `offset_` names the newest of
   149|       |      // those records, not this one.
-  150|    967|      const size_type record_end = offset_;
+  150|  1.25k|      const size_type record_end = offset_;
   151|       |
   152|       |      // Busy while T's constructor runs, as while a destructor does: a rewind
   153|       |      // or reset from the constructor stops at this record, so the storage
   154|       |      // under the object being built is not handed out again (#745).
-  155|    967|      allocation_record record = load_record(record_end);
-  156|    967|      const size_type payload = record.payload_offset;
-  157|    967|      record.payload_offset = busy;
-  158|    967|      store_record(record_end, record);
-  159|    967|      unmark_on_unwind unmark{this, record_end, payload};
+  155|  1.25k|      allocation_record record = load_record(record_end);
+  156|  1.25k|      const size_type payload = record.payload_offset;
+  157|  1.25k|      record.payload_offset = busy;
+  158|  1.25k|      store_record(record_end, record);
+  159|  1.25k|      unmark_on_unwind unmark{this, record_end, payload};
   160|       |
-  161|    967|      T* object = ::new (memory) T(std::forward<Args>(args)...);
+  161|  1.25k|      T* object = ::new (memory) T(std::forward<Args>(args)...);
   162|       |
   163|       |      // Construction succeeded: register the destructor on this allocation's own
   164|       |      // record. A throwing constructor never reaches here, so no record ever
   165|       |      // points at unconstructed storage.
-  166|    967|      unmark.dismiss();
-  167|    967|      record = load_record(record_end);
-  168|    967|      record.payload_offset = payload;
-  169|    967|      record.destroy = &destroy_object<T>;
-  170|    967|      store_record(record_end, record);
-  171|    967|      return object;
-  172|  1.68k|    }
-  173|  1.68k|  }
+  166|  1.25k|      unmark.dismiss();
+  167|  1.25k|      record = load_record(record_end);
+  168|  1.25k|      record.payload_offset = payload;
+  169|  1.25k|      record.destroy = &destroy_object<T>;
+  170|  1.25k|      store_record(record_end, record);
+  171|  1.25k|      return object;
+  172|  1.97k|    }
+  173|  1.97k|  }
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE11load_recordEm:
-  356|  3.65k|  allocation_record load_record(size_type end_offset) const noexcept {
-  357|  3.65k|    allocation_record record{};
-  358|  3.65k|    const unsigned char* source = &storage_[end_offset - sizeof(allocation_record)];
-  359|  3.65k|    unsigned char* destination = reinterpret_cast<unsigned char*>(&record);
-  360|  91.4k|    for (size_type i = 0; i < sizeof(allocation_record); ++i) {
+  356|  4.20k|  allocation_record load_record(size_type end_offset) const noexcept {
+  357|  4.20k|    allocation_record record{};
+  358|  4.20k|    const unsigned char* source = &storage_[end_offset - sizeof(allocation_record)];
+  359|  4.20k|    unsigned char* destination = reinterpret_cast<unsigned char*>(&record);
+  360|   105k|    for (size_type i = 0; i < sizeof(allocation_record); ++i) {
   ------------------
-  |  Branch (360:27): [True: 87.7k, False: 3.65k]
+  |  Branch (360:27): [True: 101k, False: 4.20k]
   ------------------
-  361|  87.7k|      destination[i] = source[i];
-  362|  87.7k|    }
-  363|  3.65k|    return record;
-  364|  3.65k|  }
+  361|   101k|      destination[i] = source[i];
+  362|   101k|    }
+  363|  4.20k|    return record;
+  364|  4.20k|  }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE16unmark_on_unwindC2EPS3_mm:
-  270|    967|        : arena_(arena), at_(at), payload_(payload) {}
+  270|  1.25k|        : arena_(arena), at_(at), payload_(payload) {}
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE16unmark_on_unwind7dismissEv:
-  282|    967|    void dismiss() noexcept { arena_ = nullptr; }
+  282|  1.25k|    void dismiss() noexcept { arena_ = nullptr; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE14destroy_objectImEEvPv:
-  292|    967|  static void destroy_object(void* memory) noexcept {
-  293|    967|    std::launder(static_cast<T*>(memory))->~T();
-  294|    967|  }
+  292|  1.25k|  static void destroy_object(void* memory) noexcept {
+  293|  1.25k|    std::launder(static_cast<T*>(memory))->~T();
+  294|  1.25k|  }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE16unmark_on_unwindD2Ev:
-  275|    967|    ~unmark_on_unwind() {
-  276|    967|      if (arena_ != nullptr) {
+  275|  1.25k|    ~unmark_on_unwind() {
+  276|  1.25k|      if (arena_ != nullptr) {
   ------------------
-  |  Branch (276:11): [True: 0, False: 967]
+  |  Branch (276:11): [True: 0, False: 1.25k]
   ------------------
   277|      0|        allocation_record record = arena_->load_record(at_);
   278|      0|        record.payload_offset = payload_;
   279|      0|        arena_->store_record(at_, record);
   280|      0|      }
-  281|    967|    }
+  281|  1.25k|    }
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE4markEv:
-   87|    539|  METL_NODISCARD mark_type mark() const noexcept { return mark_type{offset_}; }
+   87|    484|  METL_NODISCARD mark_type mark() const noexcept { return mark_type{offset_}; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE6rewindENS3_9mark_typeE:
-  205|  1.98k|  void rewind(mark_type target) noexcept {
-  206|  1.98k|    METL_ASSERT(target.offset <= offset_);
+  205|  2.23k|  void rewind(mark_type target) noexcept {
+  206|  2.23k|    METL_ASSERT(target.offset <= offset_);
   ------------------
-  |  |  113|  1.98k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  113|  2.23k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   24|  1.98k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  2.23k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 1.98k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 2.23k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  114|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -445,22 +445,22 @@ _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE6rewindENS3_9mark_ty
   |  |  ------------------
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  115|  1.98k|                               : static_cast<void>(0))
+  |  |  115|  2.23k|                               : static_cast<void>(0))
   ------------------
-  207|  3.71k|    while (offset_ > target.offset) {
+  207|  3.92k|    while (offset_ > target.offset) {
   ------------------
-  |  Branch (207:12): [True: 1.72k, False: 1.98k]
+  |  Branch (207:12): [True: 1.69k, False: 2.23k]
   ------------------
-  208|  1.72k|      allocation_record record = load_record(offset_);
+  208|  1.69k|      allocation_record record = load_record(offset_);
   209|       |      // A record that starts below the target means the target is not a
   210|       |      // record boundary: the mark was invalidated (#637).
-  211|  1.72k|      METL_HARDEN(record.previous_offset >= target.offset);
+  211|  1.69k|      METL_HARDEN(record.previous_offset >= target.offset);
   ------------------
-  |  |  146|  1.72k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  146|  1.69k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   24|  1.72k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   24|  1.69k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (24:34): [True: 0, False: 1.72k]
+  |  |  |  |  |  Branch (24:34): [True: 0, False: 1.69k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  147|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -471,44 +471,44 @@ _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE6rewindENS3_9mark_ty
   |  |  ------------------
   |  |  |  |   94|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  148|  1.72k|                               : static_cast<void>(0))
+  |  |  148|  1.69k|                               : static_cast<void>(0))
   ------------------
-  212|  1.72k|      if (record.destroy != nullptr) {
+  212|  1.69k|      if (record.destroy != nullptr) {
   ------------------
-  |  Branch (212:11): [True: 967, False: 757]
+  |  Branch (212:11): [True: 1.25k, False: 432]
   ------------------
   213|       |        // Mark the record as being destroyed before the destructor runs. The
   214|       |        // destructor may rewind this arena itself, which must neither destroy
   215|       |        // the object a second time (#312) nor release the storage under it
   216|       |        // (#572): a nested walk that meets the mark stops there.
-  217|    967|        const size_type at = offset_;
-  218|    967|        const destroy_fn_t destroy = record.destroy;
-  219|    967|        const size_type payload = record.payload_offset;
-  220|    967|        record.destroy = nullptr;
-  221|    967|        record.payload_offset = busy;
-  222|    967|        store_record(at, record);
-  223|    967|        destroy(&storage_[payload]);
+  217|  1.25k|        const size_type at = offset_;
+  218|  1.25k|        const destroy_fn_t destroy = record.destroy;
+  219|  1.25k|        const size_type payload = record.payload_offset;
+  220|  1.25k|        record.destroy = nullptr;
+  221|  1.25k|        record.payload_offset = busy;
+  222|  1.25k|        store_record(at, record);
+  223|  1.25k|        destroy(&storage_[payload]);
   224|       |        // What the destructor allocated lies above the record: destroy and
   225|       |        // release that first, then this object's storage.
-  226|    967|        rewind(mark_type{at});
-  227|    967|        offset_ = record.previous_offset;
-  228|    967|        continue;
-  229|    967|      }
-  230|    757|      if (record.payload_offset == busy) {
+  226|  1.25k|        rewind(mark_type{at});
+  227|  1.25k|        offset_ = record.previous_offset;
+  228|  1.25k|        continue;
+  229|  1.25k|      }
+  230|    432|      if (record.payload_offset == busy) {
   ------------------
-  |  Branch (230:11): [True: 0, False: 757]
+  |  Branch (230:11): [True: 0, False: 432]
   ------------------
   231|       |        // An enclosing walk is running this record's destructor, and releases
   232|       |        // its storage once that returns.
   233|      0|        return;
   234|      0|      }
-  235|    757|      offset_ = record.previous_offset;
-  236|    757|    }
-  237|  1.98k|  }
+  235|    432|      offset_ = record.previous_offset;
+  236|    432|    }
+  237|  2.23k|  }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE5resetEv:
-  240|    814|  void reset() noexcept { rewind(mark_type{0}); }
+  240|    776|  void reset() noexcept { rewind(mark_type{0}); }
 _ZNK4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EE5emptyEv:
-  249|    673|  METL_NODISCARD constexpr bool empty() const noexcept { return offset_ == 0; }
+  249|    635|  METL_NODISCARD constexpr bool empty() const noexcept { return offset_ == 0; }
 _ZN4metl2v222alpha4_h1_noexc0_tabi015arena_allocatorILm256EED2Ev:
    74|    141|  ~arena_allocator() { reset(); }
 
