@@ -25,7 +25,6 @@
 #include "metl_check.hpp"
 
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <type_traits>
 #include <utility>
@@ -48,32 +47,30 @@ constexpr int kMovedFrom = -1;
 int g_countdown = -1;  // throws when it reaches 0; negative = never
 void (*g_on_end)(int id) = nullptr;
 
-// Every live element's address. A plain count would hide a leak and a double
-// destroy that cancel out.
-std::uintptr_t g_registry[128] = {};
+// Every live element holds a ticket. A plain count would hide a leak and a
+// double destroy that cancel out. Tickets rather than addresses, which CodeQL
+// reports as escaping (cpp/stack-address-escape).
+constexpr std::size_t kTickets = 128;
+bool g_taken[kTickets] = {};
 int g_mistakes = 0;
-void enroll(const void* self) {
-  for (std::uintptr_t& slot : g_registry) {
-    if (slot == 0) {
-      slot = reinterpret_cast<std::uintptr_t>(self);
-      return;
+std::size_t take_ticket() {
+  for (std::size_t ticket = 0; ticket < kTickets; ++ticket) {
+    if (!g_taken[ticket]) {
+      g_taken[ticket] = true;
+      return ticket;
     }
   }
   ++g_mistakes;
+  return 0;
 }
-void retire(const void* self) {
-  for (std::uintptr_t& slot : g_registry) {
-    if (slot == reinterpret_cast<std::uintptr_t>(self)) {
-      slot = 0;
-      return;
-    }
-  }
-  ++g_mistakes;  // destroyed twice
+void give_back(std::size_t ticket) {
+  g_mistakes += g_taken[ticket] ? 0 : 1;  // destroyed twice
+  g_taken[ticket] = false;
 }
 void retire_the_rest() {
-  for (std::uintptr_t& slot : g_registry) {
-    g_mistakes += slot != 0 ? 1 : 0;  // leaked
-    slot = 0;
+  for (bool& taken : g_taken) {
+    g_mistakes += taken ? 1 : 0;  // leaked
+    taken = false;
   }
 }
 
@@ -91,18 +88,19 @@ void tick() {
 template <bool MoveThrows>
 struct element {
   int id;
+  std::size_t ticket = 0;
 
-  explicit element(int i) noexcept : id(i) { enroll(this); }
+  explicit element(int i) noexcept : id(i), ticket(take_ticket()) {}
   element(const element& other) : id(other.id) {
     tick();
-    enroll(this);
+    ticket = take_ticket();
   }
   element(element&& other) noexcept(!MoveThrows) : id(other.id) {
     if constexpr (MoveThrows) {
       tick();
     }
     other.id = kMovedFrom;
-    enroll(this);
+    ticket = take_ticket();
   }
   element& operator=(const element& other) {
     tick();
@@ -121,7 +119,7 @@ struct element {
   // The shell a relocation leaves behind is not an element any more, so only
   // the end of a real one calls back.
   ~element() {
-    retire(this);
+    give_back(ticket);
     if (id != kMovedFrom && g_on_end != nullptr) {
       g_on_end(id);
     }
