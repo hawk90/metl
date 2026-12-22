@@ -201,6 +201,11 @@ void monadic(int s) {
     ++calls;
     return v.value + 20;
   };
+  int seen = 0;
+  const auto consume = [&calls, &seen](const value_type& v) {
+    ++calls;
+    seen += v.value;
+  };
   const auto recover = [&calls](const error_type& e) {
     ++calls;
     return metl::expected<value_type, int>(metl::unexpect, e.value + 30);
@@ -220,18 +225,26 @@ void monadic(int s) {
                                                       cx.transform(produce),
                                                       make(s).transform(produce),
                                                       std::move(cx).transform(produce)};
+  // A void result: the value is consumed and only the error goes on (#798).
+  const void_result consumed[] = {x.transform(consume),
+                                  cx.transform(consume),
+                                  make(s).transform(consume),
+                                  std::move(cx).transform(consume)};
   for (int i = 0; i < 4; ++i) {
     CHECK_EQ(chained[i].has_value(), ok);
     CHECK_EQ(produced[i].has_value(), ok);
+    CHECK_EQ(consumed[i].has_value(), ok);
     if (ok) {
       CHECK_EQ(*chained[i], s + 10);
       CHECK_EQ(*produced[i], s + 20);
     } else {
       CHECK_EQ(chained[i].error().value, -s);
       CHECK_EQ(produced[i].error().value, -s);
+      CHECK_EQ(consumed[i].error().value, -s);
     }
   }
-  CHECK_EQ(calls, ok ? 8 : 0);
+  CHECK_EQ(calls, ok ? 12 : 0);
+  CHECK_EQ(seen, ok ? 4 * s : 0);
 
   calls = 0;
   const metl::expected<value_type, int> recovered[] = {

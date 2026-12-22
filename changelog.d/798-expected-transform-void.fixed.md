@@ -1,0 +1,1 @@
+- `expected<T, E>::transform`: a callback that returns `void` compiles and gives an `expected<void, E>`, as it already did for `expected<void, E>` and as std's does (#798).
