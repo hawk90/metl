@@ -2329,6 +2329,20 @@ jobs:
       - name: Run consumer
         run: /tmp/consumer/build/hello
 
+      # The default directory hides a path written down twice: `include` exists
+      # either way (#791).
+      - name: Consume an install with another include directory
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/metl-prefix"
+          cmake -B build-includedir -S . -DMETL_BUILD_TESTS=OFF -DMETL_INSTALL=ON \
+            -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_INCLUDEDIR=sdk/headers
+          cmake --install build-includedir
+          test -f "$prefix/sdk/headers/metl/optional.hpp"
+          cmake -B build-includedir-app -S test_package -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build build-includedir-app
+          ./build-includedir-app/test_package
+
   # ---------------------------------------------------------------------------
   # Zephyr module — consume metl as a Zephyr module and build+run a sample.
   #
