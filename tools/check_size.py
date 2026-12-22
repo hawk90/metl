@@ -230,10 +230,10 @@ import tempfile
 # M0 +4, M3 +8, M4 +12, M7 +8 (ARM GCC 14.2.rel1, linked probe, old tree
 # against new; #746 alone moves nothing).
 BUDGETS = {
-    "cortex-m0": 4716,
-    "cortex-m3": 4644,
-    "cortex-m4": 4648,
-    "cortex-m7": 4648,
+    "cortex-m0": 4704,
+    "cortex-m3": 4632,
+    "cortex-m4": 4640,
+    "cortex-m7": 4644,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them

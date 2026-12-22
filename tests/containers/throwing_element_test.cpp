@@ -76,6 +76,11 @@ void tick() {
   }
 }
 
+// A move leaves this behind, as a real one leaves its source changed. A move
+// that kept the source's value would hide a container that goes on using
+// moved-from elements.
+constexpr int kMovedFrom = -1;
+
 struct armed {
   int value;
 
@@ -86,6 +91,7 @@ struct armed {
   }
   armed(armed&& o) noexcept(false) : value(o.value) {
     tick();
+    o.value = kMovedFrom;
     ++g_moves;
     enroll(this);
   }
@@ -96,7 +102,9 @@ struct armed {
   }
   armed& operator=(armed&& o) noexcept(false) {
     tick();
-    value = o.value;
+    const int taken = o.value;
+    o.value = kMovedFrom;
+    value = taken;
     return *this;
   }
   ~armed() { retire(this); }
@@ -116,6 +124,7 @@ struct pinned_armed {
   }
   pinned_armed(pinned_armed&& o) noexcept(false) : value(o.value) {
     tick();
+    o.value = kMovedFrom;
     enroll(this);
   }
   pinned_armed& operator=(const pinned_armed&) = delete;
@@ -203,10 +212,91 @@ void check_constructor_throw(Fill fill) {
       }
       g_countdown = -1;
       CHECK(threw);
-      CHECK_EQ(g_live, before);  // the partly-built target released everything
+      // The partly-built target released everything. A copy leaves the source
+      // whole; a move may have emptied it (check_move_throw says which do).
+      CHECK_EQ(g_live, move != 0 ? static_cast<int>(source.size()) : before);
     }
     CHECK_EQ(g_live, 0);
     CHECK_EQ(g_double_destroys, 0);
+  }
+}
+
+// Like armed_hash, but a call can throw too: a move re-hashes each element, so
+// the throw comes after earlier elements have left the source.
+struct throwing_armed_hash {
+  std::size_t operator()(const armed& a) const {
+    tick();
+    return armed_hash{}(a);
+  }
+};
+
+// Whether the container still keeps the rule its elements are stored by.
+template <typename Set>
+bool keeps_its_rule(const Set& set) {
+  std::size_t walked = 0;
+  for (const auto& element : set) {
+    ++walked;
+    const auto found = set.find(element);
+    if (found == set.end() || &*found != &element) {
+      return false;  // unreachable, or a second element equal to an earlier one
+    }
+  }
+  return walked == set.size();
+}
+template <std::size_t N>
+bool keeps_its_rule(const metl::fixed_priority_queue<armed, N>& queue) {
+  const auto heap = queue.as_span();
+  for (std::size_t i = 1; i < heap.size(); ++i) {
+    if (heap[(i - 1) / 2] < heap[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Moves a container of five elements, by construction and by assignment, with
+// the n-th operation throwing, for every n until the move gets through. The
+// elements already moved out are no longer the ones the source was ordered or
+// hashed by, so the source and an assigned target must both still keep their
+// rule, leak nothing, and take new elements.
+template <typename Container, typename Fill>
+void check_move_throw(Fill fill) {
+  for (int assign = 0; assign < 2; ++assign) {
+    bool threw = true;
+    int step = 0;
+    for (; threw && step < 64; ++step) {
+      threw = false;
+      g_live = 0;
+      g_double_destroys = 0;
+      {
+        Container source;
+        Container target;
+        fill(source);
+        g_countdown = step;
+        try {
+          if (assign != 0) {
+            target = static_cast<Container&&>(source);
+          } else {
+            const Container built(static_cast<Container&&>(source));
+            CHECK_EQ(built.size(), 5u);
+          }
+        } catch (int) {
+          threw = true;
+        }
+        g_countdown = -1;
+        CHECK(keeps_its_rule(source));
+        CHECK(keeps_its_rule(target));
+        CHECK_EQ(g_live, static_cast<int>(source.size() + target.size()));
+        source.clear();
+        fill(source);
+        CHECK_EQ(source.size(), 5u);
+        CHECK(keeps_its_rule(source));
+      }
+      CHECK_EQ(g_live, 0);
+      CHECK_EQ(g_double_destroys, 0);
+    }
+    CHECK(!threw);
+    CHECK(step > 5);  // at least each of the five element moves threw once
   }
 }
 
@@ -289,6 +379,16 @@ int main() {
     for (int i = 0; i < 5; ++i)
       c.emplace(armed(i));
   });
+
+  // ---- moves of the containers that order or hash their elements ------------
+  const auto fill_set = [](auto& c) {
+    for (int i = 1; i <= 5; ++i)
+      c.emplace(armed(i));
+  };
+  check_move_throw<metl::flat_set<armed, 8>>(fill_set);
+  check_move_throw<metl::static_unordered_set<armed, 8, armed_hash>>(fill_set);
+  check_move_throw<metl::static_unordered_set<armed, 8, throwing_armed_hash>>(fill_set);
+  check_move_throw<metl::fixed_priority_queue<armed, 8>>(fill_set);
 
   // ---- flat_map / flat_set insert with a move throwing mid-shift -----------
   // Insert at the front of five elements, failing on the third relocation.

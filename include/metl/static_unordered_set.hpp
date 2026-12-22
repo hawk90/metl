@@ -95,6 +95,7 @@
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/at_slot.hpp"
 #include "metl/detail/bitset.hpp"
+#include "metl/detail/clear_on_exit.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
 #include "metl/detail/ebo_pair.hpp"
@@ -273,6 +274,9 @@ class static_unordered_set
   /// @note The hasher and key-equal are copied, not moved, so @p other keeps working ones
   ///       and stays usable (#691); a move-only one is moved. Every pointer into @p other
   ///       is invalidated.
+  /// @note If moving or hashing an element throws, @p other is emptied before the exception
+  ///       propagates: some of its elements are already moved from, and those no
+  ///       longer sit where their value belongs.
   //
   // The elements are re-inserted, which runs the hasher and key comparison, and
   // the Hash and KeyEqual are copied first, so the move is noexcept only when all
@@ -319,7 +323,8 @@ class static_unordered_set
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The hasher and key-equal are copied, not moved, as in the move constructor
-  ///       (#691). Every pointer into @p other is invalidated.
+  ///       (#691). Every pointer into @p other is invalidated. A throw while the
+  ///       elements move empties @p other, as there.
   static_unordered_set& operator=(
       detail::gated_param<std::is_move_constructible_v<value_type> &&
                               detail::functor_move_assignable_v<Hash> &&
@@ -413,7 +418,7 @@ class static_unordered_set
       return false;
     }
 
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return true;
   }
 
@@ -474,7 +479,7 @@ class static_unordered_set
       return false;
     }
 
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return true;
   }
 
@@ -487,19 +492,21 @@ class static_unordered_set
   iterator erase(const_iterator pos) noexcept {
     METL_HARDEN(pos.set_ == this && pos.index_ < bucket_count && state(pos.index_) == slot_state::occupied);
     const size_type index = pos.index_;
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return iterator(this, index + 1);
   }
 
   /// @brief Remove all elements and reset every slot to empty (size becomes 0).
   void clear() noexcept {
+    // Each slot becomes a tombstone first, as in erase: a destructor may look up
+    // or erase the elements still here, and an empty slot would end their probe
+    // runs early. The tombstones go once no element is left.
     for (size_type i = 0; i < bucket_count; ++i) {
       if (state(i) == slot_state::occupied) {
-        destroy_at(i, slot_state::empty);
-      } else {
-        set_state(i, slot_state::empty);
+        destroy_at(i);
       }
     }
+    tombstone_.reset();
     hash_tombstones_.value = 0;
   }
 
@@ -540,14 +547,15 @@ class static_unordered_set
   // iterators are read-only. The loop is compiled out at Capacity 0: there
   // emplace never returns, and MSVC flags the increment as unreachable (C4702
   // under /W4). The callers' noexcept-specifiers cover what emplace may throw.
+  // `other` ends up empty, also when a move or the hasher throws part-way.
   void take_elements_from(static_unordered_set& other) {
+    const detail::clear_on_exit<static_unordered_set> emptied(other);
     if constexpr (Capacity != 0) {
       for (size_type i = other.occupied_.find_next_set(0); i < bucket_count;
            i = other.occupied_.find_next_set(i + 1)) {
         emplace(static_cast<Key&&>(*other.slot_value(i)));
       }
     }
-    other.clear();
   }
 
   // The body of swap, without its clear-both-on-throw.
@@ -771,12 +779,10 @@ class static_unordered_set
   // The slot leaves the table before its element's destructor runs, so a
   // destructor that erases from this container sees it gone. It must not
   // insert: the slot being destroyed may be the next one handed out.
-  void destroy_at(size_type index, slot_state next_state) noexcept {
-    set_state(index, next_state);
+  void destroy_at(size_type index) noexcept {
+    set_state(index, slot_state::tombstone);
     --key_equal_size_.value;
-    if (next_state == slot_state::tombstone) {
-      ++hash_tombstones_.value;
-    }
+    ++hash_tombstones_.value;
     slot_value(index)->~value_type();
   }
 

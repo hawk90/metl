@@ -31,6 +31,7 @@
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/array_storage.hpp"
 #include "metl/detail/capacity_storage.hpp"
+#include "metl/detail/clear_on_exit.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/contiguous_iterator.hpp"
 #include "metl/detail/copy_move_gate.hpp"
@@ -141,6 +142,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @note The comparator is copied, not moved, so @p other keeps a working one and
   ///       stays usable (#691); a move-only comparator is moved. Every pointer into
   ///       @p other is invalidated.
+  /// @note If moving an element throws, @p other is emptied before the exception
+  ///       propagates: some of its elements are already moved from, and those no
+  ///       longer sit where their value belongs.
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   flat_set(detail::gated_param<std::is_move_constructible_v<value_type> &&
@@ -153,7 +157,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     // order: no comparison runs, which is what makes the noexcept above true
     // for a comparator that can throw.
     append_sorted_from(other);
-    other.clear();
   }
 
   /// @brief Destroy all contained elements.
@@ -178,7 +181,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The comparator is copied, not moved, as in the move constructor (#691).
-  ///       Every pointer into @p other is invalidated.
+  ///       Every pointer into @p other is invalidated. A throwing element move
+  ///       empties @p other, as there.
   flat_set& operator=(detail::gated_param<
                       std::is_move_constructible_v<value_type> && detail::functor_move_assignable_v<Compare>,
                       flat_set&&,
@@ -194,7 +198,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     // order: no comparison runs, which is what makes the noexcept above true
     // for a comparator that can throw.
     append_sorted_from(other);
-    other.clear();
     return *this;
   }
 
@@ -526,7 +529,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       ++comp_size_.value;
     }
   }
+  // Empties `other`, also when a move throws part-way.
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
+    const detail::clear_on_exit<flat_set> emptied(other);
     for (size_type i = 0; i < other.comp_size_.value; ++i) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
       ++comp_size_.value;

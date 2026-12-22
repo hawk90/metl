@@ -530,7 +530,7 @@ class static_unordered_map
       return false;
     }
 
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return true;
   }
 
@@ -680,7 +680,7 @@ class static_unordered_map
       return false;
     }
 
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return true;
   }
 
@@ -693,7 +693,7 @@ class static_unordered_map
   iterator erase(const_iterator pos) noexcept {
     METL_HARDEN(pos.map_ == this && pos.index_ < bucket_count && state(pos.index_) == slot_state::occupied);
     const size_type index = pos.index_;
-    destroy_at(index, slot_state::tombstone);
+    destroy_at(index);
     return iterator(this, index + 1);
   }
 
@@ -702,13 +702,15 @@ class static_unordered_map
 
   /// @brief Remove all elements and reset every slot to empty (size becomes 0).
   void clear() noexcept {
+    // Each slot becomes a tombstone first, as in erase: a destructor may look up
+    // or erase the elements still here, and an empty slot would end their probe
+    // runs early. The tombstones go once no element is left.
     for (size_type i = 0; i < bucket_count; ++i) {
       if (state(i) == slot_state::occupied) {
-        destroy_at(i, slot_state::empty);
-      } else {
-        set_state(i, slot_state::empty);
+        destroy_at(i);
       }
     }
+    tombstone_.reset();
     hash_tombstones_.value = 0;
   }
 
@@ -993,12 +995,10 @@ class static_unordered_map
   // The slot leaves the table before its element's destructor runs, so a
   // destructor that erases from this container sees it gone. It must not
   // insert: the slot being destroyed may be the next one handed out.
-  void destroy_at(size_type index, slot_state next_state) noexcept {
-    set_state(index, next_state);
+  void destroy_at(size_type index) noexcept {
+    set_state(index, slot_state::tombstone);
     --key_equal_size_.value;
-    if (next_state == slot_state::tombstone) {
-      ++hash_tombstones_.value;
-    }
+    ++hash_tombstones_.value;
     slot_value(index)->~value_type();
   }
 
