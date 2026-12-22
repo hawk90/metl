@@ -142,6 +142,30 @@ static_assert(insert_is_constant<7u>(0) && encode_is_constant<7u>(0),
 static_assert(!insert_is_constant<8u>(0) && !encode_is_constant<9u>(0),
               "a too-wide value must not be a constant expression");
 
+// An enum wider than the storage word is checked before it is narrowed to it:
+// 257 in a std::uint8_t is 1, which fits (#797).
+enum class wide_code : std::uint16_t { valid = 1, past_field = 8, past_storage = 257 };
+enum class signed_code : std::int8_t { minus_one = -1 };
+using byte_field = metl::bitfield_u8<2, 3>;
+template <typename Field, auto V, typename = std::integral_constant<unsigned, Field::encode_enum(V)>>
+constexpr bool encode_enum_is_constant(int) {
+  return true;
+}
+template <typename Field, auto V>
+constexpr bool encode_enum_is_constant(long) {
+  return false;
+}
+static_assert(encode_enum_is_constant<byte_field, wide_code::valid>(0) &&
+                  byte_field::encode_enum(wide_code::valid) == 4u,
+              "an enum value that fits is a constant expression");
+static_assert(!encode_enum_is_constant<byte_field, wide_code::past_field>(0) &&
+                  !encode_enum_is_constant<byte_field, wide_code::past_storage>(0),
+              "a too-wide enum value must not be a constant expression");
+// A negative enumerator that the storage word represents bit for bit still fits
+// a full-width field.
+static_assert(metl::bitfield_u8<0, 8>::encode_enum(signed_code::minus_one) == 0xffu,
+              "a negative enum value keeps its bits in a full-width field");
+
 }  // namespace
 
 int main() {
@@ -194,6 +218,10 @@ int main() {
   volatile std::uint32_t all_ones = 0xffffffffu;
   if (!narrow_field::fits(widest_narrow) || !full_word_field::fits(all_ones)) {
     return 10;
+  }
+  volatile wide_code run_time_code = wide_code::past_storage;
+  if (byte_field::encode_enum(static_cast<wide_code>(run_time_code)) != 4u) {
+    return 11;
   }
 
   return 0;
