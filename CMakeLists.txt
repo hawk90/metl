@@ -192,7 +192,7 @@ if(METL_BUILD_TESTS)
     vocab/callable_reference_return vocab/vocab_std_parity vocab/vocab_constant_init
     vocab/intrusive_ptr vocab/intrusive_ptr_atomic vocab/intrusive_ptr_contract vocab/intrusive_ptr_alias vocab/scope_exit vocab/type_traits
     vocab/emplace_self_alias vocab/vocab_assignment vocab/versioned_handle vocab/expected_reentrancy
-    vocab/vocab_assert_trips vocab/expected_assert_trips vocab/engaged_sweep
+    vocab/vocab_assert_trips vocab/expected_assert_trips vocab/engaged_sweep vocab/callable_sweep
     vocab/optional_state_pairs vocab/expected_state_pairs
     vocab/fixed_function_state_pairs vocab/intrusive_ptr_state_pairs
     # bits/

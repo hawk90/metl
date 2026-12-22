@@ -97,6 +97,7 @@ DENIED = {
     "conformance/conformance_throwing_test.cpp": "throws; needs -fexceptions",
     "containers/throwing_element_test.cpp": "throws; needs -fexceptions",
     "vocab/engaged_sweep_test.cpp": "throws; needs -fexceptions",
+    "vocab/callable_sweep_test.cpp": "throws; needs -fexceptions",
     "containers/invariant_sweep_test.cpp": "throws; needs -fexceptions",
     "containers/sequence_sweep_test.cpp": "throws; needs -fexceptions",
     "containers/reentrant_throw_test.cpp": "throws; needs -fexceptions",
