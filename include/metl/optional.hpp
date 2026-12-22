@@ -295,13 +295,14 @@ class optional : detail::optional_base<T> {
 
   // ---- Constructors ---------------------------------------------------------
 
-  /// @brief Constructs an empty optional.
-  // See the converting constructor below.
+  /// @brief True if `T` is `bool` and `U` is an optional: the pair the converting
+  ///        constructor and assignment leave out, as described below.
   template <typename U>
   static constexpr bool bool_from_optional_v =
       std::is_same_v<std::remove_cv_t<T>, bool> &&
       detail::is_metl_optional<std::remove_cv_t<std::remove_reference_t<U>>>::value;
 
+  /// @brief Constructs an empty optional.
   constexpr optional() noexcept = default;
 
   /// @brief Constructs an empty optional from the nullopt tag.

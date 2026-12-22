@@ -6,7 +6,7 @@
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
 ///   | `find_value`, `contains`, `value_or` | wait-free, bounded by `Size` comparisons |
-///   | `at`, `size` | wait-free, bounded |
+///   | `nth`, `size` | wait-free, bounded |
 ///
 /// The table is a flat array scanned linearly, so a lookup costs at most `Size`
 /// comparisons -- a template parameter, fixed when the table is declared. The type
