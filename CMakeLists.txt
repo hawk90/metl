@@ -200,7 +200,7 @@ if(METL_BUILD_TESTS)
     bits/hash_unique_repr bits/hash_by_value bits/endian bits/mmio bits/mmio_regression bits/register_access
     bits/crc_table_equivalence bits/format bits/parse bits/bitset
     # control/
-    control/r1_forms control/fsm control/fsm_reentrancy control/event_dispatcher control/event_dispatcher_reentrancy
+    control/r1_forms control/fsm control/fsm_reentrancy control/event_dispatcher control/event_dispatcher_reentrancy control/event_dispatcher_sweep
     control/coro_protothread control/coro_protothread_nested_switch control/coro_scheduler control/coro_scheduler_reentrancy
     control/coro_stepper control/coro_deadline_scheduler control/control_contracts
     control/intrusive_scheduler control/immovable
