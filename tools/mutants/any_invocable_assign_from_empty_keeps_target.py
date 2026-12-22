@@ -11,15 +11,15 @@ MUTANT = {
     if (this == &other) {
       return *this;
     }
-    if (!other.has_value()) {
-      reset();
-      return *this;
-    }""",
+    reset();
+""",
     "new": """  fixed_any_invocable_impl& operator=(fixed_any_invocable_impl&& other) noexcept {
     if (this == &other) {
       return *this;
     }
     if (!other.has_value()) {
       return *this;
-    }""",
+    }
+    reset();
+""",
 }

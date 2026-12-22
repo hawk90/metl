@@ -1,0 +1,1 @@
+- `fixed_function`, `fixed_any_invocable`: `swap` no longer destroys a target twice when its destructor resets the wrapper (#819). It needed a target whose move is a `noexcept` copy.
