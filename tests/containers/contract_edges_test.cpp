@@ -334,6 +334,45 @@ void test_fixed_string_self_append() {
   }
 }
 
+// The source includes the terminator, which the append itself overwrites (#793).
+void test_fixed_string_self_append_terminator() {
+  // Every suffix of "abc" plus its NUL, down to the NUL alone.
+  const char source[] = "abc";
+  for (std::size_t k = 0; k <= 3; ++k) {
+    metl::fixed_string<8> s(source);
+    CHECK(s.try_append(metl::span<const char>(s.c_str() + k, 4 - k)));
+    CHECK_EQ(s.size(), 7 - k);
+    for (std::size_t i = 0; i < 3; ++i) {
+      CHECK_EQ(s[i], source[i]);
+    }
+    for (std::size_t i = 3; i < s.size(); ++i) {
+      CHECK_EQ(s[i], source[k + i - 3]);
+    }
+    CHECK_EQ(s.c_str()[s.size()], '\0');
+  }
+  {
+    // One past capacity: refused, unchanged.
+    metl::fixed_string<4> s("ab");
+    CHECK(!s.try_append(metl::span<const char>(s.c_str(), 3)));
+    CHECK(s == "ab");
+    CHECK_EQ(s.c_str()[2], '\0');
+  }
+  {
+    // The other direction: the source starts after the end of the string.
+    metl::fixed_string<8> s("abcdef");
+    const metl::span<const char> tail(s.c_str() + 2, 4);
+    s.clear();
+    CHECK(s.try_append(tail));
+    CHECK(s == "cdef");
+  }
+  {
+    // A null, empty span.
+    metl::fixed_string<4> s("ab");
+    CHECK(s.try_append(metl::span<const char>()));
+    CHECK(s == "ab");
+  }
+}
+
 void test_fixed_string_self_assign_suffix() {
   const char source[] = "0123456789abcdef";
   for (std::size_t k = 0; k <= 16; ++k) {
@@ -365,6 +404,7 @@ int main() {
 #endif
   test_format_hex_wide_digits();
   test_fixed_string_self_append();
+  test_fixed_string_self_append_terminator();
   test_fixed_string_self_assign_suffix();
   return metl_test::exit_code();
 }

@@ -31,6 +31,7 @@
 #include "metl/span.hpp"
 
 #include <cstddef>
+#include <cstring>
 #include <type_traits>
 
 namespace metl {
@@ -260,7 +261,8 @@ class fixed_string {
     return true;
   }
 
-  /// Appends the characters viewed by `text`.
+  /// Appends the characters viewed by `text`, which may view this string's own
+  /// bytes, its terminator included.
   /// @return true on success; false if they do not fit (contents unchanged).
   METL_NODISCARD bool try_append(span<const char> text) noexcept {
     if (!can_append(text.size())) {
@@ -426,14 +428,17 @@ class fixed_string {
   }
 
   // Copies `count` characters to `storage_[offset]`. Every caller has already
-  // checked `offset + count <= Capacity`. Written through a pointer rather than
+  // checked `offset + count <= Capacity`. `source` may be this string's own
+  // bytes on either side of `offset`, terminator included, so the copy must
+  // handle overlap both ways; an empty span's null `data()` must not reach
+  // memmove. Written through a pointer rather than
   // `storage_[offset + i]`: GCC 15+ (-Waggressive-loop-optimizations) analyses
   // the refused path of a literal longer than Capacity, where that check has
   // already returned, and reports the subscript there as undefined behaviour.
   void copy_in(size_type offset, const char* source, size_type count) noexcept {
     char* destination = storage_ + offset;
-    for (size_type i = 0; i != count; ++i) {
-      destination[i] = source[i];
+    if (count != 0) {
+      std::memmove(destination, source, count);
     }
   }
 
