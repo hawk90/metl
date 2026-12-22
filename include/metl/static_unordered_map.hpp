@@ -732,12 +732,10 @@ class static_unordered_map
       try {
         swap_contents(other);
       } catch (...) {
-        // The states say which slots hold an element, but size() was not yet
-        // swapped, so clear() leaves it wrong: reset it.
-        clear();
-        key_equal_size_.value = 0;
-        other.clear();
-        other.key_equal_size_.value = 0;
+        // The states say which slots hold an element; size() may not match
+        // them yet, and discard() does not read it.
+        discard();
+        other.discard();
         throw;
       }
       return;
@@ -747,6 +745,18 @@ class static_unordered_map
   }
 
  private:
+  // Empties the table after a throw left its probe runs broken: every slot
+  // marked occupied holds an element. The table is empty before the first
+  // destructor runs, for the reason detail/destroy_except.hpp gives.
+  void discard() noexcept {
+    const auto held = occupied_;
+    initialize_states();
+    key_equal_size_.value = 0;
+    for (size_type i = held.find_next_set(0); i < bucket_count; i = held.find_next_set(i + 1)) {
+      slot_value(i)->~value_type();
+    }
+  }
+
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(static_unordered_map& other) noexcept(swap_cannot_throw) {
     using std::swap;
@@ -811,15 +821,13 @@ class static_unordered_map
       try {
         return bucket_index(carry.ptr()->key);
       } catch (...) {
-        carry.ptr()->~value_type();
         for (size_type i = 0; i < bucket_count; ++i) {
-          if (state(i) != slot_state::empty) {
-            slot_value(i)->~value_type();
-            set_state(i, slot_state::empty);
+          if (state(i) == slot_state::tombstone) {
+            set_state(i, slot_state::occupied);
           }
         }
-        key_equal_size_.value = 0;
-        hash_tombstones_.value = 0;
+        discard();
+        carry.ptr()->~value_type();
         throw;
       }
 #endif

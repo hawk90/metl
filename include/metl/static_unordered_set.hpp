@@ -95,7 +95,6 @@
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/at_slot.hpp"
 #include "metl/detail/bitset.hpp"
-#include "metl/detail/clear_on_exit.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
 #include "metl/detail/ebo_pair.hpp"
@@ -528,12 +527,10 @@ class static_unordered_set
       try {
         swap_contents(other);
       } catch (...) {
-        // The states say which slots hold an element, but size() was not yet
-        // swapped, so clear() leaves it wrong: reset it.
-        clear();
-        key_equal_size_.value = 0;
-        other.clear();
-        other.key_equal_size_.value = 0;
+        // The states say which slots hold an element; size() may not match
+        // them yet, and discard() does not read it.
+        discard();
+        other.discard();
         throw;
       }
       return;
@@ -547,14 +544,43 @@ class static_unordered_set
   // iterators are read-only. The loop is compiled out at Capacity 0: there
   // emplace never returns, and MSVC flags the increment as unreachable (C4702
   // under /W4). The callers' noexcept-specifiers cover what emplace may throw.
-  // `other` ends up empty, also when a move or the hasher throws part-way.
-  void take_elements_from(static_unordered_set& other) {
-    const detail::clear_on_exit<static_unordered_set> emptied(other);
+  void insert_elements_of(static_unordered_set& other) {
     if constexpr (Capacity != 0) {
       for (size_type i = other.occupied_.find_next_set(0); i < bucket_count;
            i = other.occupied_.find_next_set(i + 1)) {
         emplace(static_cast<Key&&>(*other.slot_value(i)));
       }
+    }
+  }
+
+  // Leaves `other` empty, also when a move or the hasher throws part-way: the
+  // elements already moved from no longer sit where their value belongs (#802).
+  void take_elements_from(static_unordered_set& other) {
+#if !METL_NO_EXCEPTIONS
+    if constexpr (!(std::is_nothrow_move_constructible_v<value_type> && lookup_cannot_throw<key_type>)) {
+      try {
+        insert_elements_of(other);
+      } catch (...) {
+        other.discard();
+        throw;
+      }
+      other.clear();
+      return;
+    }
+#endif
+    insert_elements_of(other);
+    other.clear();
+  }
+
+  // Empties the table after a throw left its probe runs broken: every slot
+  // marked occupied holds an element. The table is empty before the first
+  // destructor runs, for the reason detail/destroy_except.hpp gives.
+  void discard() noexcept {
+    const auto held = occupied_;
+    initialize_states();
+    key_equal_size_.value = 0;
+    for (size_type i = held.find_next_set(0); i < bucket_count; i = held.find_next_set(i + 1)) {
+      slot_value(i)->~value_type();
     }
   }
 
@@ -603,15 +629,13 @@ class static_unordered_set
       try {
         return bucket_index(carry.ref());
       } catch (...) {
-        carry.ptr()->~value_type();
         for (size_type i = 0; i < bucket_count; ++i) {
-          if (state(i) != slot_state::empty) {
-            slot_value(i)->~value_type();
-            set_state(i, slot_state::empty);
+          if (state(i) == slot_state::tombstone) {
+            set_state(i, slot_state::occupied);
           }
         }
-        key_equal_size_.value = 0;
-        hash_tombstones_.value = 0;
+        discard();
+        carry.ptr()->~value_type();
         throw;
       }
 #endif

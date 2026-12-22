@@ -31,10 +31,10 @@
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/array_storage.hpp"
 #include "metl/detail/capacity_storage.hpp"
-#include "metl/detail/clear_on_exit.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/contiguous_iterator.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/destroy_except.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/nothrow_call.hpp"
@@ -156,7 +156,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     // `other` is already sorted and unique, so its elements are appended in
     // order: no comparison runs, which is what makes the noexcept above true
     // for a comparator that can throw.
-    append_sorted_from(other);
+    take_elements_from(other);
   }
 
   /// @brief Destroy all contained elements.
@@ -197,7 +197,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     // `other` is already sorted and unique, so its elements are appended in
     // order: no comparison runs, which is what makes the noexcept above true
     // for a comparator that can throw.
-    append_sorted_from(other);
+    take_elements_from(other);
     return *this;
   }
 
@@ -482,8 +482,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       try {
         swap_contents(other);
       } catch (...) {
-        clear();
-        other.clear();
+        discard();
+        other.discard();
         throw;
       }
       return;
@@ -493,6 +493,15 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   }
 
  private:
+  // Empties the container after a throw broke its order: [0, end) holds the
+  // elements, but for slot `dead` when that is below `end`. It is empty before
+  // the first destructor runs (detail/destroy_except.hpp).
+  void discard(size_type end, size_type dead) noexcept {
+    comp_size_.value = 0;
+    detail::destroy_except(data(), end, dead);
+  }
+  void discard() noexcept { discard(comp_size_.value, comp_size_.value); }
+
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(flat_set& other) noexcept(swap_cannot_throw) {
     using std::swap;
@@ -529,9 +538,25 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       ++comp_size_.value;
     }
   }
-  // Empties `other`, also when a move throws part-way.
+  // Leaves `other` empty, also when a move throws part-way: the elements
+  // already moved from no longer sit where their value belongs (#802).
+  void take_elements_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
+#if !METL_NO_EXCEPTIONS
+    if constexpr (!std::is_nothrow_move_constructible_v<value_type>) {
+      try {
+        append_sorted_from(other);
+      } catch (...) {
+        other.discard();
+        throw;
+      }
+      other.clear();
+      return;
+    }
+#endif
+    append_sorted_from(other);
+    other.clear();
+  }
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
-    const detail::clear_on_exit<flat_set> emptied(other);
     for (size_type i = 0; i < other.comp_size_.value; ++i) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
       ++comp_size_.value;
@@ -649,7 +674,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
         data()[index] = static_cast<value_type&&>(entry);
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        clear();
+        discard();
         throw;
       }
 #endif
@@ -665,13 +690,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
         ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        for (size_type j = 0; j < index; ++j) {
-          data()[j].~value_type();
-        }
-        for (size_type j = index + 1; j <= comp_size_.value; ++j) {
-          data()[j].~value_type();
-        }
-        comp_size_.value = 0;
+        discard(comp_size_.value + 1, index);
         throw;
       }
 #endif
@@ -696,13 +715,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       }
 #if !METL_NO_EXCEPTIONS
     } catch (...) {
-      for (size_type j = 0; j < i; ++j) {
-        data()[j].~value_type();
-      }
-      for (size_type j = i + 1; j <= comp_size_.value; ++j) {
-        data()[j].~value_type();
-      }
-      comp_size_.value = 0;
+      discard(comp_size_.value + 1, i);
       throw;
     }
 #endif
@@ -762,13 +775,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
         }
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        for (size_type j = 0; j < i; ++j) {
-          data()[j].~value_type();
-        }
-        for (size_type j = i + 1; j < comp_size_.value; ++j) {
-          data()[j].~value_type();
-        }
-        comp_size_.value = 0;
+        discard(comp_size_.value, i);
         throw;
       }
 #endif

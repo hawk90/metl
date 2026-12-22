@@ -15,7 +15,6 @@
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
-#include "metl/detail/clear_on_exit.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/nothrow_call.hpp"
@@ -218,8 +217,8 @@ class fixed_priority_queue {
       try {
         swap_contents(other);
       } catch (...) {
-        clear();
-        other.clear();
+        comp_storage_.value.discard();
+        other.comp_storage_.value.discard();
         throw;
       }
       return;
@@ -269,8 +268,6 @@ class fixed_priority_queue {
   // throws part-way: fixed_vector's own would keep the moved-from elements,
   // which are no longer in heap order.
   struct heap_array : fixed_vector<T, Capacity> {
-    using base = fixed_vector<T, Capacity>;
-
     heap_array() = default;
     heap_array(const heap_array&) = default;
     heap_array& operator=(const heap_array&) = default;
@@ -287,9 +284,26 @@ class fixed_priority_queue {
     }
     ~heap_array() = default;
 
+    void discard() noexcept { this->discard_elements(); }
+
    private:
     void take_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
-      const detail::clear_on_exit<base> emptied(other);
+#if !METL_NO_EXCEPTIONS
+      if constexpr (!std::is_nothrow_move_constructible_v<T>) {
+        try {
+          append_from(other);
+        } catch (...) {
+          other.discard();
+          throw;
+        }
+        other.clear();
+        return;
+      }
+#endif
+      append_from(other);
+      other.clear();
+    }
+    void append_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
       for (auto& value : other) {
         this->emplace_back(static_cast<T&&>(value));
       }
@@ -315,7 +329,7 @@ class fixed_priority_queue {
     try {
       step();
     } catch (...) {
-      clear();
+      comp_storage_.value.discard();
       throw;
     }
 #endif

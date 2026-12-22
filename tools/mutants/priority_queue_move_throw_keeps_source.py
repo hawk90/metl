@@ -7,14 +7,9 @@ MUTANT = {
     "why": "A move that throws part-way leaves moved-from elements in the source, which "
            "are no longer where their value belongs.",
     "kills": "ctest:throwing_element",
-    "old": """      const detail::clear_on_exit<base> emptied(other);
-      for (auto& value : other) {
-        this->emplace_back(static_cast<T&&>(value));
-      }
+    "old": """        } catch (...) {
+          other.discard();
 """,
-    "new": """      for (auto& value : other) {
-        this->emplace_back(static_cast<T&&>(value));
-      }
-      other.clear();
+    "new": """        } catch (...) {
 """,
 }

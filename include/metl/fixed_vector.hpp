@@ -732,6 +732,21 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Returns a read-only span viewing the current elements [0, size()).
   METL_NODISCARD span<const T> as_span() const noexcept { return span<const T>(data(), size_); }
 
+ protected:
+  // Destroys all elements, reporting none from the start. For an owner that
+  // keeps its elements in an order a throw has just broken (fixed_priority_queue):
+  // clear() would show the broken rest to each destructor.
+  void discard_elements() noexcept {
+    asan_unpoison_all_();
+    size_type left = size_;
+    size_ = 0;
+    while (left > 0) {
+      --left;
+      destroy_element(left);
+    }
+    asan_poison_tail_();
+  }
+
  private:
   void* slot_(size_type index) noexcept {
     if constexpr (Capacity == 0) {
