@@ -92,6 +92,7 @@ DENIED = {
     "containers/fixed_vector_asan_test.cpp": "forked death test; also assumes ASan",
     "core/assert_test.cpp": "setjmp/longjmp around an abort path; host-runtime specific",
     "memory/arena_throwing_ctor_test.cpp": "throws; needs -fexceptions",
+    "memory/pool_sweep_test.cpp": "throws; needs -fexceptions",
     "vocab/expected_regression_test.cpp": "throws; needs -fexceptions",
     "conformance/conformance_throwing_test.cpp": "throws; needs -fexceptions",
     "containers/throwing_element_test.cpp": "throws; needs -fexceptions",

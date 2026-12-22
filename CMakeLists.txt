@@ -176,6 +176,7 @@ if(METL_BUILD_TESTS)
     memory/object_pool memory/allocator_overflow
     memory/arena_throwing_ctor memory/object_pool_foreign_ptr
     memory/handle_pool memory/handle_pool_constant_init memory/pool_reentrancy
+    memory/pool_sweep
     memory/pool_trivial_destructor
     # sync/
     sync/spsc_queue sync/atomic_ref sync/atomic_ref_rmw sync/atomic_handle sync/wait
