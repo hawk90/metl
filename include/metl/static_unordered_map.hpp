@@ -139,6 +139,13 @@ METL_DETAIL_ABI_BEGIN
 /// at compile time. The bucket table is a power of two sized so probing uses a mask instead of
 /// modulo; erased slots leave tombstones. Iteration order is unspecified. Not thread-safe.
 ///
+/// @par Exceptions with GCC 9
+/// If constructing the mapped value of a new element throws, GCC 9 does not
+/// destroy the key built just before it (GCC PR 66139, fixed in GCC 10), so
+/// whatever that key owns leaks (#805). The map itself stays as it was. A key
+/// that owns nothing, a build without exceptions and every other supported
+/// compiler are not affected.
+///
 /// @tparam Key Key type.
 /// @tparam T Mapped value type.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).

@@ -229,13 +229,8 @@ import tempfile
 # set moves below the construction and the claim path takes one more branch.
 # M0 +4, M3 +8, M4 +12, M7 +8 (ARM GCC 14.2.rel1, linked probe, old tree
 # against new; #746 alone moves nothing).
-#
-# Moved by #820: comments only. static_unordered_map's check at line 989 is now
-# at 999, a line number probe_main already had in its literal pool, so the two
-# share one word. M0 -4, others 0; with the old line numbers put back by #line
-# the probe is identical (ARM GCC 14.2.rel1, linked probe, old tree against new).
 BUDGETS = {
-    "cortex-m0": 4700,
+    "cortex-m0": 4704,
     "cortex-m3": 4632,
     "cortex-m4": 4640,
     "cortex-m7": 4644,
