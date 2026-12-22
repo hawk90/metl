@@ -8,7 +8,8 @@
 namespace sweep {
 
 inline constexpr int kMovedFrom = -1;
-inline int g_countdown = -1;  // throws when it reaches 0; negative = never
+inline int g_countdown = -1;          // throws when it reaches 0; negative = never
+inline bool g_keep_throwing = false;  // every later step throws too, so undoing a step fails
 inline void (*g_on_end)(int id) = nullptr;
 
 // Every live element holds a ticket. A plain count would hide a leak and a
@@ -44,6 +45,12 @@ inline void retire_the_rest() {
     taken = false;
   }
 }
+// After a stop that left the objects half switched: nothing may destroy them.
+inline void abandon_the_rest() {
+  for (bool& taken : g_taken) {
+    taken = false;
+  }
+}
 
 // Copying, moving or assigning reads or writes an element that must still be alive.
 inline void must_live(std::size_t ticket) {
@@ -54,7 +61,7 @@ inline void tick() {
   if (g_countdown > 0) {
     --g_countdown;
   } else if (g_countdown == 0) {
-    g_countdown = -1;
+    g_countdown = g_keep_throwing ? 0 : -1;
     throw 42;
   }
 }
