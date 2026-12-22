@@ -65,8 +65,9 @@ metl_cc_library(
   NAME metl
   HDRS ${_metl_headers}
   INCLUDES
+    # The installed directory comes from install(TARGETS ... INCLUDES DESTINATION),
+    # which follows CMAKE_INSTALL_INCLUDEDIR (#791).
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
 )
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,1 @@
+- CMake: `find_package(metl)` works after an install with a non-default `CMAKE_INSTALL_INCLUDEDIR` (#791). The exported target also named `<prefix>/include`, which did not exist.

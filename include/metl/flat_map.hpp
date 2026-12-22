@@ -122,8 +122,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // for why std::less is looked through rather than taken at its word.
   template <typename K>
   static constexpr bool compare_cannot_throw =
-      detail::nothrow_binary_call_v<Compare, const K&, const key_type&> &&
-      detail::nothrow_binary_call_v<Compare, const key_type&, const K&>;
+      detail::nothrow_binary_call_v<const Compare, const K&, const key_type&> &&
+      detail::nothrow_binary_call_v<const Compare, const key_type&, const K&>;
   // erase relocates the tail by move construction.
   static constexpr bool relocate_cannot_throw = std::is_nothrow_move_constructible_v<value_type>;
   // swap relocates every element (a const key cannot be swapped in place).
@@ -297,7 +297,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @brief True if an element with the given key is present.
   METL_NODISCARD bool contains(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    return index < comp_size_.value && !comp_size_.functor()(key, data()[index].key);
+    return index < comp_size_.value && !precedes(key, data()[index].key);
   }
 
   /// @brief Pointer to the mapped value for @p key, or @c nullptr if absent.
@@ -307,7 +307,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   ///       bytes per call site on Cortex-M (#162).
   METL_NODISCARD mapped_type* find_value(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index].value);
     }
     return nullptr;
@@ -316,7 +316,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   METL_NODISCARD const mapped_type* find_value(const key_type& key) const
       noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index].value);
     }
     return nullptr;
@@ -325,7 +325,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @brief Iterator to the element whose key is @p key, or end().
   METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return iterator_at(index);
     }
     return end();
@@ -333,7 +333,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
   METL_NODISCARD const_iterator find(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return iterator_at(index);
     }
     return end();
@@ -392,7 +392,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD bool contains(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    return index < comp_size_.value && !comp_size_.functor()(key, data()[index].key);
+    return index < comp_size_.value && !precedes(key, data()[index].key);
   }
 
   template <typename K,
@@ -400,7 +400,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator find(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return iterator_at(index);
     }
     return end();
@@ -411,7 +411,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator find(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return iterator_at(index);
     }
     return end();
@@ -422,7 +422,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD mapped_type* find_value(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index].value);
     }
     return nullptr;
@@ -433,7 +433,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const mapped_type* find_value(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index].value);
     }
     return nullptr;
@@ -445,7 +445,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                                           std::is_convertible_v<const K&, const_iterator>)>>
   bool erase(const K& key) noexcept(compare_cannot_throw<K> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
-    if (index >= comp_size_.value || comp_size_.functor()(key, data()[index].key)) {
+    if (index >= comp_size_.value || precedes(key, data()[index].key)) {
       return false;
     }
 
@@ -472,7 +472,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       return try_emplace(static_cast<key_type&&>(converted), std::forward<V>(value));
     } else {
       const size_type index = lower_bound_index(key);
-      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+      if (index < comp_size_.value && !precedes(key, data()[index].key)) {
         return {iterator_at(index), false};
       }
       if (!try_insert_at(index, std::forward<K>(key), std::forward<V>(value))) {
@@ -513,7 +513,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     } else {
       // One search, shared with the insert below (#644).
       const size_type index = lower_bound_index(key);
-      if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+      if (index < comp_size_.value && !precedes(key, data()[index].key)) {
         data()[index].value = std::forward<V>(value);
         return {iterator_at(index), false};
       }
@@ -540,7 +540,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @return @c true if an element was erased; @c false if the key was not found.
   bool erase(const key_type& key) noexcept(compare_cannot_throw<key_type> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
-    if (index >= comp_size_.value || comp_size_.functor()(key, data()[index].key)) {
+    if (index >= comp_size_.value || precedes(key, data()[index].key)) {
       return false;
     }
 
@@ -728,6 +728,16 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return storage_.slot(index);
   }
 
+  // Every comparison goes through here: the const overload of the comparator, on
+  // const arguments. That is the call compare_cannot_throw asks about; a direct
+  // call from a non-const member could pick another overload, one that throws
+  // out of a noexcept lookup (#794).
+  template <typename A, typename B>
+  METL_NODISCARD bool precedes(const A& a, const B& b) const
+      noexcept(detail::nothrow_binary_call_v<const Compare, const A&, const B&>) {
+    return static_cast<bool>(comp_size_.functor()(a, b));
+  }
+
   template <typename K>
   size_type lower_bound_index(const K& key) const noexcept(compare_cannot_throw<K>) {
     size_type first = 0;
@@ -735,7 +745,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
-      if (comp_size_.functor()(data()[index].key, key)) {
+      if (precedes(data()[index].key, key)) {
         first = index + 1;
         count -= step + 1;
       } else {
@@ -752,7 +762,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
-      if (!comp_size_.functor()(key, data()[index].key)) {
+      if (!precedes(key, data()[index].key)) {
         first = index + 1;
         count -= step + 1;
       } else {
@@ -769,7 +779,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
-      if (!comp_size_.functor()(key, data()[index].key)) {
+      if (!precedes(key, data()[index].key)) {
         first = index + 1;
         count -= step + 1;
       } else {

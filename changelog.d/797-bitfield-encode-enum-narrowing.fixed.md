@@ -1,0 +1,1 @@
+- `bitfield::encode_enum`: a constant-evaluated enum value that does not fit the storage type is a compile error, like any other too-wide value (#797). It was narrowed first, so 257 in a `std::uint8_t` field compiled as 1. This is a source break for code that relied on it. Run-time values are masked as before.

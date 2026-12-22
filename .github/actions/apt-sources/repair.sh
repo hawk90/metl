@@ -25,6 +25,18 @@ if [[ "${ID:-}" != "ubuntu" ]]; then
   exit 0
 fi
 
+# `apt-get update` fails when any one source fails, and the image lists
+# packages.microsoft.com, from which no job installs anything. On 2026-12-15 it
+# answered 403 for eight minutes and arm-hints failed after 81 attempts, with
+# Ubuntu's archive up all along. apt reads only *.list and *.sources.
+for source in "${APT_ETC}/sources.list.d/"*.list "${APT_ETC}/sources.list.d/"*.sources; do
+  if [[ -f "${source}" ]] && grep -qs 'packages\.microsoft\.com' "${source}" \
+     && ! grep -qsE 'ubuntu\.com|apt-mirrors\.txt' "${source}"; then
+    as_root mv "${source}" "${source}.disabled"
+    echo "apt sources: disabled ${source}, which no job uses"
+  fi
+done
+
 # Any enabled line, one-line or deb822, that points at an Ubuntu archive or at
 # the image's mirror list. packages.microsoft.com, which every image has, does
 # not count: with only that, apt finds none of Ubuntu's packages.

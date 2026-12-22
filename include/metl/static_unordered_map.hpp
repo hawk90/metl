@@ -186,9 +186,9 @@ class static_unordered_map
   // when neither can throw (see detail/nothrow_call.hpp).
   template <typename K>
   static constexpr bool lookup_cannot_throw =
-      detail::nothrow_unary_call_v<Hash, const K&> &&
-      detail::nothrow_binary_call_v<KeyEqual, const key_type&, const K&>;
-  static constexpr bool hash_cannot_throw = detail::nothrow_unary_call_v<Hash, const key_type&>;
+      detail::nothrow_unary_call_v<const Hash, const K&> &&
+      detail::nothrow_binary_call_v<const KeyEqual, const key_type&, const K&>;
+  static constexpr bool hash_cannot_throw = detail::nothrow_unary_call_v<const Hash, const key_type&>;
   // swap relocates every element: a const key cannot be swapped in place.
   static constexpr bool swap_cannot_throw = std::is_nothrow_move_constructible_v<value_type> &&
                                             std::is_nothrow_swappable_v<Hash> &&

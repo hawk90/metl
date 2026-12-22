@@ -9,8 +9,8 @@ MUTANT = {
     "kills": "ctest:flat_map_test",
     "old": """  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {""",
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {""",
     "new": """  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (!comp_size_.functor()(key, data()[index].key)) {""",
+    if (!precedes(key, data()[index].key)) {""",
 }

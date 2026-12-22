@@ -103,9 +103,16 @@ struct bitfield {
   /// @tparam E An enum type (enforced by static_assert).
   /// @param e The enum value to encode into this field.
   /// @return A storage word containing only this field's bits.
+  /// @note A too-wide `e` is handled as by `insert`, also when its underlying type is wider than `T`.
   template <typename E>
   METL_NODISCARD static constexpr T encode_enum(E e) noexcept {
     static_assert(std::is_enum_v<E>, "encode_enum requires an enum type");
+    // Before the cast to T, which can turn a too-wide value into one that fits.
+    using underlying = std::underlying_type_t<E>;
+    if (detail::in_constant_evaluation() &&
+        static_cast<underlying>(static_cast<T>(e)) != static_cast<underlying>(e)) {
+      detail::bitfield_value_too_wide();
+    }
     return encode(static_cast<T>(e));
   }
 

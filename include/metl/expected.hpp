@@ -1388,13 +1388,18 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   }
 
   /// @brief Maps the value through `f`; forwards the error unchanged.
-  /// @param f Callable `T -> U`; called only in the value state.
-  // transform: F(T) -> U  =>  expected<U, E>.
+  /// @param f Callable `T -> U` (U may be void); called only in the value state.
+  // transform: F(T) -> U  =>  expected<U, E>. (U may be void.)
   template <typename F>
   METL_NODISCARD constexpr auto transform(F&& f) & {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(**this))>>;
     if (holds_value()) {
-      return expected<result_value_t, E>(in_place, std::forward<F>(f)(**this));
+      if constexpr (std::is_void_v<result_value_t>) {
+        std::forward<F>(f)(**this);
+        return expected<void, E>();
+      } else {
+        return expected<result_value_t, E>(in_place, std::forward<F>(f)(**this));
+      }
     }
     METL_ASSERT(holds_error());
     return expected<result_value_t, E>(unexpect, *error_ptr());
@@ -1404,7 +1409,12 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   METL_NODISCARD constexpr auto transform(F&& f) const& {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(**this))>>;
     if (holds_value()) {
-      return expected<result_value_t, E>(in_place, std::forward<F>(f)(**this));
+      if constexpr (std::is_void_v<result_value_t>) {
+        std::forward<F>(f)(**this);
+        return expected<void, E>();
+      } else {
+        return expected<result_value_t, E>(in_place, std::forward<F>(f)(**this));
+      }
     }
     METL_ASSERT(holds_error());
     return expected<result_value_t, E>(unexpect, *error_ptr());
@@ -1415,7 +1425,12 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
     using result_value_t =
         std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(static_cast<T&&>(**this)))>>;
     if (holds_value()) {
-      return expected<result_value_t, E>(in_place, std::forward<F>(f)(static_cast<T&&>(**this)));
+      if constexpr (std::is_void_v<result_value_t>) {
+        std::forward<F>(f)(static_cast<T&&>(**this));
+        return expected<void, E>();
+      } else {
+        return expected<result_value_t, E>(in_place, std::forward<F>(f)(static_cast<T&&>(**this)));
+      }
     }
     METL_ASSERT(holds_error());
     return expected<result_value_t, E>(unexpect, static_cast<E&&>(*error_ptr()));
@@ -1426,7 +1441,12 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
     using result_value_t = std::remove_cv_t<
         std::remove_reference_t<decltype(std::forward<F>(f)(static_cast<const T&&>(**this)))>>;
     if (holds_value()) {
-      return expected<result_value_t, E>(in_place, std::forward<F>(f)(static_cast<const T&&>(**this)));
+      if constexpr (std::is_void_v<result_value_t>) {
+        std::forward<F>(f)(static_cast<const T&&>(**this));
+        return expected<void, E>();
+      } else {
+        return expected<result_value_t, E>(in_place, std::forward<F>(f)(static_cast<const T&&>(**this)));
+      }
     }
     METL_ASSERT(holds_error());
     return expected<result_value_t, E>(unexpect, static_cast<const E&&>(*error_ptr()));

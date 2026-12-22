@@ -1,0 +1,1 @@
+- `spsc_queue`, `mpmc_queue`: an element type aligned past the cache line compiles on Clang (#792). The layout for other element types is unchanged.

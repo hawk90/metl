@@ -99,6 +99,8 @@ BOOL_ALLOWLIST = {
     "holds": "private query: is this attachment still attached to the scheduler?",
     "in_use": "private query: may this attachment number not be issued now?",
     "polled_outside": "private query: is a round this one is nested in polling this task now?",
+    "precedes": "flat_map's and flat_set's private comparison: does one key order before another?",
+    "outranked": "fixed_priority_queue's private comparison: does the second element come out first?",
     "primask_set": "irq_lock's private query: are interrupts masked right now?",
     "in_this_list": "private precondition query: is this position in this intrusive list",
 }

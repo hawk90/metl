@@ -29,7 +29,10 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 namespace detail {
 
-/// @brief `true` when `F{}(a, b)` with `a : A`, `b : B` cannot throw.
+/// @brief `true` when calling an lvalue of type `F` with `a : A`, `b : B` cannot throw.
+///
+/// `F` is const exactly when the call goes through a const object: the const and
+/// the non-const call operator can differ in what they throw.
 template <typename F, typename A, typename B>
 struct nothrow_binary_call
     : std::bool_constant<noexcept(std::declval<F&>()(std::declval<A>(), std::declval<B>()))> {};
@@ -46,11 +49,20 @@ template <typename T, typename A, typename B>
 struct nothrow_binary_call<std::equal_to<T>, A, B>
     : std::bool_constant<noexcept(std::declval<A>() == std::declval<B>())> {};
 
+template <typename T, typename A, typename B>
+struct nothrow_binary_call<const std::less<T>, A, B> : nothrow_binary_call<std::less<T>, A, B> {};
+
+template <typename T, typename A, typename B>
+struct nothrow_binary_call<const std::greater<T>, A, B> : nothrow_binary_call<std::greater<T>, A, B> {};
+
+template <typename T, typename A, typename B>
+struct nothrow_binary_call<const std::equal_to<T>, A, B> : nothrow_binary_call<std::equal_to<T>, A, B> {};
+
 /// @brief Shorthand for `nothrow_binary_call<F, A, B>::value`.
 template <typename F, typename A, typename B>
 inline constexpr bool nothrow_binary_call_v = nothrow_binary_call<F, A, B>::value;
 
-/// @brief `true` when `F{}(a)` with `a : A` cannot throw (a hasher).
+/// @brief `true` when calling an lvalue of type `F` (a hasher) with `a : A` cannot throw; const as above.
 template <typename F, typename A>
 inline constexpr bool nothrow_unary_call_v = noexcept(std::declval<F&>()(std::declval<A>()));
 
