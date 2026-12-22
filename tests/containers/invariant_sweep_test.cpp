@@ -25,6 +25,7 @@
 #include "metl_check.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <type_traits>
 #include <utility>
@@ -49,30 +50,30 @@ void (*g_on_end)(int id) = nullptr;
 
 // Every live element's address. A plain count would hide a leak and a double
 // destroy that cancel out.
-const void* g_registry[128] = {};
+std::uintptr_t g_registry[128] = {};
 int g_mistakes = 0;
 void enroll(const void* self) {
-  for (const void*& slot : g_registry) {
-    if (slot == nullptr) {
-      slot = self;
+  for (std::uintptr_t& slot : g_registry) {
+    if (slot == 0) {
+      slot = reinterpret_cast<std::uintptr_t>(self);
       return;
     }
   }
   ++g_mistakes;
 }
 void retire(const void* self) {
-  for (const void*& slot : g_registry) {
-    if (slot == self) {
-      slot = nullptr;
+  for (std::uintptr_t& slot : g_registry) {
+    if (slot == reinterpret_cast<std::uintptr_t>(self)) {
+      slot = 0;
       return;
     }
   }
   ++g_mistakes;  // destroyed twice
 }
 void retire_the_rest() {
-  for (const void*& slot : g_registry) {
-    g_mistakes += slot != nullptr ? 1 : 0;  // leaked
-    slot = nullptr;
+  for (std::uintptr_t& slot : g_registry) {
+    g_mistakes += slot != 0 ? 1 : 0;  // leaked
+    slot = 0;
   }
 }
 
@@ -189,10 +190,10 @@ bool keeps_its_rule(const metl::fixed_priority_queue<T, N, L>& queue) {
   return true;
 }
 
-// The containers the running operation works on, for the destructors to see.
+// The two containers an operation works on, where the destructors find them.
 template <typename C>
-C*& watched(int which) {
-  static C* containers[2] = {};
+C& watched(int which) {
+  static C containers[2];
   return containers[which];
 }
 int g_broken_looks = 0;
@@ -212,13 +213,10 @@ void on_end(int id) {
   const int countdown = std::exchange(g_countdown, -1);
   void (*const hook)(int) = std::exchange(g_on_end, nullptr);
   for (int which = 0; which < 2; ++which) {
-    C* const c = watched<C>(which);
-    if (c == nullptr) {
-      continue;
-    }
+    C& c = watched<C>(which);
     if constexpr (Unregister) {
-      unregister_from(*c, id);
-    } else if (!keeps_its_rule(*c)) {
+      unregister_from(c, id);
+    } else if (!keeps_its_rule(c)) {
       ++g_broken_looks;
     }
   }
@@ -267,16 +265,14 @@ void sweep_with(const char* container, const char* name, void (*callback)(int), 
   for (; threw && step < 400; ++step) {
     threw = false;
     {
-      C a;
-      C b;
+      C& a = watched<C>(0);
+      C& b = watched<C>(1);
       for (const int id : {5, 1, 4, 2, 3}) {
         add(a, id * 10);
       }
       for (const int id : {6, 3, 7}) {
         add(b, id * 10);
       }
-      watched<C>(0) = &a;
-      watched<C>(1) = &b;
       g_on_end = callback;
       g_countdown = step;
       try {
@@ -295,8 +291,6 @@ void sweep_with(const char* container, const char* name, void (*callback)(int), 
       g_on_end = callback;
       b.clear();
       g_on_end = nullptr;
-      watched<C>(0) = nullptr;
-      watched<C>(1) = nullptr;
     }
     retire_the_rest();
   }

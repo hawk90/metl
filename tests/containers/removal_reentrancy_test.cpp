@@ -229,6 +229,9 @@ struct one_bucket_hash {
 
 using one_bucket_map = metl::static_unordered_map<int, tracked, 4, one_bucket_hash>;
 using one_bucket_set = metl::static_unordered_set<tracked, 4, one_bucket_hash>;
+// In static storage, for the destructors to find.
+metl::optional<one_bucket_map> g_map_slot;
+metl::optional<one_bucket_set> g_set_slot;
 one_bucket_map* g_map = nullptr;
 one_bucket_set* g_set = nullptr;
 int g_unreachable = 0;
@@ -283,8 +286,8 @@ void unordered_clear_keeps_the_rest_reachable() {
     reset_counts();
     g_unreachable = 0;
     {
-      one_bucket_map m;
-      g_map = &m;
+      one_bucket_map& m = g_map_slot.emplace();
+      g_map = &*g_map_slot;
       m.emplace(1, tracked(1, check_map_then_erase_3));
       m.emplace(2, tracked(2, nullptr));
       m.emplace(3, tracked(3, nullptr));
@@ -293,6 +296,7 @@ void unordered_clear_keeps_the_rest_reachable() {
         CHECK_EQ(m.size(), 0u);
         CHECK(m.begin() == m.end());
       }
+      g_map_slot.reset();
     }
     CHECK_EQ(g_unreachable, 0);
     CHECK_EQ(g_destroyed[1], 1);
@@ -301,8 +305,8 @@ void unordered_clear_keeps_the_rest_reachable() {
 
     reset_counts();
     {
-      one_bucket_set s;
-      g_set = &s;
+      one_bucket_set& s = g_set_slot.emplace();
+      g_set = &*g_set_slot;
       s.emplace(tracked(1, check_set_then_erase_3));
       s.emplace(tracked(2, nullptr));
       s.emplace(tracked(3, nullptr));
@@ -311,6 +315,7 @@ void unordered_clear_keeps_the_rest_reachable() {
         CHECK_EQ(s.size(), 0u);
         CHECK(s.begin() == s.end());
       }
+      g_set_slot.reset();
     }
     CHECK_EQ(g_unreachable, 0);
     CHECK_EQ(g_destroyed[1], 1);
