@@ -181,6 +181,31 @@ void queues() {
 #endif
 }
 
+// Aligned past the cache line, so stricter than what the queues ask for on
+// their own (#792): alignas(METL_CACHELINE_SIZE) on such a slot is ill-formed,
+// and Clang rejects it. 64 is not enough to show that where a line is 128.
+struct alignas(2 * METL_CACHELINE_SIZE) past_line {
+  int value;
+  unsigned char pad[2 * METL_CACHELINE_SIZE - sizeof(int)];
+};
+static_assert(alignof(metl::spsc_queue<past_line, 2>) == alignof(past_line), "the queue is aligned for T");
+static_assert(alignof(metl::spsc_queue<int, 2>) == METL_CACHELINE_SIZE, "a small T keeps the cache line");
+
+void queues_past_the_line() {
+  static metl::spsc_queue<past_line, 2> spsc;
+  CHECK(spsc.try_push(past_line{1, {}}));
+  static past_line out{};
+  CHECK(spsc.try_pop(out) && out.value == 1);
+
+#if !defined(__ARM_ARCH_6M__)
+  static_assert(alignof(metl::mpmc_queue<past_line, 2>) == alignof(past_line), "the queue is aligned for T");
+  static_assert(alignof(metl::mpmc_queue<int, 2>) == METL_CACHELINE_SIZE, "a small T keeps the cache line");
+  static metl::mpmc_queue<past_line, 2> mpmc;
+  CHECK(mpmc.try_push(past_line{2, {}}));
+  CHECK(mpmc.try_pop(out) && out.value == 2);
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -189,5 +214,6 @@ int main() {
   vocabulary();
   memory();
   queues();
+  queues_past_the_line();
   return metl_test::exit_code();
 }

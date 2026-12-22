@@ -86,7 +86,7 @@ class spsc_queue {
   ///       fires during start-up cannot have its pushes wiped by a constructor
   ///       running later. The slot storage is zero-filled to allow it -- free for
   ///       a global, which lives in .bss, and one memset for a local.
-  constexpr spsc_queue() noexcept : head_(0), cached_tail_(0), tail_(0), cached_head_(0), slots_{} {}
+  constexpr spsc_queue() noexcept : head_(0), cached_tail_(0), tail_(0), cached_head_(0) {}
 
   ~spsc_queue() {
     // Single-threaded at destruction: drain any remaining elements.
@@ -204,7 +204,10 @@ class spsc_queue {
   std::size_t cached_tail_;
   METL_CACHELINE_ALIGNED detail::word_atomic<std::size_t> tail_;
   std::size_t cached_head_;
-  METL_CACHELINE_ALIGNED storage_for<T> slots_[Capacity];
+  // The stricter of the two: alignas may not ask for less than T needs.
+  alignas(alignof(storage_for<T>) > METL_CACHELINE_SIZE
+              ? alignof(storage_for<T>)
+              : METL_CACHELINE_SIZE) storage_for<T> slots_[Capacity] = {};
 };
 METL_CACHELINE_PADDED_END
 

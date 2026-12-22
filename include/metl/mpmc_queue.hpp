@@ -323,7 +323,8 @@ class mpmc_queue {
 
   // Producer and consumer tickets get their own lines; the two sides contend
   // heavily on their own counter and not at all on the other's.
-  METL_CACHELINE_ALIGNED cell cells_[Capacity];
+  // The cells take the stricter alignment: alignas may not ask for less than T needs.
+  alignas(alignof(cell) > METL_CACHELINE_SIZE ? alignof(cell) : METL_CACHELINE_SIZE) cell cells_[Capacity];
   METL_CACHELINE_ALIGNED std::atomic<size_type> enqueue_pos_;
   METL_CACHELINE_ALIGNED std::atomic<size_type> dequeue_pos_;
 };
