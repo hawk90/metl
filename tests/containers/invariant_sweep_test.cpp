@@ -162,7 +162,9 @@ template <typename T, std::size_t N, typename L>
 struct is_heap<metl::fixed_priority_queue<T, N, L>> : std::true_type {};
 
 // A map whose key is an element copies it when it relocates, the key being
-// const, so real elements end where nothing is removed. No callback there.
+// const, so a real element, with a callback, ends where nothing is removed. It
+// finds the map half way through in a swap, and in flat_map also while a tail
+// shifts by one (#820). No callback there; everywhere else as for the others.
 template <typename C>
 struct relocates_by_copy : std::false_type {};
 template <bool M, typename V, std::size_t N, typename L>
@@ -170,7 +172,13 @@ struct relocates_by_copy<metl::flat_map<element<M>, V, N, L>> : std::true_type {
 template <bool M, typename V, std::size_t N, typename H, typename E>
 struct relocates_by_copy<metl::static_unordered_map<element<M>, V, N, H, E>> : std::true_type {};
 
-enum class kind { removes, relocates };
+template <typename C>
+struct is_flat_map : std::false_type {};
+template <typename K, typename V, std::size_t N, typename L>
+struct is_flat_map<metl::flat_map<K, V, N, L>> : std::true_type {};
+
+// `shifts` removes too, except that flat_map relocates its tail for it.
+enum class kind { removes, shifts, relocates };
 
 // Runs `operation(a, b)` on containers of five and three elements with the
 // n-th step throwing, for every n until it gets through.
@@ -229,12 +237,13 @@ void sweep_with(const char* container, const char* name, void (*callback)(int), 
 
 template <typename C, typename Operation>
 void sweep(const char* container, const char* name, kind what, Operation operation) {
-  if constexpr (relocates_by_copy<C>::value) {
+  const bool half_way = what == kind::relocates || (what == kind::shifts && is_flat_map<C>::value);
+  if (relocates_by_copy<C>::value && half_way) {
     sweep_with<C>(container, name, nullptr, operation);
-  } else {
-    sweep_with<C>(container, name, &on_end<C, true>, operation);
-    sweep_with<C>(container, name, what == kind::removes ? &on_end<C, false> : nullptr, operation);
+    return;
   }
+  sweep_with<C>(container, name, &on_end<C, true>, operation);
+  sweep_with<C>(container, name, what != kind::relocates ? &on_end<C, false> : nullptr, operation);
 }
 
 template <typename C>
@@ -250,12 +259,12 @@ void sweep_all(const char* name) {
   });
   sweep<C>(name, "clear", kind::removes, [](C& a, C&) { a.clear(); });
   sweep<C>(
-      name, "insert first", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) { add(a, 5); });
-  sweep<C>(name, "insert middle", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) {
+      name, "insert first", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) { add(a, 5); });
+  sweep<C>(name, "insert middle", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) {
     add(a, 25);
   });
   sweep<C>(
-      name, "insert last", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) { add(a, 99); });
+      name, "insert last", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) { add(a, 99); });
   if constexpr (is_heap<C>::value) {
     sweep<C>(name, "pop", kind::relocates, [](C& a, C&) { a.pop(); });
     sweep<C>(name, "erase_if", kind::removes, [](C& a, C&) {
@@ -268,15 +277,15 @@ void sweep_all(const char* name) {
     sweep<C>(name, "insert present", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) {
       add(a, 30);
     });
-    sweep<C>(name, "erase first", kind::removes, [](C& a, C&) { (void)a.erase(a.begin()); });
-    sweep<C>(name, "erase key", kind::removes, [](C& a, C&) { (void)a.erase(typename C::key_type(30)); });
-    sweep<C>(name, "churn", kind::removes, [](C& a, C&) {
+    sweep<C>(name, "erase first", kind::shifts, [](C& a, C&) { (void)a.erase(a.begin()); });
+    sweep<C>(name, "erase key", kind::shifts, [](C& a, C&) { (void)a.erase(typename C::key_type(30)); });
+    sweep<C>(name, "churn", kind::shifts, [](C& a, C&) {
       for (int id = 0; id < 12; ++id) {
         add(a, 200 + id);
         (void)a.erase(typename C::key_type(200 + id));
       }
     });
-    sweep<C>(name, "erase_if", kind::removes, [](C& a, C&) {
+    sweep<C>(name, "erase_if", kind::shifts, [](C& a, C&) {
       (void)metl::erase_if(a, [](const auto& e) {
         tick();
         return id_of(key_of(e, 0)) % 20 == 0;
