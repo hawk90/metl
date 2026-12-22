@@ -41,6 +41,7 @@
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/contiguous_iterator.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/destroy_except.hpp"
 #include "metl/detail/direct_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
@@ -593,8 +594,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       try {
         swap_contents(other);
       } catch (...) {
-        clear();
-        other.clear();
+        discard();
+        other.discard();
         throw;
       }
       return;
@@ -604,6 +605,15 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
  private:
+  // Empties the container after a throw broke its order: [0, end) holds the
+  // elements, but for slot `dead` when that is below `end`. It is empty before
+  // the first destructor runs (detail/destroy_except.hpp).
+  void discard(size_type end, size_type dead) noexcept {
+    comp_size_.value = 0;
+    detail::destroy_except(data(), end, dead);
+  }
+  void discard() noexcept { discard(comp_size_.value, comp_size_.value); }
+
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(flat_map& other) noexcept(swap_cannot_throw) {
     using std::swap;
@@ -641,45 +651,41 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
         ::new (other.slot_address(i)) value_type(static_cast<value_type&&>(held));
       }
     } else {
-      size_type i = 0;
-      bool mine_dead = false;
-      bool theirs_dead = false;
+      // Both maps report themselves empty meanwhile: when a move throws, `held`
+      // is destroyed before the handler runs, with a slot still dead.
+      const size_type mine = comp_size_.value;
+      const size_type theirs = other.comp_size_.value;
+      size_type mine_dead = mine;
+      size_type theirs_dead = theirs;
+      comp_size_.value = 0;
+      other.comp_size_.value = 0;
 #if !METL_NO_EXCEPTIONS
       try {
 #endif
-        for (; i < common; ++i) {
+        for (size_type i = 0; i < common; ++i) {
           value_type held(static_cast<value_type&&>(data()[i]));
           data()[i].~value_type();
-          mine_dead = true;
+          mine_dead = i;
           ::new (slot_address(i)) value_type(static_cast<value_type&&>(other.data()[i]));
-          mine_dead = false;
+          mine_dead = mine;
           other.data()[i].~value_type();
-          theirs_dead = true;
+          theirs_dead = i;
           ::new (other.slot_address(i)) value_type(static_cast<value_type&&>(held));
-          theirs_dead = false;
+          theirs_dead = theirs;
         }
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        destroy_all_but(mine_dead ? i : comp_size_.value);
-        other.destroy_all_but(theirs_dead ? i : other.comp_size_.value);
+        discard(mine, mine_dead);
+        other.discard(theirs, theirs_dead);
         throw;
       }
 #else
       static_cast<void>(mine_dead);
       static_cast<void>(theirs_dead);
 #endif
+      comp_size_.value = mine;
+      other.comp_size_.value = theirs;
     }
-  }
-
-  // Destroys every element but the dead one at `dead` (size() for none) and
-  // empties the map.
-  void destroy_all_but(size_type dead) noexcept {
-    for (size_type j = 0; j < comp_size_.value; ++j) {
-      if (j != dead) {
-        data()[j].~value_type();
-      }
-    }
-    comp_size_.value = 0;
   }
 
   // Moves every element of `other` (sorted, unique) onto the end of this empty
@@ -803,13 +809,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
 #if !METL_NO_EXCEPTIONS
     } catch (...) {
-      for (size_type j = 0; j < index; ++j) {
-        data()[j].~value_type();
-      }
-      for (size_type j = index + 1; j <= comp_size_.value; ++j) {
-        data()[j].~value_type();
-      }
-      comp_size_.value = 0;
+      discard(comp_size_.value + 1, index);
       throw;
     }
 #endif
@@ -832,13 +832,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       }
 #if !METL_NO_EXCEPTIONS
     } catch (...) {
-      for (size_type j = 0; j < i; ++j) {
-        data()[j].~value_type();
-      }
-      for (size_type j = i + 1; j <= comp_size_.value; ++j) {
-        data()[j].~value_type();
-      }
-      comp_size_.value = 0;
+      discard(comp_size_.value + 1, i);
       throw;
     }
 #endif
@@ -898,13 +892,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
         }
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        for (size_type j = 0; j < i; ++j) {
-          data()[j].~value_type();
-        }
-        for (size_type j = i + 1; j < comp_size_.value; ++j) {
-          data()[j].~value_type();
-        }
-        comp_size_.value = 0;
+        discard(comp_size_.value, i);
         throw;
       }
 #endif

@@ -7,9 +7,9 @@ MUTANT = {
     "why": "When an element move throws part-way through swap, only this map is "
            "cleared, and the other keeps an array that is no longer sorted.",
     "kills": "ctest:throwing_element",
-    "old": """        clear();
-        other.clear();
+    "old": """        discard();
+        other.discard();
         throw;""",
-    "new": """        clear();
+    "new": """        discard();
         throw;""",
 }

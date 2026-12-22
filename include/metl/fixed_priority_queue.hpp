@@ -64,7 +64,8 @@ METL_DETAIL_ABI_BEGIN
 /// `erase_if`, the heap order can no longer be trusted, so the queue is cleared
 /// before the exception propagates: it is empty, not out of order. A predicate
 /// that throws on the first element clears every element. This is the rule
-/// `flat_map` and `flat_set` follow.
+/// `flat_map` and `flat_set` follow. If an element move throws while the whole
+/// queue is moved, the source is cleared for the same reason.
 ///
 /// @tparam T Element type. Must be move-constructible and move-assignable: a heap
 ///           has to move elements between slots to restore its invariant.
@@ -216,8 +217,8 @@ class fixed_priority_queue {
       try {
         swap_contents(other);
       } catch (...) {
-        clear();
-        other.clear();
+        comp_storage_.value.discard();
+        other.comp_storage_.value.discard();
         throw;
       }
       return;
@@ -263,6 +264,53 @@ class fixed_priority_queue {
   METL_NODISCARD span<const T> as_span() const noexcept { return elements().as_span(); }
 
  private:
+  // The heap array. Its move empties the source also when an element's move
+  // throws part-way: fixed_vector's own would keep the moved-from elements,
+  // which are no longer in heap order.
+  struct heap_array : fixed_vector<T, Capacity> {
+    heap_array() = default;
+    heap_array(const heap_array&) = default;
+    heap_array& operator=(const heap_array&) = default;
+    heap_array(heap_array&& other) noexcept(std::is_nothrow_move_constructible_v<T>) : heap_array() {
+      take_from(other);
+    }
+    heap_array& operator=(heap_array&& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
+                                                       std::is_nothrow_move_assignable_v<T>) {
+      if (this != &other) {
+        this->clear();
+        take_from(other);
+      }
+      return *this;
+    }
+    ~heap_array() = default;
+
+    void discard() noexcept { this->discard_elements(); }
+
+   private:
+    void take_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
+#if METL_NO_EXCEPTIONS
+      append_from(other);
+#else
+      if constexpr (std::is_nothrow_move_constructible_v<T>) {
+        append_from(other);
+      } else {
+        try {
+          append_from(other);
+        } catch (...) {
+          other.discard();
+          throw;
+        }
+      }
+#endif
+      other.clear();
+    }
+    void append_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
+      for (auto& value : other) {
+        this->emplace_back(static_cast<T&&>(value));
+      }
+    }
+  };
+
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(fixed_priority_queue& other) noexcept(swap_cannot_throw) {
     using std::swap;
@@ -282,7 +330,7 @@ class fixed_priority_queue {
     try {
       step();
     } catch (...) {
-      clear();
+      comp_storage_.value.discard();
       throw;
     }
 #endif
@@ -349,7 +397,7 @@ class fixed_priority_queue {
   // working comparator (#691), and value-initializes it, so a
   // default-initialized queue holds no indeterminate state (#574). An empty
   // comparator takes no room beside the elements (detail/ebo_pair.hpp, #318).
-  detail::ebo_pair<detail::functor_slot<Compare>, fixed_vector<T, Capacity>> comp_storage_;
+  detail::ebo_pair<detail::functor_slot<Compare>, heap_array> comp_storage_;
 };
 
 /// Swaps the contents of two priority queues of the same type, capacity and

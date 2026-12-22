@@ -7,8 +7,8 @@ MUTANT = {
     "why": "erase(iterator) resumes the scan two slots on, so when the next "
            "element sits in the adjacent slot it is skipped instead of returned.",
     "kills": "ctest:conformance_std_parity",
-    "old": """    destroy_at(index, slot_state::tombstone);
+    "old": """    destroy_at(index);
     return iterator(this, index + 1);""",
-    "new": """    destroy_at(index, slot_state::tombstone);
+    "new": """    destroy_at(index);
     return iterator(this, index + 2);""",
 }

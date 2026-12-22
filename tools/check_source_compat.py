@@ -237,6 +237,12 @@ EXPECTED_BREAKS = {
         "tests/vocab/vocab_assert_trips_test.cpp": _OVERSIZED_CALLABLE,
         "tests/vocab/vocab_assignment_test.cpp": "it assigns optional<const int> and optional<const point>; #561 makes optional assignable only when T is, as std::optional",
     },
+    "v2.0.0-alpha.3": {
+        "metl_throwing_element_test": "it asserted that a flat_set or static_unordered_set whose move "
+                                      "threw part-way kept every element in the source, whose state is "
+                                      "documented as unspecified; those elements broke the set's order, "
+                                      "so #802 empties the source",
+    },
 }
 
 # Where a tree states its own version: (file, pattern whose group 2 is the version).

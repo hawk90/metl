@@ -95,6 +95,7 @@ DENIED = {
     "vocab/expected_regression_test.cpp": "throws; needs -fexceptions",
     "conformance/conformance_throwing_test.cpp": "throws; needs -fexceptions",
     "containers/throwing_element_test.cpp": "throws; needs -fexceptions",
+    "containers/invariant_sweep_test.cpp": "throws; needs -fexceptions",
     "containers/reentrant_throw_test.cpp": "throws; needs -fexceptions",
     "sync/atomic_ref_test.cpp": "atomic_ref<8-byte> needs libatomic on ARMv7-M; see atomic_ref.hpp",
     "sync/init_order_test.cpp": "three translation units linked in a set order; this runner builds one file per test",
@@ -166,6 +167,14 @@ def expected_build_failures(texts, cpu):
         return set()
     return {rel for rel, text in texts.items()
             if any(line.strip() == NEEDS_CAS_MARKER for line in text.splitlines())}
+
+
+def unlisted_exception_tests(texts):
+    """The tests that skip themselves without exceptions and that neither list
+    above names: on the target their skip is a failure."""
+    skips = re.compile(r'skip\("\w+",\s*"(?:needs exceptions|built without exceptions)"')
+    return {rel for rel, text in texts.items()
+            if skips.search(text) and rel not in DENIED and rel not in EXPECTED_SELF_SKIP}
 
 
 def indented(text, limit):
@@ -255,6 +264,14 @@ def self_test():
         got = expected_build_failures(texts, cpu)
         if got != want:
             failures.append(f"expected build failures on {cpu}: {sorted(got)}, want {sorted(want)}")
+    # #804's new test reached CI before anyone listed it. First that the rule
+    # bites, then that it holds for this tree.
+    if unlisted_exception_tests({"n_test.cpp": 'return metl_test::skip("n_test", "needs exceptions");',
+                                 "m_test.cpp": "int main() {}"}) != {"n_test.cpp"}:
+        failures.append("an unlisted test that needs exceptions was not reported")
+    tree = {rel: (REPO / "tests" / rel).read_text(encoding="utf-8") for rel in discover()}
+    for rel in sorted(unlisted_exception_tests(tree)):
+        failures.append(f"{rel} skips itself without exceptions; add it to DENIED")
     for failure in failures:
         print(f"self-test FAILED: {failure}", file=sys.stderr)
     if failures:
