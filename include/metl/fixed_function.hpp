@@ -268,13 +268,12 @@ class fixed_function_impl {
     if (this == &other) {
       return *this;
     }
-    if (!other.has_value()) {
-      reset();
-      return *this;
-    }
     reset();
-    other.ops_->copy(storage_ptr(), other.storage_ptr_const());
-    ops_ = other.ops_;
+    // Asked after the reset: a target it destroyed may have emptied `other`.
+    if (other.has_value()) {
+      other.ops_->copy(storage_ptr(), other.storage_ptr_const());
+      ops_ = other.ops_;
+    }
     return *this;
   }
 
@@ -282,14 +281,13 @@ class fixed_function_impl {
     if (this == &other) {
       return *this;
     }
-    if (!other.has_value()) {
-      reset();
-      return *this;
-    }
     reset();
-    other.ops_->move(storage_ptr(), other.storage_ptr());
-    ops_ = other.ops_;
-    other.reset();
+    // Asked after the reset: a target it destroyed may have emptied `other`.
+    if (other.has_value()) {
+      other.ops_->move(storage_ptr(), other.storage_ptr());
+      ops_ = other.ops_;
+      other.reset();
+    }
     return *this;
   }
 
@@ -311,31 +309,11 @@ class fixed_function_impl {
     if (this == &other) {
       return;
     }
-    if (has_value() && other.has_value()) {
-      // Temporary in local storage; constrained to Capacity.
-      alignas(std::max_align_t) unsigned char tmp[Capacity];
-      ops_->move(static_cast<void*>(&tmp), storage_ptr());
-      const ops_type* tmp_ops = ops_;
-      ops_->destroy(storage_ptr());
-
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.ops_->destroy(other.storage_ptr());
-
-      tmp_ops->move(other.storage_ptr(), static_cast<void*>(&tmp));
-      other.ops_ = tmp_ops;
-      tmp_ops->destroy(static_cast<void*>(&tmp));
-    } else if (has_value()) {
-      ops_->move(other.storage_ptr(), storage_ptr());
-      other.ops_ = ops_;
-      ops_->destroy(storage_ptr());
-      ops_ = nullptr;
-    } else if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.ops_->destroy(other.storage_ptr());
-      other.ops_ = nullptr;
-    }
+    // Three moves, each of which empties its source before ending the target
+    // left there: that target's destructor may look at or reset either wrapper.
+    fixed_function_impl held(static_cast<fixed_function_impl&&>(*this));
+    *this = static_cast<fixed_function_impl&&>(other);
+    other = static_cast<fixed_function_impl&&>(held);
   }
 
  protected:
@@ -436,14 +414,13 @@ class fixed_any_invocable_impl {
     if (this == &other) {
       return *this;
     }
-    if (!other.has_value()) {
-      reset();
-      return *this;
-    }
     reset();
-    other.ops_->move(storage_ptr(), other.storage_ptr());
-    ops_ = other.ops_;
-    other.reset();
+    // Asked after the reset: a target it destroyed may have emptied `other`.
+    if (other.has_value()) {
+      other.ops_->move(storage_ptr(), other.storage_ptr());
+      ops_ = other.ops_;
+      other.reset();
+    }
     return *this;
   }
 
@@ -465,30 +442,11 @@ class fixed_any_invocable_impl {
     if (this == &other) {
       return;
     }
-    if (has_value() && other.has_value()) {
-      alignas(std::max_align_t) unsigned char tmp[Capacity];
-      ops_->move(static_cast<void*>(&tmp), storage_ptr());
-      const ops_type* tmp_ops = ops_;
-      ops_->destroy(storage_ptr());
-
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.ops_->destroy(other.storage_ptr());
-
-      tmp_ops->move(other.storage_ptr(), static_cast<void*>(&tmp));
-      other.ops_ = tmp_ops;
-      tmp_ops->destroy(static_cast<void*>(&tmp));
-    } else if (has_value()) {
-      ops_->move(other.storage_ptr(), storage_ptr());
-      other.ops_ = ops_;
-      ops_->destroy(storage_ptr());
-      ops_ = nullptr;
-    } else if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.ops_->destroy(other.storage_ptr());
-      other.ops_ = nullptr;
-    }
+    // Three moves, each of which empties its source before ending the target
+    // left there: that target's destructor may look at or reset either wrapper.
+    fixed_any_invocable_impl held(static_cast<fixed_any_invocable_impl&&>(*this));
+    *this = static_cast<fixed_any_invocable_impl&&>(other);
+    other = static_cast<fixed_any_invocable_impl&&>(held);
   }
 
  protected:

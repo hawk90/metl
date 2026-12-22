@@ -1,0 +1,1 @@
+- `fixed_function`, `fixed_any_invocable`: assignment no longer crashes when the old target's destructor empties the wrapper being assigned from (#818).

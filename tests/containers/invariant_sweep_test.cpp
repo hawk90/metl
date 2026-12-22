@@ -41,90 +41,11 @@ int main() {
 }
 #else
 
+#include "sweep_element.hpp"
+
 namespace {
 
-constexpr int kMovedFrom = -1;
-int g_countdown = -1;  // throws when it reaches 0; negative = never
-void (*g_on_end)(int id) = nullptr;
-
-// Every live element holds a ticket. A plain count would hide a leak and a
-// double destroy that cancel out. Tickets rather than addresses, which CodeQL
-// reports as escaping (cpp/stack-address-escape).
-constexpr std::size_t kTickets = 128;
-bool g_taken[kTickets] = {};
-int g_mistakes = 0;
-std::size_t take_ticket() {
-  for (std::size_t ticket = 0; ticket < kTickets; ++ticket) {
-    if (!g_taken[ticket]) {
-      g_taken[ticket] = true;
-      return ticket;
-    }
-  }
-  ++g_mistakes;
-  return 0;
-}
-void give_back(std::size_t ticket) {
-  g_mistakes += g_taken[ticket] ? 0 : 1;  // destroyed twice
-  g_taken[ticket] = false;
-}
-void retire_the_rest() {
-  for (bool& taken : g_taken) {
-    g_mistakes += taken ? 1 : 0;  // leaked
-    taken = false;
-  }
-}
-
-void tick() {
-  if (g_countdown > 0) {
-    --g_countdown;
-  } else if (g_countdown == 0) {
-    g_countdown = -1;
-    throw 42;
-  }
-}
-
-// `MoveThrows` false lets the unordered tables rebuild in place, and flat_map
-// and flat_set relocate without a handler: other code than the true form runs.
-template <bool MoveThrows>
-struct element {
-  int id;
-  std::size_t ticket = 0;
-
-  explicit element(int i) noexcept : id(i), ticket(take_ticket()) {}
-  element(const element& other) : id(other.id) {
-    tick();
-    ticket = take_ticket();
-  }
-  element(element&& other) noexcept(!MoveThrows) : id(other.id) {
-    if constexpr (MoveThrows) {
-      tick();
-    }
-    other.id = kMovedFrom;
-    ticket = take_ticket();
-  }
-  element& operator=(const element& other) {
-    tick();
-    id = other.id;
-    return *this;
-  }
-  element& operator=(element&& other) noexcept(!MoveThrows) {
-    if constexpr (MoveThrows) {
-      tick();
-    }
-    const int taken = other.id;
-    other.id = kMovedFrom;
-    id = taken;
-    return *this;
-  }
-  // The shell a relocation leaves behind is not an element any more, so only
-  // the end of a real one calls back.
-  ~element() {
-    give_back(ticket);
-    if (id != kMovedFrom && g_on_end != nullptr) {
-      g_on_end(id);
-    }
-  }
-};
+using namespace sweep;  // NOLINT(google-build-using-namespace)
 
 template <bool M>
 int id_of(const element<M>& e) {
@@ -241,7 +162,9 @@ template <typename T, std::size_t N, typename L>
 struct is_heap<metl::fixed_priority_queue<T, N, L>> : std::true_type {};
 
 // A map whose key is an element copies it when it relocates, the key being
-// const, so real elements end where nothing is removed. No callback there.
+// const, so a real element, with a callback, ends where nothing is removed. It
+// finds the map half way through in a swap, and in flat_map also while a tail
+// shifts by one (#820). No callback there; everywhere else as for the others.
 template <typename C>
 struct relocates_by_copy : std::false_type {};
 template <bool M, typename V, std::size_t N, typename L>
@@ -249,7 +172,13 @@ struct relocates_by_copy<metl::flat_map<element<M>, V, N, L>> : std::true_type {
 template <bool M, typename V, std::size_t N, typename H, typename E>
 struct relocates_by_copy<metl::static_unordered_map<element<M>, V, N, H, E>> : std::true_type {};
 
-enum class kind { removes, relocates };
+template <typename C>
+struct is_flat_map : std::false_type {};
+template <typename K, typename V, std::size_t N, typename L>
+struct is_flat_map<metl::flat_map<K, V, N, L>> : std::true_type {};
+
+// `shifts` removes too, except that flat_map relocates its tail for it.
+enum class kind { removes, shifts, relocates };
 
 // Runs `operation(a, b)` on containers of five and three elements with the
 // n-th step throwing, for every n until it gets through.
@@ -308,12 +237,13 @@ void sweep_with(const char* container, const char* name, void (*callback)(int), 
 
 template <typename C, typename Operation>
 void sweep(const char* container, const char* name, kind what, Operation operation) {
-  if constexpr (relocates_by_copy<C>::value) {
+  const bool half_way = what == kind::relocates || (what == kind::shifts && is_flat_map<C>::value);
+  if (relocates_by_copy<C>::value && half_way) {
     sweep_with<C>(container, name, nullptr, operation);
-  } else {
-    sweep_with<C>(container, name, &on_end<C, true>, operation);
-    sweep_with<C>(container, name, what == kind::removes ? &on_end<C, false> : nullptr, operation);
+    return;
   }
+  sweep_with<C>(container, name, &on_end<C, true>, operation);
+  sweep_with<C>(container, name, what != kind::relocates ? &on_end<C, false> : nullptr, operation);
 }
 
 template <typename C>
@@ -329,12 +259,12 @@ void sweep_all(const char* name) {
   });
   sweep<C>(name, "clear", kind::removes, [](C& a, C&) { a.clear(); });
   sweep<C>(
-      name, "insert first", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) { add(a, 5); });
-  sweep<C>(name, "insert middle", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) {
+      name, "insert first", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) { add(a, 5); });
+  sweep<C>(name, "insert middle", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) {
     add(a, 25);
   });
   sweep<C>(
-      name, "insert last", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) { add(a, 99); });
+      name, "insert last", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) { add(a, 99); });
   if constexpr (is_heap<C>::value) {
     sweep<C>(name, "pop", kind::relocates, [](C& a, C&) { a.pop(); });
     sweep<C>(name, "erase_if", kind::removes, [](C& a, C&) {
@@ -347,15 +277,24 @@ void sweep_all(const char* name) {
     sweep<C>(name, "insert present", is_heap<C>::value ? kind::relocates : kind::removes, [](C& a, C&) {
       add(a, 30);
     });
-    sweep<C>(name, "erase first", kind::removes, [](C& a, C&) { (void)a.erase(a.begin()); });
-    sweep<C>(name, "erase key", kind::removes, [](C& a, C&) { (void)a.erase(typename C::key_type(30)); });
-    sweep<C>(name, "churn", kind::removes, [](C& a, C&) {
+    sweep<C>(name, "erase first", kind::shifts, [](C& a, C&) { (void)a.erase(a.begin()); });
+    sweep<C>(name, "erase key", kind::shifts, [](C& a, C&) { (void)a.erase(typename C::key_type(30)); });
+    sweep<C>(name, "churn", kind::shifts, [](C& a, C&) {
       for (int id = 0; id < 12; ++id) {
         add(a, 200 + id);
         (void)a.erase(typename C::key_type(200 + id));
       }
     });
-    sweep<C>(name, "erase_if", kind::removes, [](C& a, C&) {
+    // Three tombstones, one more than an unordered table of this size keeps: the
+    // insert rebuilds it in place, when no move can throw. The churn above
+    // takes the same slot again and never gets there.
+    sweep<C>(name, "insert after erasing three", kind::relocates, [](C& a, C&) {
+      for (const int id : {1, 3, 5}) {
+        (void)a.erase(typename C::key_type(id * 10));
+      }
+      add(a, 25);
+    });
+    sweep<C>(name, "erase_if", kind::shifts, [](C& a, C&) {
       (void)metl::erase_if(a, [](const auto& e) {
         tick();
         return id_of(key_of(e, 0)) % 20 == 0;

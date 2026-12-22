@@ -156,7 +156,7 @@ if(METL_BUILD_TESTS)
     containers/static_unordered_map_emplace containers/lookup_table
     containers/recoverable_api containers/fixed_priority_queue containers/sequence_queries
     containers/operation_count containers/alias_insert containers/unordered_erase_iteration
-    containers/throwing_element containers/invariant_sweep containers/array_storage containers/self_range containers/sequence_reentrancy
+    containers/throwing_element containers/invariant_sweep containers/sequence_sweep containers/array_storage containers/self_range containers/sequence_reentrancy
     containers/recoverable_unchanged
     containers/contract_edges containers/associative_erase_iterator containers/container_edges
     containers/associative_find
@@ -176,10 +176,11 @@ if(METL_BUILD_TESTS)
     memory/object_pool memory/allocator_overflow
     memory/arena_throwing_ctor memory/object_pool_foreign_ptr
     memory/handle_pool memory/handle_pool_constant_init memory/pool_reentrancy
+    memory/pool_sweep
     memory/pool_trivial_destructor
     # sync/
     sync/spsc_queue sync/atomic_ref sync/atomic_ref_rmw sync/atomic_handle sync/wait
-    sync/spsc_queue_cached_index sync/lock sync/mpmc_queue sync/mpmc_queue_retry sync/irq_masking sync/irq_lock_unprivileged
+    sync/spsc_queue_cached_index sync/lock sync/mpmc_queue sync/mpmc_queue_retry sync/queue_copy_sweep sync/irq_masking sync/irq_lock_unprivileged
     sync/spsc_byte_ring sync/spsc_byte_ring_overcommit sync/audit_regressions sync/guarded_regressions
     sync/tick_extender sync/tick_extender_irq sync/index_distance sync/once_flag sync/once_flag_irq
     # vocab/
@@ -191,7 +192,7 @@ if(METL_BUILD_TESTS)
     vocab/callable_reference_return vocab/vocab_std_parity vocab/vocab_constant_init
     vocab/intrusive_ptr vocab/intrusive_ptr_atomic vocab/intrusive_ptr_contract vocab/intrusive_ptr_alias vocab/scope_exit vocab/type_traits
     vocab/emplace_self_alias vocab/vocab_assignment vocab/versioned_handle vocab/expected_reentrancy
-    vocab/vocab_assert_trips vocab/expected_assert_trips
+    vocab/vocab_assert_trips vocab/expected_assert_trips vocab/engaged_sweep vocab/callable_sweep
     vocab/optional_state_pairs vocab/expected_state_pairs
     vocab/fixed_function_state_pairs vocab/intrusive_ptr_state_pairs
     # bits/
@@ -199,7 +200,7 @@ if(METL_BUILD_TESTS)
     bits/hash_unique_repr bits/hash_by_value bits/endian bits/mmio bits/mmio_regression bits/register_access
     bits/crc_table_equivalence bits/format bits/parse bits/bitset
     # control/
-    control/r1_forms control/fsm control/fsm_reentrancy control/event_dispatcher control/event_dispatcher_reentrancy
+    control/r1_forms control/fsm control/fsm_reentrancy control/event_dispatcher control/event_dispatcher_reentrancy control/event_dispatcher_sweep
     control/coro_protothread control/coro_protothread_nested_switch control/coro_scheduler control/coro_scheduler_reentrancy
     control/coro_stepper control/coro_deadline_scheduler control/control_contracts
     control/intrusive_scheduler control/immovable

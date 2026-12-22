@@ -397,14 +397,16 @@ class ring_core
     if (this == &other) {
       return;
     }
-    const size_type common = (size_ < other.size_) ? size_ : other.size_;
     using std::swap;
-    for (size_type i = 0; i < common; ++i) {
+    // Both sizes are read again each time: the temporary a swap may use has a
+    // destructor, and that may remove elements.
+    for (size_type i = 0; i < size_ && i < other.size_; ++i) {
       swap(at(i), other.at(i));
     }
     if (size_ != other.size_) {
       ring_core& shorter = (size_ < other.size_) ? *this : other;
       ring_core& longer = (size_ < other.size_) ? other : *this;
+      const size_type common = shorter.size_;
       // emplace_back counts each element into `shorter` as soon as it exists,
       // so a throwing move leaves each ring owning exactly what it holds.
       for (size_type i = common; i < longer.size_; ++i) {

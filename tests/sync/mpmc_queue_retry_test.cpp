@@ -15,6 +15,11 @@
 // test then checks the outcome, not only that the line ran: both elements are
 // stored once, in ticket order, and the interrupted operation went round its
 // loop a second time.
+//
+// There are two such points in each operation. The other one is between the
+// sequence and the claim: the slot was still free when its sequence was read,
+// and the claim itself, a compare-and-swap, finds the ticket taken. That branch
+// too was left to the threaded tests, and one CI coverage run missed it.
 
 // Needs a lock-free compare-and-swap, which ARMv6-M lacks: on Cortex-M0 the
 // capability gate must reject it (tools/run_qemu_tests.py).
@@ -51,8 +56,8 @@ void race_point(const char* side) noexcept {
   if (g_points != 1) {
     return;
   }
-  // The intruder: a whole operation between the interrupted one's two loads.
-  if (std::strcmp(side, "push") == 0) {
+  // The intruder: a whole operation at that point of the interrupted one.
+  if (std::strncmp(side, "push", 4) == 0) {
     g_intruder_ok = g_queue.try_push(100);
   } else {
     g_intruder_ok = g_queue.try_pop(g_intruder_value);
@@ -66,13 +71,13 @@ void arm(const char* side) {
   g_intruder_value = 0;
 }
 
-void producer_retries(queue_type& queue) {
-  arm("push");
+void producer_retries(queue_type& queue, const char* point) {
+  arm(point);
   CHECK(queue.try_push(1));
   g_armed = nullptr;
   CHECK(g_intruder_ok);
   // Interrupted push, intruder's push, interrupted push again after re-reading
-  // the ticket: three points. Without the retry it would be two.
+  // the ticket: three passes of the armed point. Without the retry it would be two.
   CHECK_EQ(g_points, 3);
   int first = 0;
   int second = 0;
@@ -84,10 +89,10 @@ void producer_retries(queue_type& queue) {
   CHECK(!queue.try_pop(none));
 }
 
-void consumer_retries(queue_type& queue) {
+void consumer_retries(queue_type& queue, const char* point) {
   CHECK(queue.try_push(10));
   CHECK(queue.try_push(20));
-  arm("pop");
+  arm(point);
   int out = 0;
   CHECK(queue.try_pop(out));
   g_armed = nullptr;
@@ -105,8 +110,10 @@ int main() {
   // Several rounds, so the tickets wrap the four slots and the retries are
   // checked on a slot whose sequence has gone round more than once.
   for (int round = 0; round < 6; ++round) {
-    producer_retries(g_queue);
-    consumer_retries(g_queue);
+    producer_retries(g_queue, "push");
+    consumer_retries(g_queue, "pop");
+    producer_retries(g_queue, "push_claim");
+    consumer_retries(g_queue, "pop_claim");
   }
   return metl_test::exit_code();
 }

@@ -13,12 +13,13 @@
 #include <type_traits>
 #include <utility>
 
-// Where a producer has read its ticket and not yet its slot's sequence (and the
-// same for a consumer): another producer or consumer can finish a whole
-// operation there, which is the only way to reach the retry branches. Empty, so
-// it adds no code. tests/sync/mpmc_queue_retry_test.cpp defines it before
-// including this header to run that operation at this point and reach both
-// branches on every run (#622). An internal test seam, not configuration.
+// The two points where another producer can finish a whole operation inside this
+// one, which is the only way to reach the retry branches: after the ticket is
+// read and before the slot's sequence is, and between the sequence and the claim
+// (`_claim`). The same two for a consumer. Empty, so it adds no code.
+// tests/sync/mpmc_queue_retry_test.cpp defines it before including this header,
+// to run that operation there and reach every retry on every run (#622). An
+// internal test seam, not configuration.
 #ifndef METL_DETAIL_MPMC_RACE_POINT
 #define METL_DETAIL_MPMC_RACE_POINT(side) static_cast<void>(0)
 #endif
@@ -219,6 +220,7 @@ class mpmc_queue {
       const int difference = detail::compare_tickets(sequence, pos + 1);
 
       if (difference == 0) {
+        METL_DETAIL_MPMC_RACE_POINT(pop_claim);
         if (dequeue_pos_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) {
           break;
         }
@@ -292,6 +294,7 @@ class mpmc_queue {
 
       if (difference == 0) {
         // The slot is waiting for exactly this ticket; claim the ticket.
+        METL_DETAIL_MPMC_RACE_POINT(push_claim);
         if (enqueue_pos_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) {
           break;
         }
