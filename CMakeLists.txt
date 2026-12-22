@@ -159,7 +159,7 @@ if(METL_BUILD_TESTS)
     containers/throwing_element containers/invariant_sweep containers/sequence_sweep containers/array_storage containers/self_range containers/sequence_reentrancy
     containers/recoverable_unchanged
     containers/contract_edges containers/associative_erase_iterator containers/container_edges
-    containers/associative_find
+    containers/associative_find containers/associative_erase_key
     containers/associative_insert_result
     containers/associative_read_only_key
     containers/associative_read_only_map
