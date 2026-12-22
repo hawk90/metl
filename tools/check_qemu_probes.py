@@ -166,6 +166,9 @@ CANARY_BYTES = 1024
 # scheduler_run_once_4 18670 -> 19758 and _16 119578 -> 123738 on M3, M4 and
 # M7, 24523 -> 25675 and 159719 -> 163815 on Cortex-M0, over 64 rounds.
 # Disassembled with ARM GCC 14.2.rel1.
+# #801 (PR #804): static_unordered_map::clear() no longer writes the state of a
+# slot that holds nothing. static_unordered_map_lookup_walk 42677 -> 41019 on
+# M3, M4 and M7 and 57215 -> 54857 on Cortex-M0. Not disassembled.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
     "fixed_vector_fill_clear": 1620,
@@ -183,7 +186,7 @@ _V7M_COUNTS = {
     "scheduler_run_once_4": 19758,
     "spsc_byte_ring_write_read": 6540,
     "spsc_queue_push_pop": 2697,
-    "static_unordered_map_lookup_walk": 42677,
+    "static_unordered_map_lookup_walk": 41019,
 }
 INSTRUCTION_BUDGETS = {
     "cortex-m0": {
@@ -202,7 +205,7 @@ INSTRUCTION_BUDGETS = {
         "scheduler_run_once_4": 25675,
         "spsc_byte_ring_write_read": 8054,
         "spsc_queue_push_pop": 2952,
-        "static_unordered_map_lookup_walk": 57215,
+        "static_unordered_map_lookup_walk": 54857,
     },
     "cortex-m3": dict(_V7M_COUNTS, spsc_byte_ring_write_read=7052),
     "cortex-m4": dict(_V7M_COUNTS),

@@ -541,19 +541,20 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // Leaves `other` empty, also when a move throws part-way: the elements
   // already moved from no longer sit where their value belongs (#802).
   void take_elements_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
-#if !METL_NO_EXCEPTIONS
-    if constexpr (!std::is_nothrow_move_constructible_v<value_type>) {
+#if METL_NO_EXCEPTIONS
+    append_sorted_from(other);
+#else
+    if constexpr (std::is_nothrow_move_constructible_v<value_type>) {
+      append_sorted_from(other);
+    } else {
       try {
         append_sorted_from(other);
       } catch (...) {
         other.discard();
         throw;
       }
-      other.clear();
-      return;
     }
 #endif
-    append_sorted_from(other);
     other.clear();
   }
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {

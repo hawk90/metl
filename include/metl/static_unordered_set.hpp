@@ -556,19 +556,20 @@ class static_unordered_set
   // Leaves `other` empty, also when a move or the hasher throws part-way: the
   // elements already moved from no longer sit where their value belongs (#802).
   void take_elements_from(static_unordered_set& other) {
-#if !METL_NO_EXCEPTIONS
-    if constexpr (!(std::is_nothrow_move_constructible_v<value_type> && lookup_cannot_throw<key_type>)) {
+#if METL_NO_EXCEPTIONS
+    insert_elements_of(other);
+#else
+    if constexpr (std::is_nothrow_move_constructible_v<value_type> && lookup_cannot_throw<key_type>) {
+      insert_elements_of(other);
+    } else {
       try {
         insert_elements_of(other);
       } catch (...) {
         other.discard();
         throw;
       }
-      other.clear();
-      return;
     }
 #endif
-    insert_elements_of(other);
     other.clear();
   }
 

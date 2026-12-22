@@ -288,19 +288,20 @@ class fixed_priority_queue {
 
    private:
     void take_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
-#if !METL_NO_EXCEPTIONS
-      if constexpr (!std::is_nothrow_move_constructible_v<T>) {
+#if METL_NO_EXCEPTIONS
+      append_from(other);
+#else
+      if constexpr (std::is_nothrow_move_constructible_v<T>) {
+        append_from(other);
+      } else {
         try {
           append_from(other);
         } catch (...) {
           other.discard();
           throw;
         }
-        other.clear();
-        return;
       }
 #endif
-      append_from(other);
       other.clear();
     }
     void append_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {

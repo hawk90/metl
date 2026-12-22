@@ -381,7 +381,10 @@ void sweep_containers(const char* moves) {
   sweep_all<metl::flat_map<e, e, 8, less>>("flat_map<element, element>");
   sweep_all<metl::static_unordered_set<e, 8, hash, equal>>("static_unordered_set");
   sweep_all<metl::static_unordered_map<int, e, 8, hash, equal>>("static_unordered_map<int, element>");
+  // GCC 9 leaks the key when building the value beside it throws (#805).
+#if !defined(__GNUC__) || defined(__clang__) || __GNUC__ >= 10
   sweep_all<metl::static_unordered_map<e, e, 8, hash, equal>>("static_unordered_map<element, element>");
+#endif
   sweep_all<metl::fixed_priority_queue<e, 8, less>>("fixed_priority_queue");
 }
 
