@@ -637,7 +637,10 @@ if (const auto seq = metl::try_parse_uint<std::uint16_t>(field)) {
 ```
 
 Six functions in `try_`/asserting pairs, mirroring `format.hpp` exactly:
-`parse_uint`, `parse_int`, `parse_hex` and their `try_` forms.
+`parse_uint`, `parse_int`, `parse_hex` and their `try_` forms. Each `try_` form
+also takes a second span, set to what follows the number even when it is
+`out_of_range`, so one oversized field does not end a list:
+`try_parse_uint<std::uint16_t>(line, line)`.
 
 Five things that are decisions rather than omissions:
 

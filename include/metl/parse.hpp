@@ -150,16 +150,15 @@ struct digit_run {
 /// @p limit_tail (`limit % 10`), for the same measured reason as
 /// `parse_accumulator_t`: every caller's limit is a compile-time constant, but
 /// dividing it inside this function leaves the division in the image on a target
-/// with no divider. Callers compute both from `constexpr` locals (`try_parse_int`
-/// precomputes the positive and negative pair and selects one at run time), so
-/// the divide happens in the compiler.
+/// with no divider. Callers pass the constants of `parse_limits`
+/// (`try_parse_int` selects between the positive and the negative pair at run
+/// time), so the divide happens in the compiler.
 ///
 /// The test is `value > limit_head || (value == limit_head && digit >
 /// limit_tail)` rather than the tempting `value * 10 + digit > limit`, which
 /// cannot work: the product it needs to compare has already wrapped by the time
 /// the comparison runs. Digits keep being consumed after an overflow, so
-/// `consumed` covers the whole number; the public parsers report only
-/// `out_of_range` then, not where the number ended.
+/// `consumed` covers the whole number, and a caller can go on after it.
 template <typename Acc>
 constexpr digit_run<Acc> fold_decimal(span<const char> text, Acc limit_head, Acc limit_tail) noexcept {
   Acc value = 0;
@@ -212,6 +211,46 @@ constexpr parse_accumulator_t<T> negative_limit_of() noexcept {
   return static_cast<accumulator_t>(static_cast<accumulator_t>(std::numeric_limits<T>::max()) + 1);
 }
 
+/// What `fold_decimal` and `fold_hex` compare against for `T`, pre-divided. All
+/// `constexpr`, so the divide happens in the compiler and not in an ARMv6-M
+/// image that has no divide instruction. Constants, not a function around the
+/// fold: that changed what GCC inlines, and the probe image grew by 36 to 80
+/// bytes on Cortex-M0 and M4.
+template <typename T>
+struct parse_limits {
+  using accumulator_t = parse_accumulator_t<T>;
+  static constexpr auto positive = static_cast<accumulator_t>(std::numeric_limits<T>::max());
+  static constexpr accumulator_t head = positive / accumulator_t{10};
+  static constexpr accumulator_t tail = positive % accumulator_t{10};
+  /// No hex tail: the parsers assert that `T` is unsigned there, so the limit
+  /// ends in the hex digit F.
+  static constexpr accumulator_t hex_head = positive / accumulator_t{16};
+};
+
+/// The larger limit of a negative number. The two differ by one and must not be
+/// shared: that is what lets "-32768" parse as an int16_t.
+template <typename T>
+struct parse_negative_limits {
+  using accumulator_t = parse_accumulator_t<T>;
+  static constexpr accumulator_t limit = negative_limit_of<T>();
+  static constexpr accumulator_t head = limit / accumulator_t{10};
+  static constexpr accumulator_t tail = limit % accumulator_t{10};
+};
+
+/// The magnitude of an accepted number, with its sign.
+template <typename T>
+constexpr T signed_value(parse_accumulator_t<T> value, bool negative) noexcept {
+  if (!negative) {
+    return static_cast<T>(value);
+  }
+  // value is at most max()+1. Negating max() is fine; the extra one is the
+  // minimum, which is returned directly because -min() does not exist.
+  if (value == negative_limit_of<T>()) {
+    return std::numeric_limits<T>::min();
+  }
+  return static_cast<T>(-static_cast<T>(value));
+}
+
 }  // namespace detail
 
 // ---------------------------------------------------------------------------
@@ -242,17 +281,52 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_uint(span<co
   if (text.empty()) {
     return unexpected<parse_error>(parse_error::empty);
   }
-  // Both `constexpr`, so the divide happens in the compiler and not in an
-  // ARMv6-M image that has no divide instruction. See `fold_decimal`.
-  using accumulator_t = detail::parse_accumulator_t<T>;
-  constexpr auto limit = static_cast<accumulator_t>(std::numeric_limits<T>::max());
-  constexpr accumulator_t limit_head = limit / accumulator_t{10};
-  constexpr accumulator_t limit_tail = limit % accumulator_t{10};
-
-  const auto run = detail::fold_decimal(text, limit_head, limit_tail);
+  const auto run = detail::fold_decimal(text, detail::parse_limits<T>::head, detail::parse_limits<T>::tail);
   if (run.consumed == 0) {
     return unexpected<parse_error>(parse_error::not_a_number);
   }
+  if (run.overflowed) {
+    return unexpected<parse_error>(parse_error::out_of_range);
+  }
+  return parsed<T>{static_cast<T>(run.value), text.subspan(run.consumed)};
+}
+
+/// @brief `try_parse_uint`, and where the number ended, whatever the result.
+/// @param text Characters to read.
+/// @param[out] rest What is left of @p text: after the digits of a number, one
+///        that is `out_of_range` included; all of @p text on `empty` and
+///        `not_a_number`. May be the span passed as @p text.
+/// @return As `try_parse_uint(text)`.
+///
+/// For a list, where one number that does not fit should not end the reading:
+///
+///     while (!line.empty()) {
+///       const auto field = metl::try_parse_uint<std::uint16_t>(line, line);
+///       if (!field && field.error() != metl::parse_error::out_of_range) {
+///         break;  // not a number: `line` still starts at it
+///       }
+///       // ... use *field, or note the oversized one ...
+///       line = line.empty() ? line : line.subspan(1);  // the separator
+///     }
+template <typename T>
+METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_uint(span<const char> text,
+                                                                         span<const char>& rest) noexcept {
+  static_assert(detail::is_plain_integer_v<T>,
+                "try_parse_uint produces an integer: bool and the character types are excluded "
+                "because reading them as numbers is almost never what was meant");
+  static_assert(std::is_unsigned_v<T>,
+                "try_parse_uint produces an UNSIGNED value and rejects a leading '-'. Use "
+                "try_parse_int for a field that may be negative");
+  if (text.empty()) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::empty);
+  }
+  const auto run = detail::fold_decimal(text, detail::parse_limits<T>::head, detail::parse_limits<T>::tail);
+  if (run.consumed == 0) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::not_a_number);
+  }
+  rest = text.subspan(run.consumed);
   if (run.overflowed) {
     return unexpected<parse_error>(parse_error::out_of_range);
   }
@@ -305,19 +379,11 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<con
   const bool negative = text[0] == '-';
   const span<const char> digits = negative ? text.subspan(std::size_t{1}) : text;
 
-  // Four `constexpr` constants and a runtime select between them, rather than a
-  // runtime divide. The two limits differ by one and must not be shared: the
-  // negative range is larger, which is what lets "-32768" parse as an int16_t.
-  using accumulator_t = detail::parse_accumulator_t<T>;
-  constexpr auto positive_limit = static_cast<accumulator_t>(std::numeric_limits<T>::max());
-  constexpr accumulator_t negative_limit = detail::negative_limit_of<T>();
-  constexpr accumulator_t positive_head = positive_limit / accumulator_t{10};
-  constexpr accumulator_t positive_tail = positive_limit % accumulator_t{10};
-  constexpr accumulator_t negative_head = negative_limit / accumulator_t{10};
-  constexpr accumulator_t negative_tail = negative_limit % accumulator_t{10};
-  const accumulator_t limit_head = negative ? negative_head : positive_head;
-  const accumulator_t limit_tail = negative ? negative_tail : positive_tail;
-
+  // A runtime select between constants, rather than a runtime divide.
+  using positive_t = detail::parse_limits<T>;
+  using negative_t = detail::parse_negative_limits<T>;
+  const auto limit_head = negative ? negative_t::head : positive_t::head;
+  const auto limit_tail = negative ? negative_t::tail : positive_t::tail;
   const auto run = detail::fold_decimal(digits, limit_head, limit_tail);
   if (run.consumed == 0) {
     return unexpected<parse_error>(parse_error::not_a_number);
@@ -327,15 +393,47 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<con
   }
 
   const span<const char> tail = digits.subspan(run.consumed);
-  if (!negative) {
-    return parsed<T>{static_cast<T>(run.value), tail};
+  return parsed<T>{detail::signed_value<T>(run.value, negative), tail};
+}
+
+/// @brief `try_parse_int`, and where the number ended, whatever the result.
+/// @param text Characters to read.
+/// @param[out] rest As for `try_parse_uint(text, rest)`. A `-` with no digit
+///        after it is `not_a_number`, so @p rest still starts at the `-`.
+/// @return As `try_parse_int(text)`.
+template <typename T>
+METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<const char> text,
+                                                                        span<const char>& rest) noexcept {
+  static_assert(detail::is_plain_integer_v<T>,
+                "try_parse_int produces an integer: bool and the character types are excluded "
+                "because reading them as numbers is almost never what was meant");
+  static_assert(std::is_signed_v<T>,
+                "try_parse_int produces a SIGNED value. Use try_parse_uint for an unsigned "
+                "field, so that a leading '-' is refused rather than wrapped");
+  if (text.empty()) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::empty);
   }
-  // run.value is at most max()+1. Negating max() is fine; the extra one is the
-  // minimum, which is returned directly because -min() does not exist.
-  if (run.value == negative_limit) {
-    return parsed<T>{std::numeric_limits<T>::min(), tail};
+  const bool negative = text[0] == '-';
+  const span<const char> digits = negative ? text.subspan(std::size_t{1}) : text;
+
+  // A runtime select between constants, rather than a runtime divide.
+  using positive_t = detail::parse_limits<T>;
+  using negative_t = detail::parse_negative_limits<T>;
+  const auto limit_head = negative ? negative_t::head : positive_t::head;
+  const auto limit_tail = negative ? negative_t::tail : positive_t::tail;
+  const auto run = detail::fold_decimal(digits, limit_head, limit_tail);
+  if (run.consumed == 0) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::not_a_number);
   }
-  return parsed<T>{static_cast<T>(-static_cast<T>(run.value)), tail};
+  rest = digits.subspan(run.consumed);
+  if (run.overflowed) {
+    return unexpected<parse_error>(parse_error::out_of_range);
+  }
+
+  const span<const char> tail = digits.subspan(run.consumed);
+  return parsed<T>{detail::signed_value<T>(run.value, negative), tail};
 }
 
 /// @brief Read a signed decimal number from the front of @p text.
@@ -378,15 +476,39 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_hex(span<con
   if (text.empty()) {
     return unexpected<parse_error>(parse_error::empty);
   }
-  using accumulator_t = detail::parse_accumulator_t<T>;
-  constexpr auto limit = static_cast<accumulator_t>(std::numeric_limits<T>::max());
-  // No tail: T is unsigned (asserted above), so `limit` ends in hex F.
-  constexpr accumulator_t limit_head = limit / accumulator_t{16};
-
-  const auto run = detail::fold_hex(text, limit_head);
+  const auto run = detail::fold_hex(text, detail::parse_limits<T>::hex_head);
   if (run.consumed == 0) {
     return unexpected<parse_error>(parse_error::not_a_number);
   }
+  if (run.overflowed) {
+    return unexpected<parse_error>(parse_error::out_of_range);
+  }
+  return parsed<T>{static_cast<T>(run.value), text.subspan(run.consumed)};
+}
+
+/// @brief `try_parse_hex`, and where the number ended, whatever the result.
+/// @param text Characters to read.
+/// @param[out] rest As for `try_parse_uint(text, rest)`.
+/// @return As `try_parse_hex(text)`.
+template <typename T>
+METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_hex(span<const char> text,
+                                                                        span<const char>& rest) noexcept {
+  static_assert(detail::is_plain_integer_v<T>,
+                "try_parse_hex produces an integer: bool and the character types are excluded "
+                "because reading them as numbers is almost never what was meant");
+  static_assert(std::is_unsigned_v<T>,
+                "try_parse_hex produces an UNSIGNED value; a hex field is a bit pattern. Cast "
+                "to the signed type whose width you actually mean");
+  if (text.empty()) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::empty);
+  }
+  const auto run = detail::fold_hex(text, detail::parse_limits<T>::hex_head);
+  if (run.consumed == 0) {
+    rest = text;
+    return unexpected<parse_error>(parse_error::not_a_number);
+  }
+  rest = text.subspan(run.consumed);
   if (run.overflowed) {
     return unexpected<parse_error>(parse_error::out_of_range);
   }
