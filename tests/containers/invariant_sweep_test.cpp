@@ -285,6 +285,15 @@ void sweep_all(const char* name) {
         (void)a.erase(typename C::key_type(200 + id));
       }
     });
+    // Three tombstones, one more than an unordered table of this size keeps: the
+    // insert rebuilds it in place, when no move can throw. The churn above
+    // takes the same slot again and never gets there.
+    sweep<C>(name, "insert after erasing three", kind::relocates, [](C& a, C&) {
+      for (const int id : {1, 3, 5}) {
+        (void)a.erase(typename C::key_type(id * 10));
+      }
+      add(a, 25);
+    });
     sweep<C>(name, "erase_if", kind::shifts, [](C& a, C&) {
       (void)metl::erase_if(a, [](const auto& e) {
         tick();
