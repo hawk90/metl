@@ -54,6 +54,16 @@
 /// reclaimed. A hasher that
 /// throws during the rebuild empties the table and propagates.
 ///
+/// @par Destructors that use the map
+/// The rebuild and `swap` relocate elements: each is built in its new slot, then
+/// the original is destroyed. The key is const, so it is always copied, and so is
+/// a `T` without a move constructor. The original of a copy is a complete object,
+/// and its destructor runs while the table is half way through. **Such a
+/// destructor must not use the map, not even to look**: in `swap` it can find a
+/// destroyed element or destroy one twice, and in a rebuild the elements not yet
+/// placed are missing (#820). `erase`, `erase_if` and `clear` relocate nothing,
+/// so there a destructor may look up and erase, but not insert.
+///
 /// @par Iterator invalidation
 /// The open-addressing rule (`absl::flat_hash_map`, `boost::unordered_flat_map`):
 /// **`erase` invalidates only iterators, pointers and references to the erased

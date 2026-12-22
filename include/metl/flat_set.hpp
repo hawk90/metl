@@ -65,6 +65,15 @@ METL_DETAIL_ABI_BEGIN
 /// everything on insert and erase; this is the narrower rule the storage
 /// gives.)
 ///
+/// @par Destructors that use the set
+/// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is moved to
+/// its new slot, then the original is destroyed. A `Key` without a move
+/// constructor is copied instead, so the original is a complete object, and its
+/// destructor runs while the set is half way through. **Such a destructor must
+/// not use the set, not even to look**: it can find a destroyed element, and
+/// erasing can destroy one twice or stop at METL_HARDEN (#820). A `Key` whose
+/// move leaves the source with nothing to do is not affected.
+///
 /// @tparam Key Element/key type used for ordering and lookup.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
 /// @tparam Compare Strict-weak-ordering comparator (transparent comparators enable
@@ -454,7 +463,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @note An element's destructor may erase from this container, but must not
   ///       insert into it: clear() and the destructor destroy each element in
   ///       place, and an insert would build into the slot being destroyed.
-  ///       `erase` does allow it (see erase_at).
+  ///       `erase` does allow it. For a `Key` that is copied when it is
+  ///       relocated, see "Destructors that use the set" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()

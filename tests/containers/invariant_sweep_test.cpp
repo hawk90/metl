@@ -165,6 +165,8 @@ struct is_heap<metl::fixed_priority_queue<T, N, L>> : std::true_type {};
 // const, so a real element, with a callback, ends where nothing is removed. It
 // finds the map half way through in a swap, and in flat_map also while a tail
 // shifts by one (#820). No callback there; everywhere else as for the others.
+// The headers rule that use out, for any element that relocating copies; the
+// other elements here have a move.
 template <typename C>
 struct relocates_by_copy : std::false_type {};
 template <bool M, typename V, std::size_t N, typename L>

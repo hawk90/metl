@@ -51,6 +51,15 @@
 /// by `bucket_count` probes, only misses get slower under churn. A hasher that
 /// throws during the rebuild empties the table and propagates.
 ///
+/// @par Destructors that use the set
+/// The rebuild and `swap` relocate elements: each is moved to its new slot, then
+/// the original is destroyed. A `Key` without a move constructor is copied
+/// instead, so the original is a complete object, and its destructor runs while
+/// the table is half way through. **Such a destructor must not use the set**:
+/// `size()` and the elements it finds do not agree then (#820). `erase`,
+/// `erase_if` and `clear` relocate nothing, so there a destructor may look up and
+/// erase, but not insert.
+///
 /// @par Iterator invalidation
 /// As in `static_unordered_map`: **`erase` invalidates only the erased element**,
 /// so erasing while iterating visits every element; **inserting a new key may
