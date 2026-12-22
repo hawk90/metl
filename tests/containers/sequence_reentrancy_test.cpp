@@ -99,6 +99,43 @@ void fixed_vector_reentrancy() {
   CHECK_EQ(v.size(), 0u);  // not SIZE_MAX
 }
 
+// erase() returns a position in the vector as its destructors left it (#795).
+struct clearing_item {
+  int id;
+  metl::fixed_vector<clearing_item, 4>* clears;
+  explicit clearing_item(int i, metl::fixed_vector<clearing_item, 4>* owner = nullptr)
+      : id(i), clears(owner) {}
+  clearing_item(const clearing_item&) = default;
+  clearing_item& operator=(const clearing_item&) = default;
+  ~clearing_item() {
+    if (clears != nullptr) {
+      clears->clear();
+    }
+  }
+};
+
+void fixed_vector_erase_position() {
+  for (const bool range : {false, true}) {
+    metl::fixed_vector<clearing_item, 4> v;
+    v.emplace_back(0);
+    v.emplace_back(1);
+    v.emplace_back(2, &v);
+    const auto pos = range ? v.erase(v.begin() + 1, v.end()) : v.erase(v.begin() + 2);
+    CHECK_EQ(v.size(), 0u);
+    CHECK(pos == v.end());
+  }
+  for (const bool range : {false, true}) {
+    // Control: an element follows, and its position is returned.
+    metl::fixed_vector<clearing_item, 4> v;
+    v.emplace_back(0);
+    v.emplace_back(1);
+    v.emplace_back(2);
+    const auto pos = range ? v.erase(v.begin(), v.begin() + 2) : v.erase(v.begin() + 1);
+    CHECK(pos == v.begin() + (range ? 0 : 1));
+    CHECK_EQ(pos->id, 2);
+  }
+}
+
 // --- ring_buffer / fixed_deque / fixed_queue -------------------------
 
 struct ring_item;
@@ -218,6 +255,7 @@ void ring_family_reentrancy() {
 
 int main() {
   fixed_vector_reentrancy();
+  fixed_vector_erase_position();
   ring_family_reentrancy();
   return metl_test::exit_code();
 }

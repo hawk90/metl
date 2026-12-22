@@ -545,7 +545,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   }
 
   /// Removes the element at `pos`, shifting later elements left.
-  /// @return Iterator to the element after the erased one.
+  /// @return Iterator to the element after the erased one; end() if the
+  ///         destructor it ran left no element there.
   /// @pre `pos` in [begin(), end()); asserts otherwise.
   iterator erase(const_iterator pos) noexcept(std::is_nothrow_move_assignable_v<T>) {
     METL_HARDEN(pos >= begin() && pos < end());
@@ -557,11 +558,12 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     --size_;  // shrink first, as in pop_back
     destroy_element(size_);
     asan_poison_tail_();
-    return begin() + index;
+    return position_after_erase(index);
   }
 
   /// Removes the elements in [first, last), shifting later elements left.
-  /// @return Iterator to the element after the last erased one.
+  /// @return Iterator to the element after the last erased one; end() if a
+  ///         destructor it ran left no element there.
   /// @pre `begin() <= first <= last <= end()`; asserts otherwise.
   iterator erase(const_iterator first, const_iterator last) noexcept(std::is_nothrow_move_assignable_v<T>) {
     METL_HARDEN(first >= begin() && last <= end() && first <= last);
@@ -581,7 +583,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       destroy_element(i);
     }
     asan_poison_tail_();
-    return begin() + first_index;
+    return position_after_erase(first_index);
   }
 
   /// Resizes to `n` elements if `n` fits, default-constructing or removing from the back.
@@ -779,6 +781,16 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       (void)first;
       (void)last;
       return false;
+    }
+  }
+
+  // A destructor run by an erase may have removed more; never past the end. A
+  // trivial destructor cannot, and pays nothing.
+  iterator position_after_erase(size_type index) noexcept {
+    if constexpr (std::is_trivially_destructible_v<T>) {
+      return begin() + index;
+    } else {
+      return begin() + (index < size_ ? index : size_);
     }
   }
 
