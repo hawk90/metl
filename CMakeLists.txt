@@ -180,7 +180,7 @@ if(METL_BUILD_TESTS)
     memory/pool_trivial_destructor
     # sync/
     sync/spsc_queue sync/atomic_ref sync/atomic_ref_rmw sync/atomic_handle sync/wait
-    sync/spsc_queue_cached_index sync/lock sync/mpmc_queue sync/mpmc_queue_retry sync/irq_masking sync/irq_lock_unprivileged
+    sync/spsc_queue_cached_index sync/lock sync/mpmc_queue sync/mpmc_queue_retry sync/queue_copy_sweep sync/irq_masking sync/irq_lock_unprivileged
     sync/spsc_byte_ring sync/spsc_byte_ring_overcommit sync/audit_regressions sync/guarded_regressions
     sync/tick_extender sync/tick_extender_irq sync/index_distance sync/once_flag sync/once_flag_irq
     # vocab/
