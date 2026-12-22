@@ -277,8 +277,9 @@ Configuration
   standard (`-std`): some types change their members or inline functions under
   C++20. The hardening level and the exception mode are also part of every
   METL symbol's namespace ([`detail/abi.hpp`](include/metl/detail/abi.hpp)), so
-  a library and an application that disagree on them and share a METL type
-  fail to link instead of running each other's checks.
+  a library function that takes a METL type fails to link into an application
+  that disagrees on them, instead of running the other's checks. One that only
+  returns a METL type still links, so build both sides alike.
 - [`assert.hpp`](include/metl/assert.hpp) — `set_assert_handler`, to log or
   record a failed check before the unconditional `abort()`.
 

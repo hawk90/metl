@@ -1,0 +1,1 @@
+- The ABI documentation no longer promises a link error for a function that only returns a METL type, or takes one inside another struct: those link across configurations (#796).

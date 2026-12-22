@@ -37,8 +37,9 @@
 // template functions (which checks compile in; 35 sites differ with and without
 // exceptions). Since 2.0 the ABI tag (<metl/detail/abi.hpp>, #344) puts each
 // configuration's code under its own namespace, so translation units built at
-// different levels keep their own checks, and a function that passes a METL
-// type between two of them fails to link instead of running the other's code.
+// different levels keep their own checks, and a function that takes a METL type
+// from the other fails to link instead of running the other's code. One that
+// only returns a METL type still links (<metl/detail/abi.hpp> says why).
 // Set the level once, project-wide, all the same: a program that links two
 // configurations carries two copies of what both use.
 //
