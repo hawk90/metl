@@ -336,11 +336,18 @@ class fixed_priority_queue {
 #endif
   }
 
+  /// True if `b` comes out before `a`. The elements are passed as const, as
+  /// comparator_cannot_throw asks about them: a comparator can take non-const
+  /// arguments in an overload that throws, out of a noexcept pop() (#794).
+  METL_NODISCARD bool outranked(const T& a, const T& b) noexcept(comparator_cannot_throw) {
+    return static_cast<bool>(compare()(a, b));
+  }
+
   /// Move the element at `index` toward the root until its parent outranks it.
   void sift_up(size_type index) {
     while (index > 0) {
       const size_type parent = (index - 1) / 2;
-      if (!compare()(elements()[parent], elements()[index])) {
+      if (!outranked(elements()[parent], elements()[index])) {
         return;  // parent already outranks the child: done
       }
       swap_slots(parent, index);
@@ -358,10 +365,10 @@ class fixed_priority_queue {
       }
       const size_type right = left + 1;
       size_type best = left;
-      if (right < count && compare()(elements()[left], elements()[right])) {
+      if (right < count && outranked(elements()[left], elements()[right])) {
         best = right;
       }
-      if (!compare()(elements()[index], elements()[best])) {
+      if (!outranked(elements()[index], elements()[best])) {
         return;  // already outranks the better child: done
       }
       swap_slots(index, best);

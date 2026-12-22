@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <utility>
 
 #include <metl/detail/ring_core.hpp>
@@ -155,6 +156,123 @@ struct throwing_int_less {
     return a < b;
   }
 };
+
+// Functors whose overloads differ in what they throw (#794). Every lookup calls
+// the const overload on const arguments, and its noexcept must be about that
+// call: asking about another one turned a throw into std::terminate.
+bool g_overload_throws = false;
+void overload_tick() {
+  if (g_overload_throws) {
+    throw 1;
+  }
+}
+// The const call operator throws; the other one says it cannot.
+struct const_call_throws {
+  bool operator()(int a, int b) noexcept { return a < b; }
+  bool operator()(int a, int b) const {
+    overload_tick();
+    return a < b;
+  }
+};
+// The opposite: only the call operator no lookup uses can throw.
+struct mutable_call_throws {
+  bool operator()(int a, int b) {
+    overload_tick();
+    return a < b;
+  }
+  bool operator()(int a, int b) const noexcept { return a < b; }
+};
+// Only a call on non-const arguments throws.
+struct mutable_args_throw {
+  bool operator()(const int& a, const int& b) const noexcept { return a < b; }
+  template <typename A, typename B>
+  bool operator()(A& a, B& b) const {
+    overload_tick();
+    return a < b;
+  }
+};
+struct const_hash_throws {
+  std::size_t operator()(int k) noexcept { return static_cast<std::size_t>(k); }
+  std::size_t operator()(int k) const {
+    overload_tick();
+    return static_cast<std::size_t>(k);
+  }
+};
+struct const_equal_throws {
+  bool operator()(int a, int b) noexcept { return a == b; }
+  bool operator()(int a, int b) const {
+    overload_tick();
+    return a == b;
+  }
+};
+
+// Runs `f` with the overloads armed; returns whether it threw.
+template <typename F>
+bool overload_threw(F f) {
+  g_overload_throws = true;
+  bool threw = false;
+  try {
+    f();
+  } catch (int) {
+    threw = true;
+  }
+  g_overload_throws = false;
+  return threw;
+}
+
+// contains, find and erase of `c`, which holds the key 3: each is noexcept
+// exactly when it cannot throw, and a throw reaches the caller.
+template <typename C>
+void lookups_match_noexcept(C& c, bool can_throw) {
+  const C& cc = c;
+  CHECK_EQ(noexcept(cc.contains(3)), !can_throw);
+  CHECK_EQ(noexcept(c.find(3)), !can_throw);
+  CHECK_EQ(noexcept(cc.find(3)), !can_throw);
+  CHECK_EQ(noexcept(c.erase(3)), !can_throw);
+  CHECK_EQ(overload_threw([&] { (void)cc.contains(3); }), can_throw);
+  CHECK_EQ(overload_threw([&] { (void)c.find(3); }), can_throw);
+  CHECK_EQ(overload_threw([&] { (void)cc.find(3); }), can_throw);
+  CHECK_EQ(overload_threw([&] { (void)c.erase(3); }), can_throw);
+  CHECK_EQ(c.size(), can_throw ? 1u : 0u);
+}
+
+template <typename Compare>
+void flat_lookups_match_noexcept(bool can_throw) {
+  metl::flat_set<int, 4, Compare> set;
+  set.emplace(3);
+  lookups_match_noexcept(set, can_throw);
+  metl::flat_map<int, int, 4, Compare> map;
+  map.emplace(3, 0);
+  lookups_match_noexcept(map, can_throw);
+}
+
+template <typename Hash, typename Equal>
+void hashed_lookups_match_noexcept() {
+  metl::static_unordered_set<int, 4, Hash, Equal> set;
+  set.emplace(3);
+  lookups_match_noexcept(set, true);
+  metl::static_unordered_map<int, int, 4, Hash, Equal> map;
+  map.emplace(3, 0);
+  lookups_match_noexcept(map, true);
+}
+
+void functor_overloads() {
+  flat_lookups_match_noexcept<const_call_throws>(true);
+  flat_lookups_match_noexcept<mutable_call_throws>(false);
+  flat_lookups_match_noexcept<mutable_args_throw>(false);
+  hashed_lookups_match_noexcept<const_hash_throws, std::equal_to<int>>();
+  hashed_lookups_match_noexcept<std::hash<int>, const_equal_throws>();
+
+  // The queue calls its comparator through a non-const object, on const elements.
+  metl::fixed_priority_queue<int, 8, mutable_args_throw> queue;
+  for (int i = 0; i < 6; ++i) {
+    queue.push(i);
+  }
+  static_assert(noexcept(queue.pop()), "the overload pop() calls cannot throw");
+  CHECK(!overload_threw([&] { queue.pop(); }));
+  CHECK_EQ(queue.size(), 5u);
+  CHECK_EQ(queue.top(), 4);
+}
 
 // Copy can throw; move cannot -- what the lock-free queues require of T.
 struct copy_throws {
@@ -916,6 +1034,8 @@ int main() {
     };
     check_swap_throw<metl::static_unordered_map<int, armed, 8>>(same_keys, true);
   }
+
+  functor_overloads();
 
   return metl_test::exit_code();
 }

@@ -8,12 +8,12 @@ MUTANT = {
     "kills": "ctest:flat_map|associative_find",
     "old": """  METL_NODISCARD mapped_type* find_value(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index].value);
     }""",
     "new": """  METL_NODISCARD mapped_type* find_value(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !comp_size_.functor()(key, data()[index].key)) {
+    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
       return detail::addressof(data()[index + 1 < comp_size_.value ? index + 1 : index].value);
     }""",
 }

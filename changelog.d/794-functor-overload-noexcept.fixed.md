@@ -1,0 +1,3 @@
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: an exception from the const call operator of a comparator, hasher or key equality reaches the caller (#794). When the functor also had a non-const call operator marked `noexcept`, the lookups were `noexcept` and the program terminated.
+- `flat_map`, `flat_set`: every comparison uses the comparator's const call operator, on const keys. Some calls from non-const members picked the non-const overload, so a comparator whose overloads differ may see different calls.
+- `fixed_priority_queue`: the comparator is called on const elements (#794). An overload for non-const elements that threw terminated `pop()`.
