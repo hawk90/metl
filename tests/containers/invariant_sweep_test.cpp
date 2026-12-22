@@ -41,90 +41,11 @@ int main() {
 }
 #else
 
+#include "sweep_element.hpp"
+
 namespace {
 
-constexpr int kMovedFrom = -1;
-int g_countdown = -1;  // throws when it reaches 0; negative = never
-void (*g_on_end)(int id) = nullptr;
-
-// Every live element holds a ticket. A plain count would hide a leak and a
-// double destroy that cancel out. Tickets rather than addresses, which CodeQL
-// reports as escaping (cpp/stack-address-escape).
-constexpr std::size_t kTickets = 128;
-bool g_taken[kTickets] = {};
-int g_mistakes = 0;
-std::size_t take_ticket() {
-  for (std::size_t ticket = 0; ticket < kTickets; ++ticket) {
-    if (!g_taken[ticket]) {
-      g_taken[ticket] = true;
-      return ticket;
-    }
-  }
-  ++g_mistakes;
-  return 0;
-}
-void give_back(std::size_t ticket) {
-  g_mistakes += g_taken[ticket] ? 0 : 1;  // destroyed twice
-  g_taken[ticket] = false;
-}
-void retire_the_rest() {
-  for (bool& taken : g_taken) {
-    g_mistakes += taken ? 1 : 0;  // leaked
-    taken = false;
-  }
-}
-
-void tick() {
-  if (g_countdown > 0) {
-    --g_countdown;
-  } else if (g_countdown == 0) {
-    g_countdown = -1;
-    throw 42;
-  }
-}
-
-// `MoveThrows` false lets the unordered tables rebuild in place, and flat_map
-// and flat_set relocate without a handler: other code than the true form runs.
-template <bool MoveThrows>
-struct element {
-  int id;
-  std::size_t ticket = 0;
-
-  explicit element(int i) noexcept : id(i), ticket(take_ticket()) {}
-  element(const element& other) : id(other.id) {
-    tick();
-    ticket = take_ticket();
-  }
-  element(element&& other) noexcept(!MoveThrows) : id(other.id) {
-    if constexpr (MoveThrows) {
-      tick();
-    }
-    other.id = kMovedFrom;
-    ticket = take_ticket();
-  }
-  element& operator=(const element& other) {
-    tick();
-    id = other.id;
-    return *this;
-  }
-  element& operator=(element&& other) noexcept(!MoveThrows) {
-    if constexpr (MoveThrows) {
-      tick();
-    }
-    const int taken = other.id;
-    other.id = kMovedFrom;
-    id = taken;
-    return *this;
-  }
-  // The shell a relocation leaves behind is not an element any more, so only
-  // the end of a real one calls back.
-  ~element() {
-    give_back(ticket);
-    if (id != kMovedFrom && g_on_end != nullptr) {
-      g_on_end(id);
-    }
-  }
-};
+using namespace sweep;  // NOLINT(google-build-using-namespace)
 
 template <bool M>
 int id_of(const element<M>& e) {
