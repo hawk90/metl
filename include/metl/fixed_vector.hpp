@@ -703,15 +703,18 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     // full capacity of each for the duration of the swap, then re-poison tails.
     asan_unpoison_all_();
     other.asan_unpoison_all_();
-    const size_type common = (size_ < other.size_) ? size_ : other.size_;
     using std::swap;
-    for (size_type i = 0; i < common; ++i) {
+    // Both sizes are read again each time: the temporary a swap may use has a
+    // destructor, and that may remove elements.
+    for (size_type i = 0; i < size_ && i < other.size_; ++i) {
       swap(data()[i], other.data()[i]);
     }
     if (size_ != other.size_) {
       fixed_vector& shorter = (size_ < other.size_) ? *this : other;
       fixed_vector& longer = (size_ < other.size_) ? other : *this;
       const size_type old_shorter = shorter.size_;
+      // Again: a destructor above that removed an element poisoned the tail.
+      shorter.asan_unpoison_all_();
       // Move the tail across one element at a time, counting each into
       // `shorter.size_` as soon as it exists. A throwing move then leaves each
       // vector owning exactly the objects it holds; counting only after the
@@ -720,10 +723,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
         ::new (static_cast<void*>(shorter.slot_(i))) T(static_cast<T&&>(longer.data()[i]));
         ++shorter.size_;
       }
-      for (size_type i = longer.size_; i > old_shorter; --i) {
-        longer.destroy_element(i - 1);
+      while (longer.size_ > old_shorter) {
+        --longer.size_;  // shrink first, then destroy, as in pop_back
+        longer.destroy_element(longer.size_);
       }
-      longer.size_ = old_shorter;
     }
     asan_poison_tail_();
     other.asan_poison_tail_();
