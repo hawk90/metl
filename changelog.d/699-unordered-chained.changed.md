@@ -1,5 +1,0 @@
-- **Breaking (ABI, layout):** `static_unordered_map` and `static_unordered_set` keep their elements in `Capacity` slots and find them through chains of slot numbers, instead of open addressing over twice as many slots (#699). On Cortex-M a `<uint32_t, uint32_t, 200>` map goes from 4232 bytes to 2092, and its worst insert, measured over repeated erase and insert, from 13,596 instructions to 73: no insert rebuilds the table any more.
-  - No insert and no erase moves another element, so pointers, references and iterators to it stay valid. Before, inserting a new key could invalidate all of them.
-  - `bucket_count` is `Capacity` rounded up to a power of two; it was twice that.
-  - A hasher that throws during an insert leaves the container as it was. Before, it could empty it.
-  - Costs: erasing an integer key takes about 11 instructions more, and a set of one- or two-byte keys can get larger (`static_unordered_set<uint8_t, 256>`: 648 to 1320 bytes; a `metl::bitset<256>` holds the same in 32).

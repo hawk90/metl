@@ -1,1 +1,0 @@
-- `static_unordered_map`, `static_unordered_set`: while `clear()` or the container's destructor runs, an element's destructor finds and can erase every element still in the table (#801). Elements whose hashes collided with one already destroyed were iterated over, but `contains` and `erase` missed them.

@@ -1,1 +1,0 @@
-- `fixed_vector`, `fixed_stack`: `swap` of two different sizes no longer destroys an element twice when a destructor it runs removes elements (#814). It needed an element without a move constructor.

@@ -1,1 +1,0 @@
-- `try_parse_uint`, `try_parse_int`, `try_parse_hex`: a second form, `try_parse_uint<T>(text, rest)`, sets `rest` to the text after the number whatever the result, so a caller can skip a number that is `out_of_range` and read on (#765). The existing forms are unchanged for callers.

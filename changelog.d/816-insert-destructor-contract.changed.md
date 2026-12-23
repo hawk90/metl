@@ -1,1 +1,0 @@
-- `fixed_vector`: the header now says that a destructor must not remove elements during a multi-element `insert`; if it empties the vector, the program stops at `METL_HARDEN` as before (#816).

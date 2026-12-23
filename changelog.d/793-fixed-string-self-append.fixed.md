@@ -1,1 +1,0 @@
-- `fixed_string`: `append(span)` and `try_append(span)` copy the right bytes when the span views the string's own characters together with its terminator (#793). The length was right, but the last byte appended was the string's first appended character instead of the NUL.

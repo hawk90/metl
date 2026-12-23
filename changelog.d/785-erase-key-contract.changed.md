@@ -1,1 +1,0 @@
-- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: the headers now say where `erase(key)` differs from `std`: it returns `bool`, and given a key of another type it erases one matching element, not all (#785). Behavior is unchanged.

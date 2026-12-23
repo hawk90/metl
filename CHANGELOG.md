@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-alpha.4] - 2026-12-23
+
+**Highlights.** The fourth 2.0 pre-release: the last planned break, and a sweep
+for bugs. `static_unordered_map` and `static_unordered_set` keep each element in
+one place for as long as it is held: inserting no longer rebuilds a table or
+invalidates anything, and a map of two `uint32_t` takes about half the memory.
+The types that hold user elements were run with an exception at every step and a
+destructor that calls back; the double destructions, stale positions and wrong
+elements that found are fixed. `try_parse_*` can report where a number ended.
+2.0 is not final, but every break planned for it is in.
+
+**Upgrading from 2.0.0-alpha.3.** Rebuild everything: alpha.4's ABI namespace is
+`metl::v2::alpha4_...`, so an object built against alpha.3 does not link with one
+built against alpha.4. One change can fail to compile: a constant
+`bitfield::encode_enum` value too wide for its field. These compile and behave
+differently:
+
+- the unordered containers' `bucket_count` is half what it was, and elements
+  are iterated in another order (the order was never specified);
+- a set of one- or two-byte keys can take more memory than before; use a
+  `metl::bitset` for those;
+- a comparator, hasher or key equality with separate const and non-const call
+  operators has its const one called;
+- moving a whole `flat_set`, `static_unordered_set` or `fixed_priority_queue`
+  empties the source if it throws part-way.
+
+### Added
+
+- `try_parse_uint`, `try_parse_int`, `try_parse_hex`: a second form, `try_parse_uint<T>(text, rest)`, sets `rest` to the text after the number whatever the result, so a caller can skip a number that is `out_of_range` and read on (#765). The existing forms are unchanged for callers.
+
+### Changed
+
+- **Breaking (ABI, layout):** `static_unordered_map` and `static_unordered_set` keep their elements in `Capacity` slots and find them through chains of slot numbers, instead of open addressing over twice as many slots (#699). On Cortex-M a `<uint32_t, uint32_t, 200>` map goes from 4232 bytes to 2092, and its worst insert, measured over repeated erase and insert, from 13,596 instructions to 73: no insert rebuilds the table any more.
+  - No insert and no erase moves another element, so pointers, references and iterators to it stay valid. Before, inserting a new key could invalidate all of them.
+  - `bucket_count` is `Capacity` rounded up to a power of two; it was twice that.
+  - A hasher that throws during an insert leaves the container as it was. Before, it could empty it.
+  - Costs: erasing an integer key takes about 11 instructions more, and a set of one- or two-byte keys can get larger (`static_unordered_set<uint8_t, 256>`: 648 to 1320 bytes; a `metl::bitset<256>` holds the same in 32).
+- **Breaking (ABI):** the 2.0.0-alpha.4 tree opens `metl::v2::alpha4_h<level>_noexc<0|1>_tabi<0|1>` (#717). An object built against 2.0.0-alpha.3 no longer links with one built against this tree, so rebuild everything. The prefix now moves right after a pre-release is tagged, instead of in the next release commit, so no development tree shares a name with the tag before it.
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: the headers now say where `erase(key)` differs from `std`: it returns `bool`, and given a key of another type it erases one matching element, not all (#785). Behavior is unchanged.
+- The ABI documentation no longer promises a link error for a function that only returns a METL type, or takes one inside another struct: those link across configurations (#796).
+- `static_unordered_map`: the header now names a GCC 9 limit: when constructing a mapped value throws, that compiler leaks what the new key owns (GCC PR 66139, fixed in GCC 10). Behavior is unchanged (#805).
+- `fixed_vector`: the header now says that a destructor must not remove elements during a multi-element `insert`; if it empties the vector, the program stops at `METL_HARDEN` as before (#816).
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: the headers now say that an element whose relocation copies it (a map's key, or a type without a move constructor) must not use the container from its destructor (#820). In the unordered containers that holds only during `swap`, the one operation that relocates elements. Behavior is unchanged.
+
+### Fixed
+
+- MSVC at `/W4 /WX`: `optional`, `expected` (all three forms), `flat_map`, `static_unordered_map` and `lookup_table` build with an over-aligned element (#784). They put it beside a smaller member, which pads them, and MSVC reported that as C4324 inside METL's header, so the consumer could not build. MSVC's standard library disables C4324 in its own headers; METL now does the same around exactly these definitions. Code generation is unchanged, and the other containers never warned.
+- CMake: `find_package(metl)` works after an install with a non-default `CMAKE_INSTALL_INCLUDEDIR` (#791). The exported target also named `<prefix>/include`, which did not exist.
+- `spsc_queue`, `mpmc_queue`: an element type aligned past the cache line compiles on Clang (#792). The layout for other element types is unchanged.
+- `fixed_string`: `append(span)` and `try_append(span)` copy the right bytes when the span views the string's own characters together with its terminator (#793). The length was right, but the last byte appended was the string's first appended character instead of the NUL.
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: an exception from the const call operator of a comparator, hasher or key equality reaches the caller (#794). When the functor also had a non-const call operator marked `noexcept`, the lookups were `noexcept` and the program terminated.
+- `flat_map`, `flat_set`: every comparison uses the comparator's const call operator, on const keys. Some calls from non-const members picked the non-const overload, so a comparator whose overloads differ may see different calls.
+- `fixed_priority_queue`: the comparator is called on const elements (#794). An overload for non-const elements that threw terminated `pop()`.
+- `fixed_vector`: both `erase` overloads return `end()` when a destructor they ran removed the elements after the erased ones (#795). They returned the old position, past `end()`.
+- `bitfield::encode_enum`: a constant-evaluated enum value that does not fit the storage type is a compile error, like any other too-wide value (#797). It was narrowed first, so 257 in a `std::uint8_t` field compiled as 1. This is a source break for code that relied on it. Run-time values are masked as before.
+- `expected<T, E>::transform`: a callback that returns `void` compiles and gives an `expected<void, E>`, as it already did for `expected<void, E>` and as std's does (#798).
+- `static_unordered_map`, `static_unordered_set`: while `clear()` or the container's destructor runs, an element's destructor finds and can erase every element still in the table (#801). Elements whose hashes collided with one already destroyed were iterated over, but `contains` and `erase` missed them.
+- `flat_set`, `static_unordered_set`, `fixed_priority_queue`: if moving an element, or hashing one, throws while the whole container is moved, the source is emptied before the exception propagates (#802). It kept the moved-from elements, so a set could hold one key twice and `top()` could return an element that was not the greatest. Elements that had not been moved yet are now dropped too.
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: an element whose destructor erases itself from the container is no longer destroyed twice when an operation throws part-way (#803). The container now reports itself empty before it destroys what is left. The same holds for `fixed_priority_queue`.
+- `fixed_vector`, `fixed_stack`: `swap` of two different sizes no longer destroys an element twice when a destructor it runs removes elements (#814). It needed an element without a move constructor.
+- `fixed_vector`, `fixed_stack`, `ring_buffer`, `fixed_deque`, `fixed_queue`: `swap` no longer uses an element that a destructor removed during the swap (#815). It needed an element without a move constructor.
+- `fixed_function`, `fixed_any_invocable`: assignment no longer crashes when the old target's destructor empties the wrapper being assigned from (#818).
+- `fixed_function`, `fixed_any_invocable`: `swap` no longer destroys a target twice when its destructor resets the wrapper (#819). It needed a target whose move is a `noexcept` copy.
+
 ## [2.0.0-alpha.3] - 2026-12-13
 
 **Highlights.** The third 2.0 pre-release: the API vocabulary. The associative

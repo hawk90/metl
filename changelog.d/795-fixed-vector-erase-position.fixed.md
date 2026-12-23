@@ -1,1 +1,0 @@
-- `fixed_vector`: both `erase` overloads return `end()` when a destructor they ran removed the elements after the erased ones (#795). They returned the old position, past `end()`.

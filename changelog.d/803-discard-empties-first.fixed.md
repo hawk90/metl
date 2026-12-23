@@ -1,1 +1,0 @@
-- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: an element whose destructor erases itself from the container is no longer destroyed twice when an operation throws part-way (#803). The container now reports itself empty before it destroys what is left. The same holds for `fixed_priority_queue`.
