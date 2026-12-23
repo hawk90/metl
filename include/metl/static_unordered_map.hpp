@@ -54,6 +54,16 @@
 /// reclaimed. A hasher that
 /// throws during the rebuild empties the table and propagates.
 ///
+/// @par Destructors that use the map
+/// The rebuild and `swap` relocate elements: each is built in its new slot, then
+/// the original is destroyed. The key is const, so it is always copied, and so is
+/// a `T` without a move constructor. The original of a copy is a complete object,
+/// and its destructor runs while the table is half way through. **Such a
+/// destructor must not use the map, not even to look**: in `swap` it can find a
+/// destroyed element or destroy one twice, and in a rebuild the elements not yet
+/// placed are missing (#820). `erase`, `erase_if` and `clear` relocate nothing,
+/// so there a destructor may look up and erase, but not insert.
+///
 /// @par Iterator invalidation
 /// The open-addressing rule (`absl::flat_hash_map`, `boost::unordered_flat_map`):
 /// **`erase` invalidates only iterators, pointers and references to the erased
@@ -128,6 +138,13 @@ METL_DETAIL_ABI_BEGIN
 /// Holds up to @c Capacity key/value pairs in place with NO heap allocation; capacity is fixed
 /// at compile time. The bucket table is a power of two sized so probing uses a mask instead of
 /// modulo; erased slots leave tombstones. Iteration order is unspecified. Not thread-safe.
+///
+/// @par Exceptions with GCC 9
+/// If constructing the mapped value of a new element throws, GCC 9 does not
+/// destroy the key built just before it (GCC PR 66139, fixed in GCC 10), so
+/// whatever that key owns leaks (#805). The map itself stays as it was. A key
+/// that owns nothing, a build without exceptions and every other supported
+/// compiler are not affected.
 ///
 /// @tparam Key Key type.
 /// @tparam T Mapped value type.

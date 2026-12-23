@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove the ABI tag turns a configuration mismatch into a link error (#344).
+"""Prove what the ABI tag does to a configuration mismatch, and what it cannot (#344).
 
 WHY. METL is header-only, but its types cross binary boundaries: a vendor SDK
 built with one METL_HARDENING level, an application built with another. Before
@@ -16,9 +16,13 @@ inline function (config.hpp, "ABI tag"). So:
 
     internal use, mixed levels   each TU keeps its own checks, in either
                                  link order: the two copies have two names
-    a METL type across the       the program does not link: the library
-    boundary, mixed settings     defines api(metl::v2::h0_...::fixed_vector&),
-                                 the application calls the h1 one
+    a METL parameter across      the program does not link: the library
+    the boundary, mixed          defines api(metl::v2::h0_...::fixed_vector&),
+    settings                     the application calls the h1 one
+    a METL type only returned,   the program links (#796): the Itanium C++ ABI
+    or inside another struct     puts neither in the symbol. Checked so that the
+                                 limit <metl/detail/abi.hpp> states stays true;
+                                 the mixed program is not run
     the same settings            links and runs
 
 The pre-release is part of the name too (#717): a tree cut as 2.0.0-alpha.4
@@ -65,6 +69,12 @@ API_CASES = [
     # Not in the tag: METL_CRC_TABLE and METL_ASSERT_STRINGS change no result.
     ("METL_ASSERT_STRINGS 0 against 1 (not tagged)", ["-DMETL_ASSERT_STRINGS=0"],
      ["-DMETL_ASSERT_STRINGS=1"], True),
+]
+
+# What the tag cannot see (#796): (name, the macro that has config_untagged_main.cpp call it).
+UNTAGGED_CASES = [
+    ("a METL type only returned", "METL_ABI_RETURNED"),
+    ("a METL type inside another struct", "METL_ABI_MEMBER"),
 ]
 
 
@@ -128,6 +138,17 @@ def judge_api(name, linked, expected):
             f"encode this setting")
 
 
+def judge_untagged(name, same_works, mixed_links):
+    """The findings for one use of a METL type that its symbol does not show."""
+    findings = []
+    if not same_works:
+        findings.append(f"{name}: the program built with one configuration does not link and run")
+    if not mixed_links:
+        findings.append(f"{name}: mixed settings no longer link. The check became stronger than "
+                        f"<metl/detail/abi.hpp> says; update its text and this case")
+    return findings
+
+
 def judge_mix(order, unchecked_code, checked_code):
     """The findings for one link order of the mixed-level program."""
     findings = []
@@ -156,6 +177,21 @@ def check(cxx, std):
                 findings.append(finding)
             print(f"  {'ok  ' if finding is None else 'FAIL'}  {name}: "
                   f"{'links' if linked else 'does not link'}")
+
+        for name, macro in UNTAGGED_CASES:
+            define = f"-D{macro}"
+            lib = compile_object(cxx, std, ABI / "config_untagged_lib.cpp",
+                                 ["-DMETL_HARDENING=0"], work / "lib.o", work)
+            same, mixed = (compile_object(cxx, std, ABI / "config_untagged_main.cpp",
+                                          [f"-DMETL_HARDENING={level}", define],
+                                          work / f"app{level}.o", work) for level in (0, 1))
+            exe = work / "untagged"
+            same_works = link(cxx, [lib, same], exe, work) and run([str(exe)], work).returncode == 0
+            mixed_links = link(cxx, [lib, mixed], work / "untagged_mixed", work)
+            found = judge_untagged(name, same_works, mixed_links)
+            findings.extend(found)
+            print(f"  {'ok  ' if not found else 'FAIL'}  {name}, METL_HARDENING 0 against 1 "
+                  f"(not in the symbol): {'links' if mixed_links else 'does not link'}")
 
         # -O0: an inlined operator[] would hide the problem. Out of line, both
         # objects define it, and without the tag the linker keeps one copy.
@@ -188,6 +224,10 @@ def self_test(cxx):
         failures.append("a mismatch that linked was not reported")
     if not judge_api("x", False, True):
         failures.append("a matching configuration that failed to link was not reported")
+    if judge_untagged("x", True, True):
+        failures.append("an untagged use that behaved as documented was reported")
+    if len(judge_untagged("x", False, False)) != 2:
+        failures.append("an untagged use that broke both ways was not reported twice")
     if judge_mix("o", 0, -6):
         failures.append("a mixed program that kept both copies was reported")
     if len(judge_mix("o", -6, 0)) != 2:

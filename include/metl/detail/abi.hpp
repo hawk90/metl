@@ -14,9 +14,17 @@
 //   inside itself, keep their own code. Before 2.0 the linker kept one copy of
 //   each inline function, chosen by link order, and a FAST TU could run the
 //   NONE copy of operator[] (tools/check_abi_tag.py reproduces it).
-// - A function that takes or returns a METL type across them, such as a
-//   prebuilt SDK built at another level, fails to link, and the undefined
-//   symbol names both configurations.
+// - A function that takes a METL type across them, such as one in a prebuilt
+//   SDK built at another level, fails to link, and the undefined symbol names
+//   both configurations.
+//
+// A METL type that is only the return type is not checked (#796). The Itanium
+// C++ ABI, which GCC and Clang follow, leaves the return type of an ordinary
+// function out of its symbol, so `metl::fixed_vector<int, 4> read();` links
+// whatever the two sides were built with. Nor is a METL type inside a struct of
+// your own: the symbol names the struct only. Build both sides with the same
+// headers and settings; an SDK that wants the linker to check such a function
+// puts a version in the function's own name or namespace.
 //
 // What the tag encodes, and what it leaves out:
 //
@@ -67,8 +75,9 @@
 // return type is not part of a function's mangled name. Without this, an
 // object built against one pre-release links with an object built against
 // another, or against the release, and the linker keeps one copy of each
-// function (#717). With it, the mix fails to link, and the undefined symbol
-// names the pre-release.
+// function (#717). With it, METL's own functions have a name per pre-release,
+// and passing a METL type between two of them fails to link, within the limits
+// given above.
 //
 // It moves to the next pre-release in the first change after a pre-release
 // tag, so the tree in between never shares a name with the tag before it; a

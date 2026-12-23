@@ -504,6 +504,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Inserts `n` copies of `value` before `pos`.
   /// @pre `pos` in [begin(), end()] and `size() + n <= Capacity`; asserts otherwise.
+  /// @pre No destructor it runs removes elements, as for `insert(pos, first, last)`.
   iterator insert(const_iterator pos, size_type n, const T& value) {
     METL_HARDEN(pos >= begin() && pos <= end());
     // Written as a subtraction, not `size_ + n <= Capacity`: the sum overflows for
@@ -529,6 +530,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   ///      Checked: a range of this vector's own pointers or reverse iterators
   ///      asserts instead of silently copying moved-from or destroyed elements.
   ///      Copy it out first.
+  /// @pre A destructor run by the insert does not remove elements from this vector.
+  ///      The elements go in one at a time, and a `T` without a move constructor
+  ///      ends a temporary copy at each step. If that empties the vector, the next
+  ///      position is past end(), which stops at METL_HARDEN (#816).
   template <typename It, typename = std::enable_if_t<!std::is_integral_v<It>>>
   iterator insert(const_iterator pos, It first, It last) {
     METL_HARDEN(pos >= begin() && pos <= end());

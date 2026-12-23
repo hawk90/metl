@@ -74,6 +74,16 @@ METL_DETAIL_ABI_BEGIN
 /// all. (`std::flat_map` invalidates everything on insert and erase; this is
 /// the narrower rule the storage gives.)
 ///
+/// @par Destructors that use the map
+/// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is built in
+/// its new slot, then the original is destroyed. The key is const, so it is
+/// always copied, and so is a `T` without a move constructor. The original of a
+/// copy is a complete object, and its destructor runs while the map is half way
+/// through. **Such a destructor must not use the map, not even to look**: it can
+/// find a destroyed element, and erasing can destroy one twice or stop at
+/// METL_HARDEN (#820). A `T` whose move leaves the source with nothing to do is
+/// not affected, so a mapped handle may erase itself in its destructor.
+///
 /// @tparam Key Key type used for ordering and lookup.
 /// @tparam T Mapped value type.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
@@ -566,7 +576,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @note An element's destructor may erase from this container, but must not
   ///       insert into it: clear() and the destructor destroy each element in
   ///       place, and an insert would build into the slot being destroyed.
-  ///       `erase` does allow it (see erase_at).
+  ///       `erase` does allow it. For an element that is copied when it is
+  ///       relocated, see "Destructors that use the map" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()

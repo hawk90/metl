@@ -1,0 +1,1 @@
+- `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set`: the headers now say that an element whose relocation copies it (a map's key, or a type without a move constructor) must not use the container from its destructor (#820). Behavior is unchanged.

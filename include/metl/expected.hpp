@@ -8,10 +8,10 @@
 ///   | construct, assign, `emplace`, `emplace_error`, `swap`, observers | wait-free, bounded |
 ///   | `and_then`, `or_else`, `transform`, `transform_error` | bounded by the callable you pass |
 ///
-/// `expected` holds one `T` or one `E` inline and switches between them by
-/// constructing the new member before destroying the old one (so a throwing
-/// constructor leaves the old state), so every operation is a fixed number
-/// of steps plus whatever `T` and `E` cost. There is no loop and no allocation.
+/// `expected` holds one `T` or one `E` inline, so every operation is a fixed
+/// number of steps plus whatever `T` and `E` cost. There is no loop and no
+/// allocation. What a throwing constructor leaves behind depends on the types;
+/// see "Exceptions" in the documentation of the class.
 ///
 /// The monadic operations add one call; their bound is the bound of the callable,
 /// which is yours to keep.
