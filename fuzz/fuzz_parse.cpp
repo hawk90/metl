@@ -94,7 +94,10 @@ void check_unsigned_width(metl::span<const char> text) {
     metl::span<const char> rest;
     metl::span<const char> wide_rest;
     const auto with_rest = metl::try_parse_uint<Narrow>(text, rest);
-    check_rest(text, wide, metl::try_parse_uint<std::uint64_t>(text, wide_rest), wide_rest, wide_rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_uint<std::uint64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
     check_rest(text, narrow, with_rest, rest, wide_rest);
   }
 
@@ -146,7 +149,10 @@ void check_signed_width(metl::span<const char> text) {
     metl::span<const char> rest;
     metl::span<const char> wide_rest;
     const auto with_rest = metl::try_parse_int<Narrow>(text, rest);
-    check_rest(text, wide, metl::try_parse_int<std::int64_t>(text, wide_rest), wide_rest, wide_rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_int<std::int64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
     check_rest(text, narrow, with_rest, rest, wide_rest);
   }
 
@@ -194,7 +200,10 @@ void check_hex_width(metl::span<const char> text) {
     metl::span<const char> rest;
     metl::span<const char> wide_rest;
     const auto with_rest = metl::try_parse_hex<Narrow>(text, rest);
-    check_rest(text, wide, metl::try_parse_hex<std::uint64_t>(text, wide_rest), wide_rest, wide_rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_hex<std::uint64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
     check_rest(text, narrow, with_rest, rest, wide_rest);
   }
 
