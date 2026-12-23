@@ -13,6 +13,12 @@ constexpr bool constexpr_checks() {
 }
 
 static_assert(constexpr_checks(), "crc32 constexpr checks failed");
+// A catalogue variant that differs from the default only in its final XOR, with
+// the catalogue's check value.
+static_assert(metl::crc32("123456789", metl::crc32_params{0xFFFFFFFFu, 0x00000000u}) == 0x340BC6D9u,
+              "CRC-32/JAMCRC");
+static_assert(metl::crc32("123456789", 9, metl::crc32_params{0xFFFFFFFFu, 0x00000000u}) == 0x340BC6D9u,
+              "CRC-32/JAMCRC, by length");
 
 // Which arguments the one-argument form takes: a char array, and not a
 // volatile one, which it cannot read as plain char.

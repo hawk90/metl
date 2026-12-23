@@ -117,9 +117,35 @@ void enum_register_bit_operations() {
   r.modify(ctrl::mode, static_cast<ctrl>(2u << 4));
   CHECK_EQ(static_cast<std::uint32_t>(r.read()), 0x28u);
 }
+
+// The top bit of a signed register, where the mask is a negative value and,
+// below int's width, the arithmetic is done in int.
+template <typename T, typename Storage>
+void top_bit_of(T top, T top_and_low, T low) {
+  static volatile Storage storage;
+  storage = Storage{1};
+  metl::mmio_ptr<T> r(reinterpret_cast<std::uintptr_t>(&storage));
+  r.set_bits(top);
+  CHECK(r.read() == top_and_low);
+  r.clear_bits(top);
+  CHECK(r.read() == low);
+  r.modify(top, top);
+  CHECK(r.read() == top_and_low);
+  r.modify(top, T{});
+  CHECK(r.read() == low);
+}
+
+void signed_register_top_bit() {
+  top_bit_of<std::int8_t, std::int8_t>(INT8_MIN, INT8_MIN + 1, 1);
+  top_bit_of<std::int16_t, std::int16_t>(INT16_MIN, INT16_MIN + 1, 1);
+  top_bit_of<std::int32_t, std::int32_t>(INT32_MIN, INT32_MIN + 1, 1);
+  enum class level : std::int16_t { none = 0, low = 1, top = INT16_MIN, both = INT16_MIN + 1 };
+  top_bit_of<level, level>(level::top, level::both, level::low);
+}
 }  // namespace
 
 int main() {
+  signed_register_top_bit();
   enum_register_bit_operations();
   test_ptr_read_write();
   test_ptr_modify_preserves_other_bits();

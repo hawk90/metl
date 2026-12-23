@@ -54,6 +54,21 @@ struct periodic {
   }
 };
 
+/// Cancels another task, then schedules a third at the tick it is polled with.
+struct meddler {
+  scheduler_type* scheduler;
+  one_shot* victim;
+  one_shot* newcomer;
+
+  static metl::optional<tick> poll(void* self, tick now) noexcept {
+    auto* task = static_cast<meddler*>(self);
+    record(1);
+    CHECK(task->scheduler->cancel(task->victim));
+    CHECK(task->scheduler->try_schedule(task->newcomer, &one_shot::poll, now));
+    return metl::nullopt;
+  }
+};
+
 /// Re-arms at a deadline that is already due, which is what `max_dispatches`
 /// exists to bound.
 struct immediate_rearm {
@@ -322,6 +337,47 @@ int main() {
     for (std::size_t i = 0; i < g_log_size; ++i) {
       CHECK_EQ(g_log[i], static_cast<int>(i) + 1);
     }
+  }
+
+  // A poll cancels a task that is due in the same call, which is then not
+  // polled, and schedules one due at `now`, which is: after those already due.
+  {
+    scheduler_type scheduler;
+    one_shot victim{2};
+    one_shot bystander{3};
+    one_shot newcomer{4};
+    meddler first{&scheduler, &victim, &newcomer};
+    scheduler.schedule(&first, &meddler::poll, 10);
+    scheduler.schedule(&victim, &one_shot::poll, 10);
+    scheduler.schedule(&bystander, &one_shot::poll, 10);
+    reset_log();
+    CHECK_EQ(scheduler.run_due(10), 3u);
+    CHECK_EQ(g_log_size, 3u);
+    CHECK_EQ(g_log[0], 1);
+    CHECK_EQ(g_log[1], 3);
+    CHECK_EQ(g_log[2], 4);
+    CHECK(scheduler.empty());
+  }
+
+  // A deadline past 2^32 wraps to a small value, so it is due at once: the
+  // documented reason to use a 64-bit tick. `max_dispatches` still ends the call.
+  {
+    scheduler_type scheduler;
+    constexpr tick before_wrap = 0xFFFFFFF0u;
+    periodic task{1, 0x20u, 1000};
+    scheduler.schedule(&task, &periodic::poll, before_wrap);
+    reset_log();
+    CHECK_EQ(scheduler.run_due(before_wrap, 5), 5u);
+    CHECK_EQ(task.remaining, 995);
+    CHECK_EQ(scheduler.next_deadline().value(), 0x10u);
+
+    metl::coro::deadline_scheduler<8, std::uint64_t> wide;
+    struct wide_task {
+      static metl::optional<std::uint64_t> poll(void*, std::uint64_t now) noexcept { return now + 0x20u; }
+    };
+    wide.schedule(&task, &wide_task::poll, before_wrap);
+    CHECK_EQ(wide.run_due(before_wrap, 5), 1u);
+    CHECK_EQ(wide.next_deadline().value(), std::uint64_t{0x100000010u});
   }
 
   return metl_test::exit_code();

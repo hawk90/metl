@@ -138,9 +138,14 @@ void test_strong_ignores_padding() {
     CHECK_EQ(ref.load().a, 9);
     CHECK_EQ(ref.load().b, 9);
   } else {
-    // No __builtin_clear_padding: documented to fail as weak may.
+    // No __builtin_clear_padding: documented to fail and report the held
+    // value, padding included, so trying again with it succeeds.
+    CHECK(!exchanged);
     CHECK_EQ(expected.a, 1);
     CHECK_EQ(expected.b, 2);
+    CHECK(ref.compare_exchange_strong(expected, desired));
+    CHECK_EQ(ref.load().a, 9);
+    CHECK_EQ(ref.load().b, 9);
   }
 
   // A real mismatch still fails and reports the held value.

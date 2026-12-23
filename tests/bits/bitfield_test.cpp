@@ -15,6 +15,21 @@ using prescaler_field = metl::bitfield_u32<16, 12>;
 using status_field = metl::bitfield_u32<8, 8>;
 using flags_field = metl::bitfield_u32<0, 8>;
 
+// A field as wide as a 64-bit register, and a one-bit field at the top of a
+// register narrower than int.
+using full_u64 = metl::bitfield<0, 64, std::uint64_t>;
+using top_u16 = metl::bitfield<15, 1, std::uint16_t>;
+constexpr std::uint64_t kAll64 = ~std::uint64_t{0};
+static_assert(full_u64::mask == kAll64 && full_u64::fits(kAll64), "every value fits a full-width field");
+static_assert(full_u64::extract(kAll64) == kAll64 && full_u64::insert(5u, kAll64) == kAll64 &&
+                  full_u64::encode(kAll64) == kAll64,
+              "a full-width field is the whole register");
+static_assert(top_u16::mask == 0x8000u && top_u16::extract(0x8000u) == 1u && top_u16::extract(0x7fffu) == 0u,
+              "the top bit reads as 0 or 1");
+static_assert(top_u16::insert(0x7fffu, 1u) == 0xffffu && top_u16::insert(0xffffu, 0u) == 0x7fffu &&
+                  top_u16::encode(1u) == 0x8000u && !top_u16::fits(2u),
+              "writing the top bit leaves the others");
+
 constexpr bool static_checks() {
   if (mode_field::mask != 0xf0000000u) {
     return false;

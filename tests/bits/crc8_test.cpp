@@ -13,6 +13,11 @@ constexpr bool constexpr_checks() {
 }
 
 static_assert(constexpr_checks(), "crc8 constexpr checks failed");
+// A catalogue variant that differs from the default only in its final XOR, with
+// the catalogue's check value.
+static_assert(metl::crc8("123456789", metl::crc8_params{0x00u, 0x55u}) == 0xA1u, "CRC-8/I-432-1");
+static_assert(metl::crc8("123456789", 9, metl::crc8_params{0x00u, 0x55u}) == 0xA1u,
+              "CRC-8/I-432-1, by length");
 
 // Which arguments the one-argument form takes: a char array, and not a
 // volatile one, which it cannot read as plain char.

@@ -475,5 +475,12 @@ int main() {
     return 23;
   }
 
+  // Nothing taken from nothing.
+  const metl::span<int> nothing;
+  const metl::span<int, 0> fixed_nothing;
+  CHECK(nothing.first<0>().empty() && nothing.last<0>().empty());
+  CHECK(fixed_nothing.first<0>().empty() && fixed_nothing.last<0>().empty());
+  CHECK(nothing.first(0).empty() && nothing.last(0).empty());
+
   return metl_test::exit_code();
 }

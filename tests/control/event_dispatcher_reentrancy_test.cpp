@@ -48,6 +48,13 @@ void nested_subscriber(int value) {
   }
 }
 
+// Empties the dispatcher it is called from, then subscribes `newcomer`.
+void clearing_subscriber(int) {
+  g_dispatcher->clear();
+  CHECK_EQ(g_dispatcher->size(), std::size_t{0});
+  CHECK(g_dispatcher->try_subscribe(delegate_t::from_function<&newcomer>()).has_value());
+}
+
 void unsubscriber(int) {
   (void)g_dispatcher->unsubscribe(g_victim_id);
 }
@@ -124,6 +131,28 @@ int main() {
     dispatcher.dispatch(1);  // newcomer -> slot 1, then dispatch(101) from inside
     CHECK_EQ(g_newcomer_events, 1);
     CHECK_EQ(g_newcomer_last, 101);
+  }
+
+  // A listener clears the dispatcher and subscribes again. Nobody else hears
+  // this event, whichever slot the newcomer took; only the newcomer hears the
+  // next. An id from before the clear names nothing.
+  for (const bool clearer_first : {true, false}) {
+    reset(dispatcher);
+    if (clearer_first) {
+      CHECK(dispatcher.try_subscribe(delegate_t::from_function<&clearing_subscriber>()).has_value());
+    }
+    g_victim_id = dispatcher.try_subscribe(delegate_t::from_function<&victim>()).value();
+    if (!clearer_first) {
+      CHECK(dispatcher.try_subscribe(delegate_t::from_function<&clearing_subscriber>()).has_value());
+    }
+    dispatcher.dispatch(1);
+    CHECK_EQ(g_victim_events, clearer_first ? 0 : 1);
+    CHECK_EQ(g_newcomer_events, 0);
+    CHECK_EQ(dispatcher.size(), std::size_t{1});
+    CHECK(!dispatcher.unsubscribe(g_victim_id));
+    dispatcher.dispatch(2);
+    CHECK_EQ(g_newcomer_events, 1);
+    CHECK_EQ(g_victim_events, clearer_first ? 0 : 1);
   }
 
   return metl_test::exit_code();

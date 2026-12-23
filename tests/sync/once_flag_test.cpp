@@ -197,6 +197,30 @@ void test_corrupted_flag_traps_in_debug() {
   CHECK_EQ(tripped, METL_HARDENING >= METL_HARDENING_DEBUG);
 }
 
+#if !METL_NO_EXCEPTIONS
+// An initializer that throws has not returned, so the flag never reads done
+// and nothing runs again: unlike std::call_once, there is no second try.
+void test_throwing_initializer_leaves_the_flag_running() {
+  reset_lock();
+  flag_type flag;
+  bool caught = false;
+  try {
+    (void)metl::try_call_once(flag, [] { throw 7; });
+  } catch (int value) {
+    caught = value == 7;
+  }
+  CHECK(caught);
+  CHECK(!flag.is_done());
+  CHECK_EQ(recording_lock::depth, 0);
+
+  int later_runs = 0;
+  CHECK(!metl::try_call_once(flag, [&] { ++later_runs; }));
+  CHECK(!metl::try_call_once(flag, [&] { ++later_runs; }));
+  CHECK_EQ(later_runs, 0);
+  CHECK(!flag.is_done());
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -210,5 +234,8 @@ int main() {
   test_separate_flags_are_independent();
   test_default_irq_lock_flag();
   test_corrupted_flag_traps_in_debug();
+#if !METL_NO_EXCEPTIONS
+  test_throwing_initializer_leaves_the_flag_running();
+#endif
   return metl_test::exit_code();
 }

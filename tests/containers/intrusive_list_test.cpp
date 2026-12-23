@@ -328,6 +328,24 @@ void erasing_through_another_list_traps() {
   first.clear();
 }
 
+// A position whose element was erased is in no list, also when the element is
+// still alive.
+void an_erased_position_traps() {
+  timer a(1);
+  timer b(2);
+  timer loose(3);
+  all_list list;
+  list.push_back(a);
+  list.push_back(b);
+  const all_list::iterator stale = list.begin();
+  list.erase(a);
+  CHECK(trips([&] { list.erase(stale); }));
+  CHECK(trips([&] { list.insert(stale, loose); }));
+  CHECK(!loose.metl::list_hook<all_timers>::is_linked());
+  CHECK(ids(list) == (std::vector<int>{2}));
+  list.clear();
+}
+
 // end() is a position in the list but not an element: inserting before it
 // appends, and erasing it would unlink the head.
 void erasing_end_traps() {
@@ -558,6 +576,7 @@ int main() {
   destroying_a_linked_element_traps();
   linking_a_linked_element_traps();
   erasing_through_another_list_traps();
+  an_erased_position_traps();
   erasing_end_traps();
   splice_moves_one_element();
   splicing_through_the_wrong_list_traps();

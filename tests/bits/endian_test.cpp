@@ -19,6 +19,13 @@ static_assert(!byteswap_accepts<bool>::value && !byteswap_accepts<char16_t>::val
                   !byteswap_accepts<char32_t>::value && !byteswap_accepts<char>::value,
               "byteswap refuses bool and the character types");
 
+// A negative value swaps by its bytes; the sign is not carried along.
+static_assert(metl::byteswap(std::int8_t{-2}) == -2, "one byte: unchanged");
+static_assert(metl::byteswap(std::int16_t{-2}) == -257, "0xFFFE -> 0xFEFF");
+static_assert(metl::byteswap(std::int32_t{-2}) == -16777217, "0xFFFFFFFE -> 0xFEFFFFFF");
+static_assert(metl::byteswap(std::int64_t{-2}) == -72057594037927937, "0xFF..FE -> 0xFEFF..FF");
+static_assert(metl::byteswap(std::int16_t{0x0080}) == INT16_MIN, "a positive value can become negative");
+
 constexpr bool static_checks() {
   if (metl::byteswap<std::uint16_t>(0x1234u) != 0x3412u) {
     return false;
