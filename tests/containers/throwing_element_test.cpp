@@ -66,7 +66,7 @@ void retire(const void* self) {
   ++g_double_destroys;  // destroying something that is not alive
 }
 int g_countdown = -1;  ///< throws when it reaches 0; negative = never
-int g_moves = 0;       ///< move constructions of `armed`, for the rebuild check
+int g_moves = 0;       ///< move constructions of `armed`
 
 void tick() {
   if (g_countdown > 0) {
@@ -794,10 +794,8 @@ int main() {
     CHECK(threw);
     CHECK(machine.current_state() == fsm_state::busy);
   }
-  // An unordered map of a type whose move can throw no longer runs the
-  // noexcept rebuild, which terminated the program on such a throw. The
-  // rebuild is visible as an insert that moves many elements; an insert that
-  // does not rebuild moves exactly one (into its slot).
+  // An insert moves one element, the new one into its slot, however much was
+  // erased before. Moving others would need a handler where a move can throw.
   {
     g_live = 0;
     g_double_destroys = 0;
@@ -816,7 +814,7 @@ int main() {
           CHECK(map.erase(round * 100 + k));
         }
       }
-      CHECK_EQ(most_moves_in_one_insert, 1);  // never rebuilt
+      CHECK_EQ(most_moves_in_one_insert, 1);
       CHECK(map.empty());
       CHECK(map.try_emplace(5, armed(5)).second);
       CHECK(map.contains(5));
@@ -936,28 +934,57 @@ int main() {
     CHECK_EQ(g_double_destroys, 0);
   }
 
-  // A hasher that throws in the middle of the tombstone rebuild: the table is
-  // emptied and the exception propagates (rehash_in_place was noexcept).
+  // A hasher that throws in an insert changes nothing: it is asked before
+  // anything else happens, and only once.
   {
     throwing_table table;
     for (int k = 0; k < 6; ++k) {
       CHECK(table.try_emplace(k, k).second);
     }
     for (int k = 0; k < 3; ++k) {
-      CHECK(table.erase(k));  // 3 tombstones > bucket_count / 8, so the next new key rebuilds
+      CHECK(table.erase(k));
     }
-    g_countdown = 2;  // call 1: locating the new key; calls 2.. : the rebuild -> throws on the 2nd element
+    g_countdown = 0;
     bool threw = false;
     try {
       (void)table.try_emplace(100, 100);
     } catch (int) {
       threw = true;
     }
-    g_countdown = -1;
     CHECK(threw);
+    CHECK_EQ(table.size(), std::size_t{3});
+    g_countdown = 1;  // a second call would throw
+    CHECK(table.try_emplace(7, 70).second);
+    g_countdown = -1;
+    for (const int k : {3, 4, 5, 7}) {
+      CHECK(table.contains(k));
+    }
+
+    // erase(iterator) is noexcept and hashes the key to find its chain. If that
+    // throws, it finds the element another way.
+    for (const int k : {4, 7, 3, 5}) {
+      const auto pos = table.find(k);
+      g_countdown = 0;
+      (void)table.erase(pos);
+      g_countdown = -1;
+      CHECK(!table.contains(k));
+    }
     CHECK(table.empty());
-    CHECK(table.try_emplace(7, 70).second);  // and it is still usable
-    CHECK(table.contains(7));
+  }
+  {
+    metl::static_unordered_set<int, 8, throwing_int_hash> set;
+    for (int k = 0; k < 6; ++k) {
+      CHECK(set.try_emplace(k).second);
+    }
+    for (const int k : {2, 5, 0, 1, 4, 3}) {
+      const auto pos = set.find(k);
+      g_countdown = 0;
+      (void)set.erase(pos);
+      CHECK_EQ(g_countdown, -1);  // it did throw
+      g_countdown = -1;
+      CHECK(!set.contains(k));
+    }
+    CHECK(set.empty());
   }
 
   // ---- fixed_deque::try_emplace_front: a throwing constructor gives the slot back

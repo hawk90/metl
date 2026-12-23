@@ -86,6 +86,10 @@ _BITFIELD_CONSTANT = ("it checks in a constant expression that bitfield::encode 
 # {tag: {old test source or ctest name: "why it may break (#issue)"}}
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
                    "spelled once, as metl::version_* and METL_VERSION_* in config.hpp")
+_CHAINED = ("it asserts how the unordered containers were built before #699: twice as many slots as "
+            "elements, and a table rebuilt in place")
+_HOME_BUCKET = ("its conformance.hpp calls metl::detail::compute_bucket_count, which is not public (README "
+                "Status: metl::detail is not covered) and which #699 removed")
 EXPECTED_BREAKS = {
     "v1.3.0": {
         "metl_umbrella_complete": "it requires the umbrella to include every header under metl/, but "
@@ -241,7 +245,25 @@ EXPECTED_BREAKS = {
         "metl_throwing_element_test": "it asserted that a flat_set or static_unordered_set whose move "
                                       "threw part-way kept every element in the source, whose state is "
                                       "documented as unspecified; those elements broke the set's order, "
-                                      "so #802 empties the source",
+                                      "so #802 empties the source; and that a hasher that throws while an "
+                                      "insert rebuilds the unordered table empties it: #699 removed the rebuild",
+        "metl_contract_edges_test": _CHAINED + ", emptied by a hasher that throws",
+        "tests/conformance/conformance_alias_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_capacity_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_constinit_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_copy_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_move_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_removal_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_self_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_stability_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_std_parity_test.cpp": _HOME_BUCKET,
+        "tests/conformance/conformance_throwing_test.cpp": _HOME_BUCKET,
+        "tests/containers/associative_insert_result_test.cpp": _CHAINED,
+        "tests/containers/functor_ebo_test.cpp": _CHAINED + ", by naming the members a table has",
+        "tests/containers/static_unordered_map_test.cpp": _CHAINED + ", by its bucket_count",
+        "tests/containers/static_unordered_set_test.cpp": _CHAINED + ", by its bucket_count",
+        "tests/containers/unordered_reclaim_test.cpp": _CHAINED + ", by its bucket_count",
+        "tests/core/ram_footprint_test.cpp": _CHAINED + ", by its bucket_count and size",
     },
 }
 

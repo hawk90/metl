@@ -291,7 +291,7 @@ void associative() {
         for (const int v : left) {
           a.emplace(v, counted(v));
         }
-        // An erased key leaves a tombstone, which must travel with its table.
+        // An erased key leaves a freed slot, which must travel with its map.
         if (left.size() < 4) {
           a.emplace(99, counted(99));
           CHECK(a.erase(99));

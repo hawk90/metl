@@ -42,7 +42,6 @@ ASSERT = re.compile(r"\bMETL_D?ASSERT\(")
 # header -> (asserts not yet tripped by any test, why). May only shrink.
 ALLOWED = {
     "lock.hpp": (1, "irq_lock's METL_DASSERT(primask_set()) reads PRIMASK, which exists only on Cortex-M; irq_lock_unprivileged_test trips it under QEMU, which does not feed this ratchet"),
-    "static_unordered_map.hpp": (4, "after size_ < Capacity holds a free slot always exists, so `available` and the free-slot check are internal invariants no caller can break"),
 }
 
 

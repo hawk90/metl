@@ -85,11 +85,14 @@ TRACE_TIMEOUT_SECONDS = 180
 # cortex-m3 from 104 to 120 without LTO and from 120 to 152 with it, and #507
 # (write only the changed bit during a rebuild) took it from 120 to 144. Both
 # stayed inside the tolerance, so neither failed.
+#
+# Lowered by #699 to PR #825's measurement: the unordered map's in-place rebuild,
+# the deepest call until then, is gone.
 STACK_BUDGETS = {
-    "cortex-m0": {"no-lto": 128, "lto": 152},
-    "cortex-m3": {"no-lto": 144, "lto": 152},
-    "cortex-m4": {"no-lto": 144, "lto": 152},
-    "cortex-m7": {"no-lto": 144, "lto": 152},
+    "cortex-m0": {"no-lto": 112, "lto": 88},
+    "cortex-m3": {"no-lto": 104, "lto": 72},
+    "cortex-m4": {"no-lto": 104, "lto": 72},
+    "cortex-m7": {"no-lto": 104, "lto": 72},
 }
 
 # Same tolerance as check_stack.py, for the same reason: the regression this
@@ -169,6 +172,10 @@ CANARY_BYTES = 1024
 # #801 (PR #804): static_unordered_map::clear() no longer writes the state of a
 # slot that holds nothing. static_unordered_map_lookup_walk 42677 -> 41019 on
 # M3, M4 and M7 and 57215 -> 54857 on Cortex-M0. Not disassembled.
+# #699 (PR #825): static_unordered_map finds a key through a chain of slot
+# numbers, and its walk scans Capacity live bits, not twice as many.
+# static_unordered_map_lookup_walk 41019 -> 17882 on M3, M4 and M7 and
+# 54857 -> 25615 on Cortex-M0.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
     "fixed_vector_fill_clear": 1620,
@@ -186,7 +193,7 @@ _V7M_COUNTS = {
     "scheduler_run_once_4": 19758,
     "spsc_byte_ring_write_read": 6540,
     "spsc_queue_push_pop": 2697,
-    "static_unordered_map_lookup_walk": 41019,
+    "static_unordered_map_lookup_walk": 17882,
 }
 INSTRUCTION_BUDGETS = {
     "cortex-m0": {
@@ -205,7 +212,7 @@ INSTRUCTION_BUDGETS = {
         "scheduler_run_once_4": 25675,
         "spsc_byte_ring_write_read": 8054,
         "spsc_queue_push_pop": 2952,
-        "static_unordered_map_lookup_walk": 54857,
+        "static_unordered_map_lookup_walk": 25615,
     },
     "cortex-m3": dict(_V7M_COUNTS, spsc_byte_ring_write_read=7052),
     "cortex-m4": dict(_V7M_COUNTS),

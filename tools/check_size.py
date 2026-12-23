@@ -233,11 +233,15 @@ import tempfile
 # Moved by #765: try_parse_int applies the sign in one helper that returns the
 # value, so its three returns become one. M0 -12, M3 -4, M4 -8, M7 -12 (ARM GCC
 # 14.2.rel1, linked probe, old tree against new).
+#
+# Moved by #699: the unordered containers find elements through chains of slot
+# numbers, and no longer rebuild a table. M0 -392, M3 -408, M4 -408, M7 -404
+# (ARM GCC 14.2.rel1, linked probe, old tree against new).
 BUDGETS = {
-    "cortex-m0": 4692,
-    "cortex-m3": 4628,
-    "cortex-m4": 4632,
-    "cortex-m7": 4632,
+    "cortex-m0": 4300,
+    "cortex-m3": 4220,
+    "cortex-m4": 4224,
+    "cortex-m7": 4228,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them
@@ -305,11 +309,14 @@ RODATA_TOLERANCE_BYTES = 0
 # flat_set, fixed_priority_queue and unordered containers no longer hold a word
 # for an empty functor (measured 22,908 on M3, M4 and M7; M0's job stopped at
 # its code budget, and .bss is a sum of sizeof, the same on every core).
+# Lowered by 3,264 bytes by #699: the probe's unordered map and set hold Capacity
+# slots and an index of links, not twice as many slots (ARM GCC 14.2.rel1, the
+# probe's object, the same on every core).
 RAM_BUDGETS = {
-    "cortex-m0": 22_908,
-    "cortex-m3": 22_908,
-    "cortex-m4": 22_908,
-    "cortex-m7": 22_908,
+    "cortex-m0": 19_644,
+    "cortex-m3": 19_644,
+    "cortex-m4": 19_644,
+    "cortex-m7": 19_644,
 }
 RAM_TOLERANCE_BYTES = 0
 

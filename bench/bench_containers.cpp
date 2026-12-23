@@ -76,8 +76,8 @@ void ring_buffer_push_pop(std::uint64_t iterations) {
   metl_bench::do_not_optimize(sink);
 }
 
-// Lookup benchmarks are split hit/miss on purpose: a miss walks the whole probe
-// sequence for the open-addressed map and the whole binary search for the
+// Lookup benchmarks are split hit/miss on purpose: a miss walks a whole
+// chain of the unordered map and the whole binary search for the
 // sorted one, so averaging the two would hide which path regressed.
 metl::flat_map<std::uint32_t, std::uint32_t, 256> make_flat_map() {
   metl::flat_map<std::uint32_t, std::uint32_t, 256> map;

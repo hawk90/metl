@@ -10,7 +10,7 @@ That was correct, and it is an argument about TIME. It had quietly been taken to
 cover performance as a whole, and so six `perf(...)` commits shipped with no
 gate on any of them -- including #18, whose entire subject line is "reclaim
 tombstones in place to BOUND LOOKUP LATENCY". The bound it exists to establish
-has never been measured.
+had never been measured. (#699 later removed the tombstones.)
 
 An instruction count is not a time. Given the same binary, cachegrind returns
 the same number on a loaded runner, an idle one, and a laptop: it counts
@@ -130,6 +130,10 @@ import tempfile
 # destroy+emplace cycle, the same at every capacity. In the x86-64 clang -O3
 # object the churn function goes from 110 to 119 instructions; #746 does not
 # change it.
+#
+# Lowered by #699 (PR #825, its bench-smoke run): the unordered map finds a key
+# through a chain of slot numbers instead of probing. hit 241,142 -> 195,569,
+# miss 282,659 -> 190,969.
 BUDGETS = {
     "metl_bench_containers::crc32 over 1 KiB": 58_915_533,
     "metl_bench_containers::fixed_vector<64> fill + clear": 3_250_299,
@@ -137,8 +141,8 @@ BUDGETS = {
     "metl_bench_containers::flat_map<256> find (miss)": 649_597,
     "metl_bench_containers::ring_buffer<64> push + pop": 100_661,
     "metl_bench_containers::ring_buffer<64> push_overwrite": 70_237,
-    "metl_bench_containers::static_unordered_map<256> find (hit)": 241_142,
-    "metl_bench_containers::static_unordered_map<256> find (miss)": 282_659,
+    "metl_bench_containers::static_unordered_map<256> find (hit)": 195_569,
+    "metl_bench_containers::static_unordered_map<256> find (miss)": 190_969,
     "metl_bench_mpmc::mpmc_queue push + pop": 163_039,
     "metl_bench_mpmc::spsc_queue push + pop": 129_247,
     "metl_bench_pools::handle_pool<1024> alloc+free": 216_436,

@@ -3,15 +3,14 @@
 MUTANT = {
     "name": "unordered_map_heterogeneous_erase_missing_true",
     "file": "include/metl/static_unordered_map.hpp",
-    "why": "heterogeneous erase of an absent key reports that it erased "
-           "something.",
+    "why": """heterogeneous erase of an absent key reports that it erased something.""",
     "kills": "ctest:static_unordered_map_test",
     "old": """  bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
-    const size_type index = find_existing_index(key);
-    if (index == npos) {
+    link* const at = find_link(key);
+    if (at == nullptr) {
       return false;""",
     "new": """  bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
-    const size_type index = find_existing_index(key);
-    if (index == npos) {
+    link* const at = find_link(key);
+    if (at == nullptr) {
       return true;""",
 }

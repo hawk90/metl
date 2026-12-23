@@ -200,14 +200,14 @@ int main() {
 
   // -------- Extended tests --------
 
-  // 13: bucket_count must be a power of two and at least Capacity * 2.
+  // 13: bucket_count is Capacity rounded up to a power of two.
   {
     using s4 = metl::static_unordered_set<int, 4>;
-    static_assert(s4::bucket_count == 8, "bucket_count for Capacity=4 should be 8");
+    static_assert(s4::bucket_count == 4, "bucket_count for Capacity=4 should be 4");
     static_assert((s4::bucket_count & (s4::bucket_count - 1)) == 0, "must be pow2");
 
     using s3 = metl::static_unordered_set<int, 3>;
-    static_assert(s3::bucket_count == 8, "bucket_count for Capacity=3 should ceil to 8");
+    static_assert(s3::bucket_count == 4, "bucket_count for Capacity=3 should ceil to 4");
   }
 
   // 14: find_iter is an STL-compatible alias for find_iterator.
@@ -265,7 +265,7 @@ int main() {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
     metl::static_unordered_set<int, 4, identity_hash> s;
-    // bucket_count == 8: multiples of it, which the identity hash alone would
+    // Multiples of 8, twice the bucket_count, which the identity hash alone would
     // all start at bucket 0. After hash_mix most still collide (0, 8 and 24 in
     // bucket 0 with a 64-bit size_t; 16 starts at bucket 5).
     if (!s.try_emplace(0).second || !s.try_emplace(8).second || !s.try_emplace(16).second ||
@@ -288,7 +288,7 @@ int main() {
   // the guard is that insert and lookup apply the SAME mix, so every inserted key
   // remains retrievable regardless of distribution.
   {
-    metl::static_unordered_set<int, 64> s;  // bucket_count == 128
+    metl::static_unordered_set<int, 64> s;  // bucket_count == 64
     constexpr int stride = 128;
     for (int i = 0; i < 64; ++i) {
       if (!s.try_emplace(i * stride).second) {
@@ -307,7 +307,7 @@ int main() {
     if (s.contains(64 * stride)) {
       return 17;
     }
-    // Erase then reinsert to exercise tombstone-aware probing on the mixed buckets.
+    // Erase then reinsert to use freed slots again on the mixed buckets.
     if (!s.erase(10 * stride) || s.contains(10 * stride)) {
       return 17;
     }
@@ -317,14 +317,13 @@ int main() {
   }
 
   // 18: churn stress — sustained erase+insert of ever-new keys must keep the set
-  // correct while in-place tombstone reclamation rebuilds the table underneath.
-  // An identity hash (mixed to the same bucket) maximizes probe clustering and
-  // tombstone density, so this exercises repeated rehash_in_place() triggers.
+  // correct. An identity hash puts many of them in few buckets, so chains are
+  // long and every freed slot is used again.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
-    constexpr int window = 32;  // Capacity == 32, bucket_count == 64
+    constexpr int window = 32;  // Capacity == bucket_count == 32
     metl::static_unordered_set<int, window, identity_hash> s;
 
     for (int k = 0; k < window; ++k) {
@@ -388,14 +387,11 @@ int main() {
     }
   }
 
-  // Past the tombstone threshold a nothrow-movable key rebuilds the table,
-  // which moves every live element; a key whose move may throw must not
-  // (#770). The insert moves as many keys as the same insert into a set with
-  // no tombstones.
+  // A key whose move may throw: an insert after erases moves as many keys as
+  // the same insert into a set nothing was erased from (#770).
   {
     using move_set = metl::static_unordered_set<throwing_move_key, 8, throwing_move_key_hash>;
     static_assert(!std::is_nothrow_move_constructible_v<throwing_move_key>, "the key's move may throw");
-    static_assert(move_set::bucket_count / 8 < 4, "the erases below must pass the rebuild threshold");
 
     move_set fresh;
     for (int k = 4; k < 8; ++k) {
@@ -407,26 +403,26 @@ int main() {
     if (!fresh.try_emplace(throwing_move_key(100)).second) {
       return 24;
     }
-    const int moves_without_tombstones = g_moves;
+    const int moves_without_erases = g_moves;
 
-    move_set tombstoned;
+    move_set reused;
     for (int k = 0; k < 8; ++k) {
-      if (!tombstoned.try_emplace(throwing_move_key(k)).second) {
+      if (!reused.try_emplace(throwing_move_key(k)).second) {
         return 25;
       }
     }
     for (int k = 0; k < 4; ++k) {
-      if (!tombstoned.erase(throwing_move_key(k))) {
+      if (!reused.erase(throwing_move_key(k))) {
         return 26;
       }
     }
     g_moves = 0;
-    if (!tombstoned.try_emplace(throwing_move_key(100)).second || g_moves != moves_without_tombstones ||
-        tombstoned.size() != 5) {
+    if (!reused.try_emplace(throwing_move_key(100)).second || g_moves != moves_without_erases ||
+        reused.size() != 5) {
       return 27;
     }
     for (int k = 4; k < 8; ++k) {
-      if (!tombstoned.contains(throwing_move_key(k))) {
+      if (!reused.contains(throwing_move_key(k))) {
         return 28;
       }
     }
@@ -448,8 +444,8 @@ int main() {
     }
   }
 
-  // A rebuild with a hasher that may throw places every key where a lookup finds
-  // it (#770): six tombstones of sixteen slots make the next new key rebuild.
+  // A hasher that may throw: the rest stays where a lookup finds it after half
+  // the keys are erased and a new one is added (#770).
   {
     static_assert(!noexcept(may_throw_hash{}(0)));
     metl::static_unordered_set<int, 16, may_throw_hash> s;

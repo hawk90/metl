@@ -330,8 +330,7 @@ int main() {
 
   // static_unordered_map / static_unordered_set: a new key into a full table.
   // At this level nothing used to stop it, so size() passed Capacity and full()
-  // answered false; the insert after the last empty bucket wrote to slot npos.
-  // The capacity check is METL_HARDEN now (#579).
+  // answered false (#579).
   {
     using map_type = metl::static_unordered_map<int, int, 2>;
     map_type map;

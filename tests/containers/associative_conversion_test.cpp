@@ -177,8 +177,7 @@ void mapped_values_are_direct_initialized() {
     CHECK_EQ(map.find(2)->value.value, 4);
   }
   {
-    // Capacity 4 has 8 buckets; two tombstones pass the 1/8 threshold, so the
-    // third insert takes the rebuild path, which builds the element first.
+    // Inserts into new slots, then into freed ones.
     metl::static_unordered_map<int, explicit_from_int, 4> map;
     CHECK(map.try_emplace(1, 3).second);
     CHECK(map.try_emplace(2, 4).second);
@@ -190,8 +189,8 @@ void mapped_values_are_direct_initialized() {
     CHECK_EQ(map.find(7)->value.value, 8);
     CHECK_EQ(map.size(), std::size_t{2});
   }
-  // A mapped type that cannot move (#751): built in place; the rebuild that
-  // would move it never runs, so tombstones are only reused.
+  // A mapped type that cannot move (#751): built in place, in a new slot or a
+  // freed one, and never moved.
   {
     metl::static_unordered_map<int, pinned, 4> map;
     CHECK(map.try_emplace(1, 5).second);

@@ -211,17 +211,17 @@ int main() {
 
   // -------- Extended tests --------
 
-  // 13: bucket_count must be a power of two and at least Capacity * 2.
+  // 13: bucket_count is Capacity rounded up to a power of two.
   {
     using map4 = metl::static_unordered_map<int, int, 4>;
-    static_assert(map4::bucket_count == 8, "bucket_count for Capacity=4 should be 8");
+    static_assert(map4::bucket_count == 4, "bucket_count for Capacity=4 should be 4");
     static_assert((map4::bucket_count & (map4::bucket_count - 1)) == 0, "must be pow2");
 
     using map3 = metl::static_unordered_map<int, int, 3>;
-    static_assert(map3::bucket_count == 8, "bucket_count for Capacity=3 should ceil to 8");
+    static_assert(map3::bucket_count == 4, "bucket_count for Capacity=3 should ceil to 4");
 
     using map1 = metl::static_unordered_map<int, int, 1>;
-    static_assert(map1::bucket_count == 2, "bucket_count for Capacity=1 should be 2");
+    static_assert(map1::bucket_count == 1, "bucket_count for Capacity=1 should be 1");
   }
 
   // 14: operator[] inserts a default-constructed value if missing.
@@ -314,7 +314,7 @@ int main() {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
     metl::static_unordered_map<int, int, 4, identity_hash> m;
-    // bucket_count == 8: multiples of it, which the identity hash alone would
+    // Multiples of 8, twice the bucket_count, which the identity hash alone would
     // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
     // bucket 0 with a 64-bit size_t; 16 goes to bucket 5).
     if (!m.try_emplace(0, 100).second || !m.try_emplace(8, 108).second || !m.try_emplace(16, 116).second ||
@@ -337,7 +337,7 @@ int main() {
   // land in bucket 0; the guard is that insert and lookup apply the SAME mix, so
   // every inserted key is retrievable regardless of distribution.
   {
-    metl::static_unordered_map<int, int, 64> m;  // bucket_count == 128
+    metl::static_unordered_map<int, int, 64> m;  // bucket_count == 64
     constexpr int stride = 128;
     for (int i = 0; i < 64; ++i) {
       if (!m.try_emplace(i * stride, i).second) {
@@ -357,7 +357,7 @@ int main() {
     if (m.contains(64 * stride)) {
       return 18;
     }
-    // Erase then reinsert to exercise tombstone-aware probing on the mixed buckets.
+    // Erase then reinsert to use freed slots again on the mixed buckets.
     if (!m.erase(10 * stride) || m.contains(10 * stride)) {
       return 18;
     }
@@ -367,14 +367,13 @@ int main() {
   }
 
   // 19: churn stress — sustained erase+insert of ever-new keys must keep the map
-  // correct while in-place tombstone reclamation rebuilds the table underneath.
-  // An identity hash (mixed to the same bucket) maximizes probe clustering and
-  // tombstone density, so this exercises repeated rehash_in_place() triggers.
+  // correct. An identity hash puts many of them in few buckets, so chains are
+  // long and every freed slot is used again.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
-    constexpr int window = 32;  // Capacity == 32, bucket_count == 64
+    constexpr int window = 32;  // Capacity == bucket_count == 32
     metl::static_unordered_map<int, int, window, identity_hash> m;
 
     for (int k = 0; k < window; ++k) {
@@ -472,9 +471,8 @@ int main() {
     CHECK(!(a.cend() == b.cend()));
   }
 
-  // A rebuild with a hasher that may throw places every element where a lookup
-  // finds it (#770). Erasing six of twelve keys leaves more than an eighth of
-  // the table as tombstones, so the next new key rebuilds in place.
+  // A hasher that may throw: the rest stays where a lookup finds it after half
+  // the keys are erased and a new one is added (#770).
   {
     static_assert(!noexcept(may_throw_hash{}(0)));
     metl::static_unordered_map<int, int, 16, may_throw_hash> m;

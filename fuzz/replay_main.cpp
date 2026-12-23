@@ -55,9 +55,8 @@ constexpr std::uint64_t kSeed = 0x9E3779B97F4A7C15ULL;
 #endif
 constexpr std::size_t kDefaultRounds = METL_REPLAY_ROUNDS;
 
-// Long enough to reach the states that need a run of operations -- the
-// tombstone rebuild in static_unordered_map needs nine consecutive erases, and
-// a short input cannot contain them.
+// Long enough to reach the states that need a run of operations, such as a
+// full container that is drained and filled again.
 constexpr std::size_t kMaxInput = 8192;
 
 }  // namespace

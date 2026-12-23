@@ -62,15 +62,13 @@ static_assert(sizeof(metl::fixed_priority_queue<u8, 8>) == sizeof(metl::fixed_ve
 static_assert(sizeof(metl::fixed_priority_queue<u32, 8>) == sizeof(metl::fixed_vector<u32, 8>),
               "fixed_priority_queue: its elements, and nothing for std::less");
 
-// The unordered containers: the slots, the two state bitsets, the size and
-// the tombstone count, and nothing for std::hash and std::equal_to.
+// The unordered containers: the slots, the size and the index of which slot
+// holds which key, and nothing for std::hash and std::equal_to.
 template <typename Table>
 struct unordered_without_functors {
-  metl::detail::slot_array<metl::storage_for<typename Table::value_type>, Table::bucket_count> slots;
-  metl::detail::bitset<Table::bucket_count> occupied;
-  metl::detail::bitset<Table::bucket_count> tombstone;
+  metl::detail::slot_array<metl::storage_for<typename Table::value_type>, 8> slots;
   std::size_t size;
-  std::size_t tombstones;
+  metl::detail::chained_index<8, false> index;
 };
 using map8 = metl::static_unordered_map<u32, u32, 8>;
 using set8 = metl::static_unordered_set<u32, 8>;

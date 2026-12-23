@@ -1,14 +1,13 @@
 // Regression test: erasing while iterating a static unordered container must
 // visit every element.
 //
-// The tombstone reclaim used to run inside `erase`. Once it fired, it moved live
-// elements to slots the iterator had already passed, so the std-safe loop
+// `erase` used to rebuild the table now and then (gone since #699). That moved
+// live elements to slots the iterator had already passed, so the std-safe loop
 //
 //     auto key = it->key; ++it; map.erase(key);
 //
-// skipped them -- 62 of 64 elements visited in the original repro. The reclaim
-// now runs on insertion of a new key, as a rehash does in std::unordered_map,
-// and erase moves nothing.
+// skipped them -- 62 of 64 elements visited in the original repro. Now
+// nothing moves an element.
 
 #include "metl_check.hpp"
 
@@ -24,8 +23,7 @@ constexpr std::size_t kCapacity = 64;
 constexpr std::uint32_t kSeeds = 64;  // seed 1 skipped two elements before the fix
 
 // Fills `keys` with kCapacity distinct pseudo-random keys for `seed` (an LCG),
-// using the map itself to reject duplicates. Spread keys give long probe runs,
-// so the erase pass crosses the reclaim threshold many times.
+// using the map itself to reject duplicates.
 template <typename Map>
 void fill(Map& map, std::uint32_t seed, int (&keys)[kCapacity]) {
   std::uint32_t x = seed * 2654435761U + 1U;
@@ -99,8 +97,7 @@ int main() {
     CHECK(set.empty());
   }
 
-  // The tombstones left behind are reclaimed by the next inserts, and the
-  // table still answers correctly afterwards.
+  // Filled again after each such loop, the map still answers correctly.
   {
     metl::static_unordered_map<int, int, kCapacity> map;
     for (std::uint32_t round = 0; round < 8; ++round) {

@@ -1,19 +1,10 @@
 // libFuzzer harness for metl::static_unordered_set.
 //
-// The sibling of fuzz_static_unordered_map, and the one with the most to find.
-// Open addressing with linear probing has a failure mode that a size check
-// cannot see: a key that is present but no longer reachable, because an erase
-// broke the probe chain that led to it. That is invisible until somebody looks
-// it up, which is why this harness looks EVERY stored key up after every
-// operation rather than only the one it just touched.
-//
-// It also exercises the in-place tombstone reclaim (#18). Once tombstones pass
-// an eighth of the table, `rehash_in_place` rebuilds it without allocating,
-// moving live elements through a carry loop -- the `for (;;)` this library
-// documents as bounded because each iteration turns one more slot permanently
-// occupied. An insert/erase stream that keeps crossing that threshold is exactly
-// what drives it, and driving it is the point: a reclaim that dropped or
-// duplicated an element would leave the table consistent-looking and wrong.
+// The sibling of fuzz_static_unordered_map. Chained hashing has a failure mode
+// that a size check cannot see: a key that is present but no longer reachable,
+// because an erase or an insert wrote a wrong link. That is invisible until
+// somebody looks the key up, which is why this harness looks EVERY stored key up
+// after every operation rather than only the one it just touched.
 //
 // Contract-valid only: `try_emplace` and `erase` report by return value.
 
@@ -26,15 +17,13 @@
 
 namespace {
 
-// Deliberately small. A 16-slot table crosses the tombstone threshold after two
-// erases, so a short fuzz input reaches the reclaim path instead of spending its
-// whole budget filling a big table.
+// Deliberately small, so that a short fuzz input fills it and reuses its slots.
 constexpr std::size_t kCapacity = 16;
 using set_type = metl::static_unordered_set<std::uint16_t, kCapacity>;
 
-/// Every key the set reports through iteration must also be findable through the
-/// probe path. These are different code paths -- one walks slots, the other
-/// follows a hash -- and an erase that broke a probe chain makes them disagree
+/// Every key the set reports through iteration must also be findable through
+/// the chains. These are different code paths -- one walks slots, the other
+/// follows a hash -- and an erase that broke a chain makes them disagree
 /// while both still look internally consistent.
 void check_invariants(const set_type& set) {
   if (set.size() > kCapacity) {
@@ -60,7 +49,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   while (!in.empty()) {
     // A small key space on purpose: collisions and repeated keys are what
-    // exercise probing and tombstones, and a full 16-bit key space would make
+    // exercise chains and slot reuse, and a full 16-bit key space would make
     // both rare.
     const auto key = static_cast<std::uint16_t>(in.integer<std::uint16_t>() % 64u);
 
@@ -88,7 +77,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
         break;
       }
-      case 1: {  // erase -- the operation that can break a probe chain
+      case 1: {  // erase -- the operation that can break a chain
         const bool present_before = set.contains(key);
         const std::size_t size_before = set.size();
         const bool erased = set.erase(key);
@@ -109,7 +98,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
         break;
       }
-      case 3: {  // fill to the brim, then drain -- the tombstone-heavy path
+      case 3: {  // fill to the brim, then free every other slot
         for (std::uint16_t k = 0; k < 64 && set.size() < kCapacity; ++k) {
           (void)set.try_emplace(std::uint16_t{k});
         }
@@ -119,8 +108,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         for (std::uint16_t k = 0; k < 64; k += 2) {
           (void)set.erase(k);
         }
-        // Everything still present must still be reachable after that many
-        // tombstones -- this is the reclaim path's actual job.
+        // Everything still present must still be reachable.
         check_invariants(set);
         break;
       }

@@ -1,10 +1,7 @@
 // Verifies metl's security floor: METL_HARDEN is NOT stripped even at
 // METL_HARDENING_NONE. This TU pins the lowest hardening level, so
 // METL_ASSERT / METL_DASSERT are compiled out. An insert into a full
-// static_unordered_map must still be refused: METL_HARDEN(size_ < Capacity)
-// stops it at Capacity (#579). Before that check was METL_HARDEN, the inserts
-// went on until every bucket was taken, and the next reached construct_at with
-// an out-of-range index, where a second METL_HARDEN stopped it.
+// static_unordered_map must still be refused at Capacity (#579).
 //
 // The handler longjmps out before the abort, as harden_floor_memory_test does,
 // so this runs everywhere -- it used to fork, and on a host without fork() it
@@ -40,10 +37,9 @@ void on_event(int /*value*/) noexcept {}
 
 int main() {
   metl::set_assert_handler(&capture);
-  // Insert distinct keys up to one past every bucket: the guard must stop the
-  // first insert past Capacity, long before the buckets run out.
+  // The guard must stop the first insert past Capacity.
   if (setjmp(g_jump) == 0) {
-    for (; g_inserted < static_cast<int>(Map::bucket_count) + 1; ++g_inserted) {
+    for (; g_inserted < static_cast<int>(g_map.capacity()) + 2; ++g_inserted) {
       g_map.emplace(g_inserted, g_inserted);
     }
   }

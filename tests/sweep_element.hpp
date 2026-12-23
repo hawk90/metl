@@ -66,8 +66,8 @@ inline void tick() {
   }
 }
 
-// `MoveThrows` false lets the unordered tables rebuild in place, and flat_map
-// and flat_set relocate without a handler: other code than the true form runs.
+// `MoveThrows` false lets flat_map and flat_set relocate without a handler:
+// other code than the true form runs.
 template <bool MoveThrows>
 struct element {
   int id;

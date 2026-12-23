@@ -69,6 +69,13 @@ patterns:
         - file: include/metl/coro/scheduler.hpp
           match: "entry snapshot[Capacity == 0 ? 1 : Capacity];"
           why: "A local array in poll(), not a member: it costs stack for one round, not object size."
+        - file: include/metl/detail/chained_index.hpp
+          match: "Capacity == 0 ? 1 : Capacity"
+          count: 3
+          why: >-
+            Links, not elements: at capacity 0 the whole index is 12 bytes on a 64-bit host, and
+            the containers got smaller with it (32 to 24 bytes for uint32_t, #699). Without
+            the one slot every member function would need its own capacity-0 branch.
     caught_by:
       - file: tests/containers/zero_capacity_test.cpp
 

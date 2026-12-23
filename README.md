@@ -84,7 +84,7 @@ int main() {
 > when *not* to use each type. The list below is the reference; that page is the
 > way in. It also has the table of
 > [what each operation invalidates](docs/CHOOSING.md#what-an-operation-invalidates)
-> -- which differs from `std` for the unordered containers and the rings.
+> -- which differs from `std` for the flat containers and the rings.
 
 Core types
 
@@ -637,9 +637,7 @@ CI that automatically verifies them. They are supported on a best-effort basis:
 
 - No hidden allocation — every allocation is visible at the call site.
 - Explicit ownership — types describe lifetime and storage clearly.
-- Deterministic execution time — no reallocation; the one in-place rebuild (a
-  new-key insert into the unordered containers) is bounded and documented in
-  its header.
+- Deterministic execution time — no reallocation and no rehash.
 - Exception-free friendly — errors are returned via `expected`-style values.
 - Low-overhead abstractions — zero-cost wherever possible.
 - Host and embedded parity — the same code runs in both environments, and the

@@ -67,8 +67,8 @@ Consequences:
   exception of its own. With exceptions enabled it is exception-neutral: a throw
   from your element type, hasher or callback propagates. The container is left
   unchanged or, when the throw interrupts a reorder (a shift in `flat_map` /
-  `flat_set`, a sift in `fixed_priority_queue`, the tombstone rebuild in the
-  unordered containers, a `swap` of any of those), **emptied** -- never
+  `flat_set`, a sift in `fixed_priority_queue`, a `swap` of any of those or of an
+  unordered container), **emptied** -- never
   half-sorted. A `swap` of a sequence container (`fixed_vector`,
   `fixed_deque`, `ring_buffer`, `fixed_queue`, `fixed_stack`) is the one case
   that does neither: if it throws, both stay valid, each holding elements of
