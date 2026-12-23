@@ -35,9 +35,80 @@ bool tail_is(const metl::parsed<T>& result, const char* expected) {
   return true;
 }
 
+/// Both forms of a parser on one text: the same result, and `rest` where the
+/// text after the first @p used characters starts (#765).
+#define CHECK_REST(parse, T, literal, used)                    \
+  do {                                                         \
+    const auto text = TEXT(literal);                           \
+    const auto plain = metl::parse<T>(text);                   \
+    metl::span<const char> rest;                               \
+    const auto with_rest = metl::parse<T>(text, rest);         \
+    CHECK(rest.data() == text.data() + (used));                \
+    CHECK_EQ(rest.size(), text.size() - (used));               \
+    CHECK_EQ(with_rest.has_value(), plain.has_value());        \
+    if (plain.has_value() && with_rest.has_value()) {          \
+      CHECK(with_rest->value == plain->value);                 \
+      CHECK(with_rest->tail.data() == rest.data());            \
+      CHECK_EQ(with_rest->tail.size(), rest.size());           \
+    } else if (!plain.has_value() && !with_rest.has_value()) { \
+      CHECK(with_rest.error() == plain.error());               \
+    }                                                          \
+  } while (false)
+
+void rest_on_every_result() {
+  // A number, and one that does not fit: past its digits.
+  CHECK_REST(try_parse_uint, std::uint8_t, "255,1", 3u);
+  CHECK_REST(try_parse_uint, std::uint8_t, "256,1", 3u);
+  CHECK_REST(try_parse_uint, std::uint8_t, "99999999999999999999999", 23u);
+  CHECK_REST(try_parse_int, std::int8_t, "127;", 3u);
+  CHECK_REST(try_parse_int, std::int8_t, "128;", 3u);
+  CHECK_REST(try_parse_int, std::int8_t, "-128;", 4u);
+  CHECK_REST(try_parse_int, std::int8_t, "-129;", 4u);
+  CHECK_REST(try_parse_int, std::int8_t, "-7;", 2u);
+  CHECK_REST(try_parse_hex, std::uint8_t, "fF g", 2u);
+  CHECK_REST(try_parse_hex, std::uint8_t, "1fFg", 3u);
+  // Not a number: nothing is taken, the sign included.
+  CHECK_REST(try_parse_uint, std::uint8_t, "x1", 0u);
+  CHECK_REST(try_parse_uint, std::uint8_t, "-1", 0u);
+  CHECK_REST(try_parse_int, std::int8_t, "-", 0u);
+  CHECK_REST(try_parse_int, std::int8_t, "-x", 0u);
+  CHECK_REST(try_parse_hex, std::uint8_t, "g", 0u);
+  CHECK_REST(try_parse_uint, std::uint8_t, "", 0u);
+  CHECK_REST(try_parse_int, std::int8_t, "", 0u);
+  CHECK_REST(try_parse_hex, std::uint8_t, "", 0u);
+}
+
+// The reason for the second form: one oversized field does not end the list.
+// The span read from is also the one updated.
+void a_list_goes_on_after_an_oversized_number() {
+  metl::span<const char> line = TEXT("12,99999999999,5");
+  unsigned sum = 0;
+  int oversized = 0;
+  int fields = 0;
+  while (!line.empty()) {
+    const auto field = metl::try_parse_uint<std::uint16_t>(line, line);
+    if (field) {
+      sum += field->value;
+    } else if (field.error() == metl::parse_error::out_of_range) {
+      ++oversized;
+    } else {
+      break;
+    }
+    ++fields;
+    line = line.empty() ? line : line.subspan(std::size_t{1});
+  }
+  CHECK(line.empty());
+  CHECK_EQ(fields, 3);
+  CHECK_EQ(oversized, 1);
+  CHECK_EQ(sum, 17u);
+}
+
 }  // namespace
 
 int main() {
+  rest_on_every_result();
+  a_list_goes_on_after_an_oversized_number();
+
   // ---------------------------------------------------------------------
   // Unsigned decimal: value, tail, and the digit-count boundaries.
   // ---------------------------------------------------------------------

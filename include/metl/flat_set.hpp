@@ -384,6 +384,11 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     return end();
   }
 
+  /// @brief Erase one element equivalent to @p key, for a key of another type.
+  /// @return @c true if an element was erased; @c false if none matched.
+  /// @note One element, even when the comparator matches several to @p key, such as
+  ///       a prefix. `std` erases all of them and returns how many (#785). To do
+  ///       that here: `while (set.erase(key)) {}`, or `metl::erase_if`.
   template <typename K,
             typename = std::enable_if_t<detail::has_is_transparent_v<Compare> &&
                                         !(std::is_same_v<std::decay_t<K>, key_type> ||
@@ -438,6 +443,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 
   /// @brief Erase the element equal to the given key, if present.
   /// @return @c true if an element was erased; @c false if the key was not found.
+  /// @note `std` returns the count, 0 or 1; `bool` says the same. To count over
+  ///       several calls, add to an integer: `auto` deduces `bool` here.
   bool erase(const key_type& key) noexcept(compare_cannot_throw<key_type> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
     if (index >= comp_size_.value || precedes(key, data()[index])) {

@@ -32,6 +32,8 @@
 //   4. Round trip against metl/format.hpp. Anything `format` writes must parse
 //      back to the value it started from, with an empty tail. The two headers
 //      are mirrors, so this is the strongest single property available.
+//   5. The form that reports `rest` agrees with the one that does not, and
+//      every width ends the number at the same character (#765).
 
 #include "fuzz_helpers.hpp"
 
@@ -55,11 +57,49 @@ void check_tail(metl::span<const char> text, metl::span<const char> tail) {
   }
 }
 
+/// Property 5: the form with `rest` gives the same result, and `rest` is where
+/// the number ended. `wide_rest` comes from a type that takes more digits.
+template <typename Plain, typename WithRest>
+void check_rest(metl::span<const char> text,
+                const Plain& plain,
+                const WithRest& with_rest,
+                metl::span<const char> rest,
+                metl::span<const char> wide_rest) {
+  check_tail(text, rest);
+  if (plain.has_value() != with_rest.has_value() || rest.size() != wide_rest.size()) {
+    METL_FUZZ_TRAP();
+  }
+  if (plain) {
+    if (plain->value != with_rest->value || rest.size() != plain->tail.size() ||
+        rest.size() != with_rest->tail.size()) {
+      METL_FUZZ_TRAP();
+    }
+    return;
+  }
+  if (plain.error() != with_rest.error()) {
+    METL_FUZZ_TRAP();
+  }
+  // Past the digits on out_of_range, nowhere otherwise.
+  if ((plain.error() == metl::parse_error::out_of_range) != (rest.size() < text.size())) {
+    METL_FUZZ_TRAP();
+  }
+}
+
 /// Properties 1-3 for one unsigned width against `std::uint64_t`.
 template <typename Narrow>
 void check_unsigned_width(metl::span<const char> text) {
   const auto narrow = metl::try_parse_uint<Narrow>(text);
   const auto wide = metl::try_parse_uint<std::uint64_t>(text);
+  {
+    metl::span<const char> rest;
+    metl::span<const char> wide_rest;
+    const auto with_rest = metl::try_parse_uint<Narrow>(text, rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_uint<std::uint64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
+    check_rest(text, narrow, with_rest, rest, wide_rest);
+  }
 
   if (narrow) {
     check_tail(text, narrow->tail);
@@ -105,6 +145,16 @@ template <typename Narrow>
 void check_signed_width(metl::span<const char> text) {
   const auto narrow = metl::try_parse_int<Narrow>(text);
   const auto wide = metl::try_parse_int<std::int64_t>(text);
+  {
+    metl::span<const char> rest;
+    metl::span<const char> wide_rest;
+    const auto with_rest = metl::try_parse_int<Narrow>(text, rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_int<std::int64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
+    check_rest(text, narrow, with_rest, rest, wide_rest);
+  }
 
   if (narrow) {
     check_tail(text, narrow->tail);
@@ -146,6 +196,16 @@ template <typename Narrow>
 void check_hex_width(metl::span<const char> text) {
   const auto narrow = metl::try_parse_hex<Narrow>(text);
   const auto wide = metl::try_parse_hex<std::uint64_t>(text);
+  {
+    metl::span<const char> rest;
+    metl::span<const char> wide_rest;
+    const auto with_rest = metl::try_parse_hex<Narrow>(text, rest);
+    // Its own statement: the order of a call's arguments is unspecified, and
+    // MSVC would copy wide_rest before this sets it.
+    const auto wide_with_rest = metl::try_parse_hex<std::uint64_t>(text, wide_rest);
+    check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
+    check_rest(text, narrow, with_rest, rest, wide_rest);
+  }
 
   if (narrow) {
     check_tail(text, narrow->tail);

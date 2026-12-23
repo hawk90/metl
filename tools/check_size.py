@@ -229,11 +229,15 @@ import tempfile
 # set moves below the construction and the claim path takes one more branch.
 # M0 +4, M3 +8, M4 +12, M7 +8 (ARM GCC 14.2.rel1, linked probe, old tree
 # against new; #746 alone moves nothing).
+#
+# Moved by #765: try_parse_int applies the sign in one helper that returns the
+# value, so its three returns become one. M0 -12, M3 -4, M4 -8, M7 -12 (ARM GCC
+# 14.2.rel1, linked probe, old tree against new).
 BUDGETS = {
-    "cortex-m0": 4704,
-    "cortex-m3": 4632,
-    "cortex-m4": 4640,
-    "cortex-m7": 4644,
+    "cortex-m0": 4692,
+    "cortex-m3": 4628,
+    "cortex-m4": 4632,
+    "cortex-m7": 4632,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them

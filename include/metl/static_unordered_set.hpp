@@ -416,6 +416,11 @@ class static_unordered_set
     return const_iterator(this, index == npos ? bucket_count : index, detail::at_slot);
   }
 
+  /// @brief Erase one element equal to @p key, for a key of another type.
+  /// @return @c true if an element was erased; @c false if none matched.
+  /// @note One element, even when the key comparison matches several to @p key, such as
+  ///       a prefix. `std` erases all of them and returns how many (#785). To do
+  ///       that here: `while (set.erase(key)) {}`, or `metl::erase_if`.
   template <typename K,
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type> &&
@@ -481,6 +486,8 @@ class static_unordered_set
 
   /// @brief Erase the element equal to the given key, if present (leaves a tombstone slot).
   /// @return @c true if an element was erased; @c false if the key was not found.
+  /// @note `std` returns the count, 0 or 1; `bool` says the same. To count over
+  ///       several calls, add to an integer: `auto` deduces `bool` here.
   bool erase(const key_type& key) noexcept(lookup_cannot_throw<key_type>) {
     const size_type index = find_existing_index(key);
     if (index == npos) {

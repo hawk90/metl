@@ -338,11 +338,16 @@ def baseline_mismatch(before, after, base_baseline, head_baseline):
     does this (#740; per check, the hook passed what CI failed).
 
     A key this clang-tidy reports in neither tree is not compared: its check
-    may not exist in this version, and its baseline change is CI's to judge."""
+    may not exist in this version, and its baseline change is CI's to judge.
+    Nor is one that is gone here and was never in the baseline: CI does not
+    report it, so there is no entry to delete (a check only a newer clang-tidy
+    has, turned off in .clang-tidy)."""
     accepted_before, _ = clang_tidy_report.read_baseline(base_baseline)
     accepted_after, _ = clang_tidy_report.read_baseline(head_baseline)
     mismatched = []
     for key in sorted(set(before) | set(after) | set(accepted_before) | set(accepted_after)):
+        if not (after[key] or accepted_before[key] or accepted_after[key]):
+            continue
         found, accepted = after[key] - before[key], accepted_after[key] - accepted_before[key]
         if found != accepted and (before[key] or after[key]):
             mismatched.append((key, found, accepted))
