@@ -1,1 +1,0 @@
-- `static_unordered_map`: the header now names a GCC 9 limit: when constructing a mapped value throws, that compiler leaks what the new key owns (GCC PR 66139, fixed in GCC 10). Behavior is unchanged (#805).

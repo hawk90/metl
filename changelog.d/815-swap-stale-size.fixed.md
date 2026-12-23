@@ -1,1 +1,0 @@
-- `fixed_vector`, `fixed_stack`, `ring_buffer`, `fixed_deque`, `fixed_queue`: `swap` no longer uses an element that a destructor removed during the swap (#815). It needed an element without a move constructor.
