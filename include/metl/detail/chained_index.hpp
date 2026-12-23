@@ -101,7 +101,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
   template <typename Equal>
   METL_NODISCARD size_type find(size_type hash, const Equal& equal) const
       noexcept(noexcept(equal(size_type{0}))) {
-    for (link at = heads_[bucket_of(hash)]; at != link::none; at = next_[slot_of(at)]) {
+    for (link at = heads_[bucket_of(hash)]; at != link::none; at = next_of(slot_of(at))) {
       const size_type slot = slot_of(at);
       if (tags::may_match(slot, hash) && equal(slot)) {
         return slot;
@@ -114,7 +114,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
   ///        `detach` takes it.
   template <typename Equal>
   METL_NODISCARD link* find_link(size_type hash, const Equal& equal) noexcept(noexcept(equal(size_type{0}))) {
-    for (link* at = &heads_[bucket_of(hash)]; *at != link::none; at = &next_[slot_of(*at)]) {
+    for (link* at = &heads_[bucket_of(hash)]; *at != link::none; at = &next_of(slot_of(*at))) {
       const size_type slot = slot_of(*at);
       if (tags::may_match(slot, hash) && equal(slot)) {
         return at;
@@ -130,7 +130,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
       // A hasher that answers differently for the same key gets to the end of a
       // chain, whose slot_of is npos.
       METL_HARDEN(slot_of(*at) < slot_count);
-      at = &next_[slot_of(*at)];
+      at = &next_of(slot_of(*at));
     }
     return at;
   }
@@ -139,12 +139,10 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
   METL_NODISCARD link* link_to(size_type slot) noexcept {
     for (size_type bucket = 0;; ++bucket) {
       METL_HARDEN(bucket < bucket_count);
-      for (link* at = &heads_[bucket]; *at != link::none; at = &next_[slot_of(*at)]) {
+      for (link* at = &heads_[bucket]; *at != link::none; at = &next_of(slot_of(*at))) {
         if (*at == link_for(slot)) {
           return at;
         }
-        // Always true; without it GCC warns about slot 1 of a single slot.
-        METL_HARDEN(slot_of(*at) < slot_count);
       }
     }
   }
@@ -153,7 +151,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
   ///        level, if @p Capacity slots are live.
   METL_NODISCARD size_type unused_slot() const noexcept {
     const size_type slot = freed_ != link::none ? slot_of(freed_) : static_cast<size_type>(used_);
-    METL_HARDEN(slot < Capacity);
+    METL_HARDEN(slot < slot_count);
     return slot;
   }
 
@@ -192,7 +190,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
       head = link::none;
     }
     freed_ = link::none;
-    used_ = 0;
+    used_ = first_unused;
     live_.reset();
   }
 
@@ -217,7 +215,28 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
 
  private:
   static constexpr size_type bucket_of(size_type hash) noexcept { return hash & (bucket_count - 1U); }
+  // With one slot there is one link. Said outright, because GCC cannot see that
+  // and warns about the slot after it (-Warray-bounds).
+  link& next_of([[maybe_unused]] size_type slot) noexcept {
+    if constexpr (slot_count == 1) {
+      return next_[0];
+    } else {
+      return next_[slot];
+    }
+  }
+  const link& next_of([[maybe_unused]] size_type slot) const noexcept {
+    if constexpr (slot_count == 1) {
+      return next_[0];
+    } else {
+      return next_[slot];
+    }
+  }
   static constexpr link link_for(size_type slot) noexcept { return static_cast<link>(slot + 1U); }
+
+  // At capacity 0 the one slot counts as used, so unused_slot aborts without a
+  // check of its own. A check of the constant Capacity there would make MSVC
+  // report the code after it as unreachable (C4702).
+  static constexpr link_rep first_unused = Capacity == 0 ? 1 : 0;
 
   live_set live_{};
   link heads_[bucket_count] = {};
@@ -225,7 +244,7 @@ class chained_index : hash_tags<Capacity == 0 ? 1 : Capacity, Tagged> {
   link next_[slot_count] = {};
   link freed_ = link::none;
   // Slots from here on were never used, so an empty index needs no list built.
-  link_rep used_ = 0;
+  link_rep used_ = first_unused;
 };
 
 }  // namespace detail

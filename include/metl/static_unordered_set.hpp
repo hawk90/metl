@@ -608,17 +608,21 @@ class static_unordered_set
     return detail::hash_mix(detail::hash_key(hash_index_.functor(), key));
   }
 
-  // Whether the element in a slot has this key.
+  // Whether the element in a slot has this key. Not a lambda: MSVC 19.29 does not
+  // find K in a lambda's noexcept-specifier.
   template <typename K>
-  auto has_key(const K& key) const noexcept {
-    return [this, &key](size_type slot) noexcept(lookup_cannot_throw<K>) -> bool {
-      return key_equal_size_.functor()(*slot_value(slot), key);
-    };
-  }
+  struct has_key {
+    const static_unordered_set* table;
+    const K* key;
+
+    METL_NODISCARD bool operator()(size_type slot) const noexcept(lookup_cannot_throw<K>) {
+      return table->key_equal_size_.functor()(*table->slot_value(slot), *key);
+    }
+  };
 
   template <typename K>
   size_type find_slot(const K& key, size_type hash) const noexcept(lookup_cannot_throw<K>) {
-    return index().find(hash, has_key(key));
+    return index().find(hash, has_key<K>{this, detail::addressof(key)});
   }
 
   template <typename K>
@@ -628,7 +632,7 @@ class static_unordered_set
 
   template <typename K>
   link* find_link(const K& key) noexcept(lookup_cannot_throw<K>) {
-    return index().find_link(mixed_hash(key), has_key(key));
+    return index().find_link(mixed_hash(key), has_key<K>{this, detail::addressof(key)});
   }
 
   // The link that leads to a live slot, for erase(iterator). That one is

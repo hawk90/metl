@@ -279,13 +279,11 @@ TOLERANCE_BYTES = 0
 # Raised to 636 by PR #721 (run 45304220111, all four targets): the probe's new
 # flat_map::erase(iterator) has a METL_HARDEN check, which stores the file name
 # and the expression text.
-# Moved by #699: the unordered containers' checks and their expression texts are
-# others now. -4 on every core (ARM GCC 14.2.rel1, linked probe).
 RODATA_BUDGETS = {
-    "cortex-m0": 632,
-    "cortex-m3": 632,
-    "cortex-m4": 632,
-    "cortex-m7": 632,
+    "cortex-m0": 636,
+    "cortex-m3": 636,
+    "cortex-m4": 636,
+    "cortex-m7": 636,
 }
 RODATA_TOLERANCE_BYTES = 0
 

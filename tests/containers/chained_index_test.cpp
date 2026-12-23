@@ -133,6 +133,22 @@ void hash_byte_is_compared_first() {
   CHECK_EQ(asked, 1);
 }
 
+// The chain of a single slot ends after it.
+void one_slot_without_a_match() {
+  plain<1> index;
+  index.attach(index.unused_slot(), 0);
+  const auto never = [](std::size_t) { return false; };
+  CHECK_EQ(index.find(0, never), plain<1>::npos);
+  CHECK(index.find_link(0, never) == nullptr);
+
+  metl::static_unordered_map<int, int, 1> map;
+  (void)map.emplace(1, 10);
+  CHECK(!map.contains(2));
+  CHECK(!map.erase(2));
+  CHECK(map.erase(1));
+  CHECK(map.empty());
+}
+
 void full_index_has_no_slot() {
   static plain<3> index;  // static: it must outlive the longjmp
   for (int i = 0; i < 3; ++i) {
@@ -140,6 +156,8 @@ void full_index_has_no_slot() {
   }
   CHECK(guarded_against([] { (void)index.unused_slot(); }));
   static plain<0> zero;
+  CHECK(guarded_against([] { (void)zero.unused_slot(); }));
+  zero.reset();
   CHECK(guarded_against([] { (void)zero.unused_slot(); }));
   // A slot in no chain.
   static plain<4> empty;
@@ -193,6 +211,7 @@ int main() {
   random_walk<plain<255>>();
   random_walk<tagged<256>>();
   hash_byte_is_compared_first();
+  one_slot_without_a_match();
   full_index_has_no_slot();
   inconsistent_hasher_aborts();
   return metl_test::exit_code();
