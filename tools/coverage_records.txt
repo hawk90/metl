@@ -94,10 +94,6 @@ include/metl/detail/ring_core.hpp
         (void)index;
         return 0;
 
-include/metl/detail/transparent.hpp
-    compile-time: compute_bucket_count runs only in static constexpr bucket counts
-        return capacity == 0 ? 1 : bit_ceil(capacity * 2);
-
 include/metl/endian.hpp
     compile-time: Clang folds these calls; a run-time-only wrong result fails endian_test
         METL_NODISCARD constexpr T to_little_endian(T value) noexcept {
@@ -167,9 +163,11 @@ include/metl/span.hpp
     compile-time: kResultExtent is a constexpr initializer over template parameters
         (Count != dynamic_extent ? Count : (Extent != dynamic_extent ? Extent - Offset : dynamic_extent));
 
+include/metl/detail/chained_index.hpp
+    unreachable: a chain never holds a number past the last slot; the check only quiets GCC's array-bounds warning
+        METL_HARDEN(slot_of(*at) < slot_count);
+
 include/metl/static_unordered_map.hpp
-    unreachable: a table with every bucket taken. Inserts stop at Capacity (METL_HARDEN, #579), below bucket_count, so an empty bucket always ends a probe and a free slot always exists
-        METL_HARDEN(index < bucket_count);
     unreachable: skip_to_occupied's null-container check: every caller passes `this`
         if (map_ == nullptr) {
         return;
@@ -178,31 +176,14 @@ include/metl/static_unordered_map.hpp
     compile-time: zeroes storage only during constant evaluation
         if (detail::in_constant_evaluation()) {
         detail::zero_for_constant_init(storage_);
-    unreachable: after `size_ < Capacity` holds, a free slot always exists; tools/check_assert_trips.py's ALLOWED records the same
-        METL_ASSERT(available);
-        METL_ASSERT(state(index) != slot_state::occupied);
-        METL_ASSERT(available);
-        METL_ASSERT(state(index) != slot_state::occupied);
-    unreachable: after the rebuild a free slot always exists; the HARDEN is defence against a rebuild bug
-        METL_HARDEN(index < bucket_count);
-    unreachable: rehash_in_place at Capacity 0: a zero-capacity table never has a tombstone
-        if (Capacity == 0) {
-        return;
 
 include/metl/static_unordered_set.hpp
-    unreachable: a table with every bucket taken. Inserts stop at Capacity (METL_HARDEN, #579), below bucket_count, so an empty bucket always ends a probe and a free slot always exists
-        METL_HARDEN(index < bucket_count);
     unreachable: skip_to_occupied's null-container check: every caller passes `this`
         if (set_ == nullptr) {
         return;
     compile-time: zeroes storage only during constant evaluation
         if (detail::in_constant_evaluation()) {
         detail::zero_for_constant_init(storage_);
-    unreachable: after the rebuild a free slot always exists; the HARDEN is defence against a rebuild bug
-        METL_HARDEN(index < bucket_count);
-    unreachable: rehash_in_place at Capacity 0: a zero-capacity table never has a tombstone
-        if (Capacity == 0) {
-        return;
 
 include/metl/arena_allocator.hpp
     unreachable: the zero-byte arena's try_allocate and try_emplace always fail, so its asserting forms never pass their check (#696)

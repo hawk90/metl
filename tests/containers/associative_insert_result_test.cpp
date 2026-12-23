@@ -10,8 +10,7 @@
 // - emplace answers as try_emplace does for a new and a present key. On a
 //   flat container a present key used to trip an assertion;
 // - the iterator is right where the insert moves things: a flat insert in the
-//   middle shifts the tail, and an unordered insert can rebuild the table
-//   first, which moves every element;
+//   middle shifts the tail;
 // - a converted key (a long into an int map) lands where the iterator says;
 // - code that used the old bool results does not compile.
 
@@ -205,23 +204,20 @@ void converted_key() {
   CHECK_EQ(result.first->value, 3);
 }
 
-// Every key hashes alike, so all of them share one probe chain, and an erased
-// key in front of a live one leaves a tombstone.
+// Every key hashes alike, so all of them share one chain.
 struct one_bucket {
   std::size_t operator()(int) const noexcept { return 0; }
 };
 
-// Past an eighth of the table in tombstones, the next new key rebuilds the
-// table before it is placed, and the live elements move up the chain into the
-// tombstones' slots. The iterator the insert hands back must point at the new
-// key's slot after the rebuild, not the slot it was headed for before.
+// The iterator an insert into a slot an erase freed hands back points at the new
+// key, with every key in one chain.
 template <typename C, typename Insert>
-void after_rebuild(Insert insert) {
+void into_freed_slot(Insert insert) {
   C c;
   for (int key = 1; key <= 8; ++key) {
     CHECK(insert(c, key).second);
   }
-  for (int key = 1; key <= 3; ++key) {  // 3 tombstones, over 16 / 8
+  for (int key = 1; key <= 3; ++key) {
     CHECK(c.erase(key));
   }
   const auto result = insert(c, 9);
@@ -262,11 +258,10 @@ int main() {
 
   using chained_map = metl::static_unordered_map<int, int, 8, one_bucket>;
   using chained_set = metl::static_unordered_set<int, 8, one_bucket>;
-  static_assert(chained_map::bucket_count == 16 && chained_set::bucket_count == 16);
-  after_rebuild<chained_map>(map_try_emplace);
-  after_rebuild<chained_map>(map_emplace);
-  after_rebuild<chained_set>(set_try_emplace);
-  after_rebuild<chained_set>(set_emplace);
+  into_freed_slot<chained_map>(map_try_emplace);
+  into_freed_slot<chained_map>(map_emplace);
+  into_freed_slot<chained_set>(set_try_emplace);
+  into_freed_slot<chained_set>(set_emplace);
 
   capacity_zero<fmap<0>>(map_try_emplace);
   capacity_zero<fset<0>>(set_try_emplace);

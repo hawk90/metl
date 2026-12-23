@@ -156,70 +156,56 @@ static_assert(sizeof(flat_map_type::value_type) > sizeof(u32) + sizeof(u64) || a
               "if the pair ever stops being padded, the comment above is stale");
 
 // ---------------------------------------------------------------------------
-// The hash containers, where the number is much larger than a caller expects.
-//
-// `bucket_count` is `bit_ceil(Capacity * 2)`, so the table always holds at
-// least twice the requested capacity, and each bucket carries two state bits
-// alongside its slot (#504). For `static_unordered_map<u32, u64, 256>` on the
-// host that is 512 * 16 bytes of slots + 128 bytes of state bits + bookkeeping
-// = 8344, against the 3072 bytes of key-and-value the caller asked to store:
-// **2.72x**.
-//
-// This is a defensible design -- open addressing with linear probing needs the
-// load factor under one half, and a power-of-two count is what lets probing
-// mask instead of divide, which matters on a core with no divider. It was just
-// never written down anywhere a caller would look. docs/CHOOSING.md now says
-// it, and these assertions keep that prose true.
+// The hash containers: the elements, and an index of which slot holds which key
+// (detail/chained_index.hpp, #699). Per element that is a link and a live bit,
+// and one byte of its hash unless the key is an integer, an enum or a pointer;
+// per bucket another link. docs/CHOOSING.md states these figures.
 // ---------------------------------------------------------------------------
 using map_type = metl::static_unordered_map<u32, u64, 256>;
 using set_type = metl::static_unordered_set<u32, 256>;
 
-static_assert(map_type::bucket_count == 512, "the memory documented in docs/CHOOSING.md assumes 2x buckets");
-static_assert(set_type::bucket_count == 512, "the memory documented in docs/CHOOSING.md assumes 2x buckets");
-
-// Two state bits per bucket on top of the slot itself (an `occupied` and a
-// `tombstone` bitset, #504), then the size and the tombstone count, each with
-// an empty functor (`KeyEqual`, `Hash`) folded into it at no cost (#318).
-// The state is charged at two bits, not a byte: a byte per bucket left 384
-// bytes of slack at 512 buckets, and a 320-byte member passed (#582).
-constexpr std::size_t state_bytes(std::size_t buckets) {
-  return 2 * buckets / 8;
+constexpr std::size_t index_bytes(std::size_t capacity, std::size_t buckets, std::size_t link, bool tagged) {
+  // Links per element and per bucket, two more for the unused slots, the live
+  // bits in words of 32.
+  return (capacity + buckets + 2) * link + (capacity + 31) / 32 * 4 + (tagged ? capacity : 0);
 }
-static_assert(fits<map_type>(map_type::bucket_count * sizeof(map_type::value_type) +
-                                 state_bytes(map_type::bucket_count),
-                             2),
-              "static_unordered_map should cost bucket_count slots, two state "
-              "bits each and two words");
-static_assert(fits<set_type>(set_type::bucket_count * sizeof(set_type::value_type) +
-                                 state_bytes(set_type::bucket_count),
-                             2),
-              "static_unordered_set should cost bucket_count slots, two state "
-              "bits each and two words");
+static_assert(map_type::bucket_count == 256, "docs/CHOOSING.md assumes one bucket per element at 256");
+static_assert(fits<map_type>(256 * sizeof(map_type::value_type) + index_bytes(256, 256, 2, false), 1),
+              "static_unordered_map should cost its elements, the index and a size");
+static_assert(fits<set_type>(256 * sizeof(set_type::value_type) + index_bytes(256, 256, 2, false), 1),
+              "static_unordered_set should cost its elements, the index and a size");
+
+// One byte per link up to 255 elements, two from 256 on.
+using map_255 = metl::static_unordered_map<u32, u64, 255>;
+static_assert(fits<map_255>(255 * sizeof(map_255::value_type) + index_bytes(255, 256, 1, false), 1),
+              "up to 255 elements a link is one byte");
+
+// The hash byte, only where comparing the key costs more than reading it.
+struct wide_key {
+  u32 word[4];
+};
+struct wide_key_hash {
+  std::size_t operator()(const wide_key& key) const noexcept { return key.word[0]; }
+};
+struct wide_key_equal {
+  bool operator()(const wide_key& a, const wide_key& b) const noexcept { return a.word[0] == b.word[0]; }
+};
+using wide_set = metl::static_unordered_set<wide_key, 64, wide_key_hash, wide_key_equal>;
+static_assert(fits<wide_set>(64 * sizeof(wide_key) + index_bytes(64, 64, 1, true), 1),
+              "a key that is not a scalar costs one hash byte per element");
+static_assert(sizeof(wide_set) >= 64 * sizeof(wide_key) + index_bytes(64, 64, 1, true),
+              "and that byte is there");
 
 // ---------------------------------------------------------------------------
-// THE CLIFF. `bit_ceil(Capacity * 2)` means asking for one more element can
-// double the table. Capacity 128 gets 256 buckets; capacity 129 gets 512.
-//
-// Measured on the host: static_unordered_map<u32, u64, 128> is 4184 bytes and
-// <..., 129> is 8344 -- 4160 more bytes for one more element. At 256 -> 257 it
-// is 8344 -> 16664, which on a 32 KB part is a quarter of the RAM in the gap
-// between two capacities a caller would consider interchangeable.
-//
-// Asserted here so that it is impossible to change this behaviour without also
-// being sent to the paragraph in docs/CHOOSING.md that promises it. If somebody
-// removes the cliff, that is an improvement and this assertion is how they find
-// out the documentation has to change with it.
+// NO CLIFF. The bucket count still doubles past a power of two, but a bucket is
+// one link, not an element: one more element costs itself and 128 bytes of
+// links. Before #699 it doubled the container (4184 -> 8344 bytes here).
 // ---------------------------------------------------------------------------
 using map_128 = metl::static_unordered_map<u32, u64, 128>;
 using map_129 = metl::static_unordered_map<u32, u64, 129>;
-
-static_assert(map_128::bucket_count == 256, "128 elements fit in 256 buckets");
-static_assert(map_129::bucket_count == 512, "one more element doubles the table");
-static_assert(sizeof(map_129) > sizeof(map_128), "the capacity cliff documented in docs/CHOOSING.md is real");
-
-// And the shape of it: the jump is a doubling, not a rounding.
-static_assert(map_129::bucket_count == 2 * map_128::bucket_count,
-              "the cliff doubles; docs/CHOOSING.md says so");
+static_assert(map_128::bucket_count == 128 && map_129::bucket_count == 256);
+static_assert(sizeof(map_129) - sizeof(map_128) <= sizeof(map_128::value_type) + 128 + 8,
+              "one more element must not cost much more than itself");
 
 // ---------------------------------------------------------------------------
 // The instrument must be able to fail. `fits` is only worth having if a

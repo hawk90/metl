@@ -3,7 +3,7 @@
 //   copying_own_element_keeps_it   `v.push_back(v[0])`, `v.insert(v.begin(), v[1])`,
 //                                  `m.try_emplace(k, m[0].value)`, `o.emplace(*o)`:
 //                                  the argument refers into the type itself, and an
-//                                  operation that shifts, evicts, rebuilds or
+//                                  operation that shifts, evicts or
 //                                  destroys before it reads the argument copies a
 //                                  moved-from or destroyed element instead.
 //
@@ -14,7 +14,7 @@
 // that every one of them is live, and that the copied element's id is on as
 // many live probes as it should be. A copy made from a moved-from or destroyed
 // probe is not armed, so it is one live element too few. A copy of whatever a
-// shift or rebuild moved into the argument's place is live but carries the
+// shift moved into the argument's place is live but carries the
 // wrong id. A second destruction shows up in probe::destroyed_twice().
 
 #include "conformance.hpp"

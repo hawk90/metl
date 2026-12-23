@@ -30,6 +30,7 @@ _CACHELINE_8 = "#562 fixes METL_CACHELINE_SIZE at 8 on the M profile, not 64: 19
 
 _EMPTY_FUNCTOR = ("#318: an empty comparator, hasher or key equality takes no room: -4 B, or -8 B "
                   "in deadline_scheduler, whose alignment of 8 padded the slot")
+_CHAINED = "#699: Capacity slots and chains of slot numbers, instead of twice as many slots"
 # {previous release tag: {row key: "why it may change (#issue)"}}
 ALLOWED_CHANGES: dict[str, dict[str, str]] = {
     # 2.0 removes what 1.15.0 deprecated (#662).
@@ -53,6 +54,10 @@ ALLOWED_CHANGES: dict[str, dict[str, str]] = {
     },
     "v2.0.0-alpha.2": {
         "metl::fsm<layout_state, layout_event, 1>": "#164: references its transition table instead of copying it",
+    },
+    "v2.0.0-alpha.3": {
+        "metl::static_unordered_map<std::uint32_t, std::uint32_t, 8>": _CHAINED,
+        "metl::static_unordered_set<std::uint32_t, 8>": _CHAINED,
     },
 }
 

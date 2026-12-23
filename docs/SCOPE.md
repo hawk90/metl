@@ -260,8 +260,8 @@ table, and why the other five were not taken.
 The type still has callers elsewhere, found by listing every site that keeps
 per-slot state (#336). `object_pool` keeps a free slot's link in the slot and one
 live bit per slot, so taking a slot no longer scans (#503), and
-`static_unordered_set`/`map` keep a bucket's state in two bits instead of a byte
-(#504). Both are smaller in RAM, which ranks first. `metl::exp::bitset` stayed in
+`static_unordered_set`/`map` kept a bucket's state in two bits instead of a byte
+(#504; since #699 one live bit per slot). Both are smaller in RAM, which ranks first. `metl::exp::bitset` stayed in
 Tier 2 for 1.8.0 all the same: `find_next_set` landed in the same release, and
 promotion freezes the API for 1.x. **Promoted in 1.9.0** as `metl::bitset`
 (#506): the API has not changed since 1.8.0, the criterion the intrusive lists

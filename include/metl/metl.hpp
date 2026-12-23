@@ -29,6 +29,7 @@
 #include "metl/detail/at_slot.hpp"
 #include "metl/detail/bitset.hpp"
 #include "metl/detail/capacity_storage.hpp"
+#include "metl/detail/chained_index.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/construct.hpp"
 #include "metl/detail/contiguous_iterator.hpp"

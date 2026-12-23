@@ -43,7 +43,7 @@ need one, see the driver section below.
 | You want | Use | Trade-off |
 |---|---|---|
 | Small table, sorted iteration, or `<` is all you have | [`flat_map`](../include/metl/flat_map.hpp) / [`flat_set`](../include/metl/flat_set.hpp) | O(log n) lookup, **O(n) insert** (shifts). Iterates in key order. |
-| Bigger table, hashing available, order does not matter | [`static_unordered_map`](../include/metl/static_unordered_map.hpp) / [`static_unordered_set`](../include/metl/static_unordered_set.hpp) | O(1) lookup, **unspecified iteration order**, tombstones on erase, reclaimed by an occasional in-place rebuild on a new-key insert (which invalidates all iterators) — only for nothrow-movable elements (for a map, the key's copy must not throw either: the key is const); otherwise never reclaimed |
+| Bigger table, hashing available, order does not matter | [`static_unordered_map`](../include/metl/static_unordered_map.hpp) / [`static_unordered_set`](../include/metl/static_unordered_set.hpp) | O(1) lookup, insert and erase on average, **unspecified iteration order**. An element never moves once it is in |
 | A handful of entries fixed at compile time | [`lookup_table<K, V, N>`](../include/metl/lookup_table.hpp) | Immutable, linear scan — usually `constexpr`, and smaller than either map |
 
 > **`flat_map` has no `operator[]` or `at()`.** Look up by key with `find` /
@@ -54,38 +54,30 @@ need one, see the driver section below.
 ### …and on an MCU, the deciding factor is usually RAM
 
 The table above compares time. On a part with 32 KB of SRAM the question is
-almost always bytes, and **the two are not close**. Measured `sizeof` on a 64-bit
+almost always bytes. Measured `sizeof` on a 64-bit
 host (32-bit targets differ by their smaller `size_type`), for
 `<uint32_t, uint64_t>` — the caller's data is `capacity × 12` bytes:
 
 | capacity | your data | `flat_map` | `static_unordered_map` |
 |---|---|---|---|
-| 128 | 1536 | 2064 (1.34×) | 4184 (2.72×) |
-| **129** | 1548 | 2080 (1.34×) | **8344 (5.39×)** |
-| 256 | 3072 | 4112 (1.34×) | 8344 (2.72×) |
-| **257** | 3084 | 4128 (1.34×) | **16664 (5.40×)** |
+| 128 | 1536 | 2056 (1.34×) | 2336 (1.52×) |
+| 129 | 1548 | 2072 (1.34×) | 2480 (1.60×) |
+| 256 | 3072 | 4104 (1.34×) | 5168 (1.68×) |
+| 257 | 3084 | 4120 (1.34×) | 5704 (1.85×) |
 
-Two things to take from it.
+In both, 0.34 is padding: a key and a value take 16 bytes here, not 12. The rest
+of `static_unordered_map` is its index: for each element one link and one bit,
+and one more link per bucket. A link is one byte up to capacity 255 and two from
+256 on. A key that is not an integer, an enum or a pointer adds one byte of its
+hash per element.
 
-**`static_unordered_map` costs about 2.7× to 5.4× your data, never less.** Its
-`bucket_count` is `bit_ceil(capacity × 2)`, so the table always holds at least
-twice the capacity you asked for, and every bucket carries two state bits next
-to its slot. This is not waste — open addressing with linear probing needs the load
-factor below one half, and a power-of-two count is what lets probing mask
-instead of divide, which matters on a core with no divider. But it is a
-multiplier.
+`bucket_count` is the capacity rounded up to a power of two, so one element more
+than a power of two doubles the buckets. A bucket is only a link, so that costs
+128 bytes at 129 and 512 at 257, not a second table.
 
-**Asking for one more element can double the table.** `bit_ceil` means capacity
-128 gets 256 buckets and capacity **129 gets 512** — 4160 more bytes for one
-more element. From 256 to 257 the jump is 8344 → 16664, which on a 32 KB part is
-a quarter of your RAM inside a gap between two capacities that look
-interchangeable.
-**Pick a capacity at or just under a power of two.** 128, not 130; 256, not 300.
-
-`flat_map` has no cliff — it is a flat 1.34×, and that 0.34 is pair padding
-(`pair<uint32_t, uint64_t>` is 16 bytes, not 12) rather than bookkeeping. If your
-table is small enough that O(n) insert is acceptable, it is also the one that
-fits.
+**A set of small numbers is better as a [`bitset`](../include/metl/bitset.hpp).**
+For a one-byte key the index costs more than the key: `static_unordered_set<uint8_t,
+256>` takes over 1300 bytes, and a `bitset<256>` holds the same set in 32.
 
 The exact bytes are not asserted (they depend on the ABI), but the shape is:
 [`tests/core/ram_footprint_test.cpp`](../tests/core/ram_footprint_test.cpp)
@@ -93,8 +85,8 @@ fails the build if the bucket policy changes or a container outgrows its
 payload-plus-bookkeeping bound.
 
 > **Nothing measures your stack.** Every container here holds its elements
-> inline, so a local `static_unordered_map<uint32_t, uint64_t, 256>` is an
-> 8344-byte stack frame. METL has no heap, which means it never answers "did it
+> inline, so a local `static_unordered_map<uint32_t, uint64_t, 256>` is a
+> 5168-byte stack frame. METL has no heap, which means it never answers "did it
 > fit" for the storage you declare — `try_emplace` tells you the container is
 > full, and nothing at all tells you the frame did not fit. On a part with no
 > MMU, that is a silent overwrite of `.bss`. Put the big ones in static storage,
@@ -110,7 +102,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 |---|---|---|
 | `fixed_vector`, `fixed_string` | `push_back` / `emplace_back` / `append`: everything except `end()` | `insert` / `emplace` / `erase` at `pos`: iterators, pointers and references **at and after `pos`** (those elements shift). `pop_back`: the last element and `end()`. `clear` / `assign`: all. |
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
-| `static_unordered_map`, `static_unordered_set` | lookups; assigning to an existing key; **`erase`** (only the erased element) | inserting a **new** key: **all iterators, pointers and references** -- the tombstone rebuild runs there. This is the open-addressing rule (`absl::flat_hash_map`, `boost::unordered_flat_map`); node-based `std::unordered_map` keeps references across a rehash, these tables cannot. `clear`: all. With exceptions on, a hasher that throws during the rebuild empties the table: all. |
+| `static_unordered_map`, `static_unordered_set` | lookups; inserting; assigning to an existing key; `erase` (only the erased element) | `clear`, assignment and `swap`: all. |
 | `ring_buffer`, `fixed_deque` | pointers and references to an element, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
 | `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a comparator, move or `erase_if` predicate that throws clears `fixed_priority_queue`: all. |
 

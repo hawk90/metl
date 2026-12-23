@@ -68,7 +68,7 @@ struct equal {
     return id_of(a) == id_of(b);
   }
 };
-// Two buckets for every key, so most elements are reachable only by probing.
+// Two buckets for every key, so most elements are reachable only through another.
 struct hash {
   template <typename T>
   std::size_t operator()(const T& key) const {
@@ -259,6 +259,14 @@ void sweep_all(const char* name) {
     using std::swap;
     swap(b, a);
   });
+  // With holes: slots only one of the two uses then come before ones both use.
+  if constexpr (!is_heap<C>::value) {
+    sweep<C>(name, "swap after erase", kind::relocates, [](C& a, C& b) {
+      unregister_from(a, 50);
+      unregister_from(a, 10);
+      a.swap(b);
+    });
+  }
   sweep<C>(name, "clear", kind::removes, [](C& a, C&) { a.clear(); });
   sweep<C>(
       name, "insert first", is_heap<C>::value ? kind::relocates : kind::shifts, [](C& a, C&) { add(a, 5); });
@@ -287,9 +295,7 @@ void sweep_all(const char* name) {
         (void)a.erase(typename C::key_type(200 + id));
       }
     });
-    // Three tombstones, one more than an unordered table of this size keeps: the
-    // insert rebuilds it in place, when no move can throw. The churn above
-    // takes the same slot again and never gets there.
+    // Several freed slots to choose from; the churn above always has one.
     sweep<C>(name, "insert after erasing three", kind::relocates, [](C& a, C&) {
       for (const int id : {1, 3, 5}) {
         (void)a.erase(typename C::key_type(id * 10));

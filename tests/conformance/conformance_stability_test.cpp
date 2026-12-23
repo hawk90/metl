@@ -8,8 +8,8 @@
 //
 // Each adapter states add_moves_others and remove_moves_others to match its
 // header's "Iterator invalidation" or "Reference invalidation" paragraph; a
-// type whose rule allows the move (a heap's sift, a sorted run's shift, an
-// unordered rebuild) is reported as such and not checked.
+// type whose rule allows the move (a heap's sift, a sorted run's
+// shift) is reported as such and not checked.
 //
 // A move is seen through the probe: while moves_watched() is set it records
 // the id of every armed probe moved, assigned over or destroyed. Positions are

@@ -72,7 +72,7 @@ struct hash_combine_constants<4> {
 using active_hash_combine = hash_combine_constants<sizeof(std::size_t)>;
 
 // Avalanche finalizer constants selected at compile time based on size_t width.
-// Open-addressed tables here mask the LOW bits of the hash (`hash & (bucket_count - 1)`)
+// The hash containers mask the LOW bits of the hash (`hash & (bucket_count - 1)`)
 // to pick a bucket. With an identity/low-entropy hasher that discards all high-bit
 // entropy, so strided or aligned keys collide heavily. These finalizers fold high-bit
 // entropy down into the low bits before masking. The 32-bit variant under-mixes when
@@ -248,7 +248,7 @@ METL_NODISCARD inline std::size_t hash_combine_all(const Ts&... values) {
   return detail::hash_combine_all_impl(static_cast<std::size_t>(0), values...);
 }
 
-/// @brief Identity hash for integer-keyed open-addressed tables.
+/// @brief Identity hash for integer keys.
 /// @note Transparent (`is_transparent`). Returns the value cast to `std::size_t` unchanged; the caller
 ///       is responsible for ensuring keys have good distribution. A key wider than `std::size_t`
 ///       keeps only its low bits: on a 32-bit target, 64-bit keys that differ only in the high

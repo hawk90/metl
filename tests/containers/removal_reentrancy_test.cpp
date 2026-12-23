@@ -213,8 +213,7 @@ void unordered_set_unregisters() {
   CHECK_EQ(s.size(), 0u);
 }
 
-// Every key in one bucket, so each element past the first is reachable only by
-// probing over the slots before it.
+// Every key in one bucket, so all elements are in one chain.
 int g_hash_calls = 0;
 struct one_bucket_hash {
   std::size_t operator()(int) const noexcept {
@@ -235,25 +234,28 @@ metl::optional<one_bucket_set> g_set_slot;
 one_bucket_map* g_map = nullptr;
 one_bucket_set* g_set = nullptr;
 int g_unreachable = 0;
+int g_seen = 0;
 
 // While the container empties itself, a destructor sees the elements still in
-// it: what iteration shows, a lookup finds, and erase removes.
-void check_map_then_erase_3(int) {
+// it: what iteration shows, a lookup finds, and erase removes. Elements 1 and 3
+// each erase the other, so whichever goes first finds the other still there.
+void check_map_then_erase_other(int id) {
   for (const auto& item : *g_map) {
+    ++g_seen;
     g_unreachable += g_map->contains(item.key) ? 0 : 1;
   }
-  (void)g_map->erase(3);
+  (void)g_map->erase(4 - id);
 }
-void check_set_then_erase_3(int) {
+void check_set_then_erase_other(int id) {
   for (const auto& item : *g_set) {
+    ++g_seen;
     g_unreachable += g_set->contains(item) ? 0 : 1;
   }
-  (void)g_set->erase(key(3));
+  (void)g_set->erase(key(4 - id));
 }
 
-// Fills the empty container and returns how often that hashed. A tombstone left
-// behind by clear() makes an insert rebuild the table, which hashes every
-// element again.
+// Fills the empty container and returns how often that hashed: once for each
+// element, also after clear(), which leaves nothing behind.
 int hashes_to_fill(one_bucket_map& m) {
   g_hash_calls = 0;
   for (int id = 1; id <= 4; ++id) {
@@ -269,7 +271,7 @@ int hashes_to_fill(one_bucket_set& s) {
   return g_hash_calls;
 }
 
-void unordered_clear_leaves_no_tombstone() {
+void unordered_clear_leaves_nothing() {
   one_bucket_map m;
   const int fresh_map = hashes_to_fill(m);
   m.clear();
@@ -285,12 +287,13 @@ void unordered_clear_keeps_the_rest_reachable() {
   for (const bool by_destructor : {false, true}) {
     reset_counts();
     g_unreachable = 0;
+    g_seen = 0;
     {
       one_bucket_map& m = g_map_slot.emplace();
       g_map = &*g_map_slot;
-      m.emplace(1, tracked(1, check_map_then_erase_3));
+      m.emplace(1, tracked(1, check_map_then_erase_other));
       m.emplace(2, tracked(2, nullptr));
-      m.emplace(3, tracked(3, nullptr));
+      m.emplace(3, tracked(3, check_map_then_erase_other));
       if (!by_destructor) {
         m.clear();
         CHECK_EQ(m.size(), 0u);
@@ -298,18 +301,20 @@ void unordered_clear_keeps_the_rest_reachable() {
       }
       g_map_slot.reset();
     }
+    CHECK(g_seen > 0);
     CHECK_EQ(g_unreachable, 0);
     CHECK_EQ(g_destroyed[1], 1);
     CHECK_EQ(g_destroyed[2], 1);
     CHECK_EQ(g_destroyed[3], 1);
 
     reset_counts();
+    g_seen = 0;
     {
       one_bucket_set& s = g_set_slot.emplace();
       g_set = &*g_set_slot;
-      s.emplace(tracked(1, check_set_then_erase_3));
+      s.emplace(tracked(1, check_set_then_erase_other));
       s.emplace(tracked(2, nullptr));
-      s.emplace(tracked(3, nullptr));
+      s.emplace(tracked(3, check_set_then_erase_other));
       if (!by_destructor) {
         s.clear();
         CHECK_EQ(s.size(), 0u);
@@ -317,6 +322,7 @@ void unordered_clear_keeps_the_rest_reachable() {
       }
       g_set_slot.reset();
     }
+    CHECK(g_seen > 0);
     CHECK_EQ(g_unreachable, 0);
     CHECK_EQ(g_destroyed[1], 1);
     CHECK_EQ(g_destroyed[2], 1);
@@ -354,7 +360,7 @@ int main() {
   unordered_map_unregisters();
   unordered_set_unregisters();
   unordered_clear_keeps_the_rest_reachable();
-  unordered_clear_leaves_no_tombstone();
+  unordered_clear_leaves_nothing();
   optional_disengages_first();
   return metl_test::exit_code();
 }

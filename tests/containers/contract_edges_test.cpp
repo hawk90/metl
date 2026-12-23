@@ -4,9 +4,8 @@
 //   * spsc_byte_ring::readable_span() is empty only when the ring is empty,
 //     including when the readable region straddles the physical end of the
 //     buffer.
-//   * static_unordered_map / static_unordered_set: a hasher that throws during
-//     the in-place rebuild that clears tombstones empties the table and
-//     propagates the exception.
+//   * static_unordered_map / static_unordered_set: a hasher that throws in an
+//     insert leaves the elements as they were and propagates the exception.
 //   * try_format_hex pads to exactly `digits` even past 16 digits and past
 //     sizeof(T) * 2, bounded by the span.
 //   * fixed_string::try_append(s.as_span()) and try_assign(s.c_str() + k) read
@@ -87,7 +86,7 @@ void test_readable_span_wrap() {
   }
 }
 
-// --- static_unordered_map / _set: throwing hasher during the rebuild ----------
+// --- static_unordered_map / _set: a throwing hasher in an insert -------------
 
 #if !METL_NO_EXCEPTIONS
 
@@ -110,8 +109,8 @@ struct arming_hash {
 
 int g_live = 0;
 
-// Counts live instances, so the test can see that emptying the table destroyed
-// every element exactly once. Nothrow-movable, so the rebuild runs.
+// Counts live instances, so the test can see that nothing was destroyed twice
+// or leaked.
 struct tracked {
   int value;
   explicit tracked(int v) noexcept : value(v) { ++g_live; }
@@ -122,9 +121,8 @@ struct tracked {
   ~tracked() { --g_live; }
 };
 
-void test_map_rebuild_throw() {
+void test_map_hash_throw() {
   using map_type = metl::static_unordered_map<int, tracked, 8, arming_hash>;
-  static_assert(map_type::bucket_count / 8 < 4, "the erases below must pass the rebuild threshold");
   g_hash_calls_left = -1;
   g_live = 0;
   {
@@ -132,16 +130,13 @@ void test_map_rebuild_throw() {
     for (int k = 0; k < 8; ++k) {
       CHECK(map.try_emplace(k, tracked(k)).second);
     }
-    // Four tombstones: more than bucket_count / 8, so the next new key rebuilds.
     for (int k = 0; k < 4; ++k) {
       CHECK(map.erase(k));
     }
     CHECK_EQ(map.size(), std::size_t{4});
     CHECK_EQ(g_live, 4);
 
-    // try_emplace hashes once to locate the slot; the next call is the
-    // rebuild's, and that one throws.
-    g_hash_calls_left = 1;
+    g_hash_calls_left = 0;
     bool threw = false;
     try {
       (void)map.try_emplace(100, tracked(100));
@@ -150,17 +145,15 @@ void test_map_rebuild_throw() {
     }
     g_hash_calls_left = -1;
     CHECK(threw);
-    CHECK_EQ(map.size(), std::size_t{0});
-    CHECK(map.empty());
-    CHECK(map.begin() == map.end());
-    CHECK_EQ(g_live, 0);
-    // Still a working, empty table.
-    CHECK(!map.contains(4));
-    CHECK(map.try_emplace(7, tracked(70)).second);
-    CHECK_EQ(map.size(), std::size_t{1});
-    const auto found = map.find(7);
-    if (CHECK(found != map.end())) {
-      CHECK_EQ(found->value.value, 70);
+    CHECK_EQ(map.size(), std::size_t{4});
+    CHECK_EQ(g_live, 4);
+    CHECK(!map.contains(100));
+    CHECK(map.try_emplace(8, tracked(8)).second);
+    for (int k = 4; k < 9; ++k) {
+      const auto found = map.find(k);
+      if (CHECK(found != map.end())) {
+        CHECK_EQ(found->value.value, k);
+      }
     }
   }
   CHECK_EQ(g_live, 0);
@@ -181,9 +174,8 @@ struct arming_key_hash {
   std::size_t operator()(const tracked_key& k) const { return arming_hash{}(k.key); }
 };
 
-void test_set_rebuild_throw() {
+void test_set_hash_throw() {
   using set_type = metl::static_unordered_set<tracked_key, 8, arming_key_hash>;
-  static_assert(set_type::bucket_count / 8 < 4, "the erases below must pass the rebuild threshold");
   g_hash_calls_left = -1;
   g_live = 0;
   {
@@ -197,7 +189,7 @@ void test_set_rebuild_throw() {
     CHECK_EQ(set.size(), std::size_t{4});
     CHECK_EQ(g_live, 4);
 
-    g_hash_calls_left = 1;
+    g_hash_calls_left = 0;
     bool threw = false;
     try {
       (void)set.try_emplace(tracked_key(100));
@@ -206,14 +198,13 @@ void test_set_rebuild_throw() {
     }
     g_hash_calls_left = -1;
     CHECK(threw);
-    CHECK_EQ(set.size(), std::size_t{0});
-    CHECK(set.empty());
-    CHECK(set.begin() == set.end());
-    CHECK_EQ(g_live, 0);
-    CHECK(!set.contains(tracked_key(4)));
-    CHECK(set.try_emplace(tracked_key(7)).second);
-    CHECK_EQ(set.size(), std::size_t{1});
-    CHECK(set.contains(tracked_key(7)));
+    CHECK_EQ(set.size(), std::size_t{4});
+    CHECK_EQ(g_live, 4);
+    CHECK(!set.contains(tracked_key(100)));
+    CHECK(set.try_emplace(tracked_key(8)).second);
+    for (int k = 4; k < 9; ++k) {
+      CHECK(set.contains(tracked_key(k)));
+    }
   }
   CHECK_EQ(g_live, 0);
 }
@@ -399,8 +390,8 @@ int main() {
   test_readable_span_wrap<8>();
   test_readable_span_wrap<16>();
 #if !METL_NO_EXCEPTIONS
-  test_map_rebuild_throw();
-  test_set_rebuild_throw();
+  test_map_hash_throw();
+  test_set_hash_throw();
 #endif
   test_format_hex_wide_digits();
   test_fixed_string_self_append();

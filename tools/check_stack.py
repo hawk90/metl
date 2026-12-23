@@ -6,17 +6,15 @@ flash. `tests/core/ram_footprint_test.cpp` pins `sizeof` -- the storage a caller
 declares. Neither can see the memory METL uses *while an operation runs*, in the
 frame of whatever function is executing.
 
-WHAT THIS GUARDS. `static_unordered_map` reclaims tombstones through
-`rehash_in_place` when a new key is inserted, and "in place" is the whole claim: it rebuilds the table
-without a second copy. The simpler implementation -- build into a local array,
+WHAT THIS GUARDS. Every operation that shifts, relocates or exchanges elements
+claims to do it in place. The simpler implementation -- build into a local array,
 copy back -- is correct, passes every test here and every fuzz harness, and puts
-`bucket_count * sizeof(value_type)` on the stack. At the capacity in the probe
-that is EIGHT KILOBYTES, reachable through an insert, on parts that have 8 KB of
-SRAM in total. Nothing in this repository could currently see that happen.
+`capacity * sizeof(value_type)` on the stack: kilobytes, at the capacities in the
+probe, on parts that have 8 KB of SRAM in total. Nothing else in this repository
+would see that happen.
 
 Measured before this was written, so the claim is not theoretical: today the
-largest frame in the probe is small and `rehash_in_place` itself needs a few
-tens of bytes. This gate has nothing to catch right now. That is the normal
+largest frame in the probe is small. This gate has nothing to catch right now. That is the normal
 state of a ratchet -- `check_size.py` found no bug either -- and is different
 from a gate that *cannot* fail, which is what the canary below exists to
 disprove.
@@ -61,21 +59,23 @@ import sys
 # agreed on 136 bytes over 39 frames, which is itself worth reading: the deepest
 # frame is the probe's OWN `churn_text`, which declares a 64-byte output buffer
 # because that is how `try_format_uint` works -- the caller supplies the span.
-# METL's own deepest frame is `static_unordered_map::rehash_in_place` at 72
-# bytes, and its set counterpart at 40. The reclaim really does rebuild in
-# place; rewriting it to build into a local array takes the same measurement to
-# 8784.
+# METL's own deepest frame was the unordered map's in-place rebuild (removed by
+# #699) at 72 bytes; rewriting it to build into a local array took the same
+# measurement to 8784.
 #
 # Lowered to the nightly on e5e2d972b (run 40227568570): 64 bytes on cortex-m0
 # and 72 on the others, both in the probe's churn functions. The deepest frame
 # fell from 136 with the GCC 13 -> 15 move in #131 and the budget stayed, which
 # left room for a frame to double unseen. A frame under the budget by more than
 # the tolerance now fails, so the change that shrinks it records the budget.
+#
+# Lowered to 48 by #699 (ARM GCC 14.2.rel1): the deepest frame was the unordered
+# map's rebuild, now gone; it is the probe's own churn_text again.
 BUDGETS = {
-    "cortex-m0": 64,
-    "cortex-m3": 72,
-    "cortex-m4": 72,
-    "cortex-m7": 72,
+    "cortex-m0": 48,
+    "cortex-m3": 48,
+    "cortex-m4": 48,
+    "cortex-m7": 48,
 }
 
 # Room for a toolchain that spills a little differently. Small on purpose: the

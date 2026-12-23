@@ -1,7 +1,7 @@
 // Small paths of the containers that no other test takes: comparisons that
 // differ only in size or in the last element, empty and shrinking ranges,
 // lookups that land past the end, a range just above a vector's storage, and
-// reuse of a tombstone. The comparisons are checked against the std container
+// reuse of an erased slot. The comparisons are checked against the std container
 // with the same contents, pair by pair.
 //
 // Self-assignment, self-swap and capacity 0 are properties of every container,
@@ -151,8 +151,7 @@ void set_erase_last_returns_end() {
 
 // ---- static_unordered_map / static_unordered_set ---------------------------------
 
-// Every key in one bucket, so a lookup walks past each occupied slot and
-// tombstone in turn.
+// Every key in one bucket, so a lookup walks past each element in turn.
 struct one_bucket {
   using is_transparent = void;
   std::size_t operator()(int) const noexcept { return 0; }
@@ -189,9 +188,8 @@ void unordered_lookup_misses() {
   CHECK_EQ(s.size(), std::size_t{1});
 }
 
-// An insert after an erase in the same probe sequence takes the tombstone the
-// erase left, not the next empty slot.
-void unordered_set_reuses_a_tombstone() {
+// An insert after an erase in the same chain.
+void unordered_set_inserts_after_an_erase() {
   uset_type s;
   CHECK(s.try_emplace(1).second);
   CHECK(s.try_emplace(2).second);
@@ -203,8 +201,7 @@ void unordered_set_reuses_a_tombstone() {
   CHECK(!s.contains(1));
 }
 
-// A key whose move may throw: the set never rebuilds the table for it, so
-// tombstones accumulate until no slot is empty.
+// A key whose move may throw.
 struct throwing_move_key {
   int value;
   explicit throwing_move_key(int v) noexcept : value(v) {}
@@ -222,9 +219,9 @@ struct throwing_move_key_hash {
   }
 };
 
-// Insert-then-erase with fresh keys until every slot is a tombstone; the next
-// insert finds no empty slot and must take the first tombstone it passed.
-void unordered_set_inserts_into_a_table_of_tombstones() {
+// Insert-then-erase with fresh keys, many times the capacity: the one slot each
+// erase frees is used again.
+void unordered_set_outlives_many_keys() {
   metl::static_unordered_set<throwing_move_key, 4, throwing_move_key_hash> s;
   for (int key = 0; key < 64; ++key) {
     CHECK(s.try_emplace(throwing_move_key(key)).second);
@@ -239,8 +236,8 @@ void unordered_set_inserts_into_a_table_of_tombstones() {
 
 // find builds its iterator at the found slot without scanning for an
 // occupied one. Walking on from it must visit the same elements, in the same
-// order, as the walk from begin() does from that element, with empty slots and
-// tombstones in between.
+// order, as the walk from begin() does from that element, with unused slots in
+// between.
 template <typename Container, typename KeyOf>
 void walk_from_find_matches_walk_from_begin(Container& c, KeyOf key_of) {
   std::vector<int> order;
@@ -299,8 +296,8 @@ int main() {
   transparent_lookup_misses();
   set_erase_last_returns_end();
   unordered_lookup_misses();
-  unordered_set_reuses_a_tombstone();
-  unordered_set_inserts_into_a_table_of_tombstones();
+  unordered_set_inserts_after_an_erase();
+  unordered_set_outlives_many_keys();
   unordered_walk_from_find();
   value_initialized_iterators_compare_equal();
   return metl_test::exit_code();

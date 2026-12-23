@@ -15,11 +15,7 @@
 // compiler -- so it is the same number on Cortex-M0 as on the runner, and it
 // runs everywhere the test suite runs, QEMU included.
 //
-// WHAT IT DOES NOT COVER: static_unordered_map's tombstone reclamation (#18).
-// A counting KeyEqual sees only the OCCUPIED slots a probe touches; tombstones
-// are skipped on a state check with no comparison at all, so the cost that
-// `rehash_in_place` exists to bound is invisible from here by construction.
-// tools/check_instructions.py measures that one.
+// The unordered containers' comparisons are counted in unordered_churn_test.cpp.
 
 #include "metl_check.hpp"
 

@@ -282,16 +282,16 @@ struct probe_hash {
 //
 // and optionally `gap_<property>`, the issue that tracks a known failure.
 
-// The bucket an unordered container of `Capacity` with the default hash starts
-// probing from for `key`, as the containers compute it.
+// The bucket of `key` in an unordered container of `Capacity` with the default
+// hash, as the containers compute it.
 template <std::size_t Capacity>
 std::size_t home_bucket(int key) {
   return static_cast<std::size_t>(metl::detail::hash_mix(std::hash<int>{}(key))) &
-         (metl::detail::compute_bucket_count(Capacity) - 1);
+         (metl::static_unordered_set<int, Capacity>::bucket_count - 1);
 }
 
 // Three ids that share a home bucket, so an unordered container holds them in
-// adjacent slots.
+// one chain.
 template <std::size_t Capacity>
 std::array<int, 3> colliding_ids() {
   std::array<int, 3> ids{1, 0, 0};
@@ -675,7 +675,7 @@ struct flat_set_adapter {
 struct static_unordered_map_adapter {
   using type = metl::static_unordered_map<int, probe, 4>;
   static constexpr const char* name = "static_unordered_map";
-  static constexpr bool add_moves_others = true;
+  static constexpr bool add_moves_others = false;
   static constexpr bool remove_moves_others = false;
   using zero_type = metl::static_unordered_map<int, probe, 0>;
   static constexpr std::size_t capacity = 4;
@@ -716,10 +716,8 @@ struct static_unordered_map_adapter {
       (void)c.try_emplace(100, it->value);
       return {3, id, 2};
     }
-    // Two tombstones in eight buckets make the next new key rebuild the table
-    // first. Laid out so that the rebuild moves the copied element: `blocker`
-    // takes its home bucket first, pushing it one slot on, and is then erased,
-    // so the rebuild puts it back home. (The filled elements are replaced.)
+    // The new key takes the slot of an erased one, and the copied element is in
+    // the chain the erased `blocker` was in. (The filled elements are replaced.)
     c.clear();
     const int copied = 1 + k;
     int blocker = 10;
@@ -744,7 +742,7 @@ struct static_unordered_map_adapter {
 struct static_unordered_set_adapter {
   using type = metl::static_unordered_set<probe, 4, probe_hash>;
   static constexpr const char* name = "static_unordered_set";
-  static constexpr bool add_moves_others = true;
+  static constexpr bool add_moves_others = false;
   static constexpr bool remove_moves_others = false;
   using zero_type = metl::static_unordered_set<probe, 0, probe_hash>;
   static constexpr std::size_t capacity = 4;

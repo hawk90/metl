@@ -10,7 +10,7 @@ That was correct, and it is an argument about TIME. It had quietly been taken to
 cover performance as a whole, and so six `perf(...)` commits shipped with no
 gate on any of them -- including #18, whose entire subject line is "reclaim
 tombstones in place to BOUND LOOKUP LATENCY". The bound it exists to establish
-has never been measured.
+had never been measured. (#699 later removed the tombstones.)
 
 An instruction count is not a time. Given the same binary, cachegrind returns
 the same number on a loaded runner, an idle one, and a laptop: it counts

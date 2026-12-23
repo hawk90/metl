@@ -6,38 +6,32 @@
 // something `sizeof` cannot see: the memory METL uses TRANSIENTLY inside an
 // operation, in the frame of whatever function is running.
 //
-// The hazard is concrete and has a name. `static_unordered_map::erase` reclaims
-// tombstones by calling `rehash_in_place`, and the whole point of "in place" is
-// that it rebuilds the table without a second copy. The obvious, simpler
-// implementation -- build the new table in a local array and copy it back -- is
-// correct, passes every test in this repository, passes every fuzz harness, and
-// would put `bucket_count * sizeof(value_type)` on the stack. For
-// `static_unordered_map<uint32_t, uint64_t, 256>` that is EIGHT KILOBYTES, in a
-// function a caller reaches through `erase`. On a part with 8 KB of SRAM, that
-// is the whole of it.
-//
-// Nothing in this repository could see that happen. Which is the same situation
-// #74 found for the reclaim itself: correct, slower, invisible.
+// The hazard is concrete. An operation that relocates or exchanges elements can
+// be written with a second copy of the storage in a local array: the result is
+// correct, passes every test and every fuzz harness in this repository, and puts
+// `capacity * sizeof(value_type)` on the stack. For
+// `static_unordered_map<uint32_t, uint64_t, 256>` that is FOUR KILOBYTES. On a
+// part with 8 KB of SRAM, that is half of it.
 //
 // THREE THINGS THIS FILE DOES ON PURPOSE, each of which the obvious version
 // gets wrong:
 //
 //   1. Every container is in STATIC storage, never a local. A container
-//      declared as a local IS a stack frame -- an 8728-byte one -- and it would
+//      declared as a local IS a stack frame of kilobytes and it would
 //      swamp the measurement with the caller's own choice. What is left after
 //      that is METL's own use, which is what this measures.
 //
 //   2. The capacities are REALISTIC, not the capacity 4-8 the invariant probe
-//      uses. This matters more than it looks: at capacity 8 a rehash that built
-//      into a local array would need about 128 bytes, which is indistinguishable
+//      uses. This matters more than it looks: at capacity 8 a copy of the
+//      elements would need about 128 bytes, which is indistinguishable
 //      from ordinary register spilling. The defect only becomes visible at a
 //      capacity somebody would really use. A gate that cannot tell the bug from
 //      the noise is not a gate.
 //
 //   3. The check takes the maximum frame over the WHOLE translation unit, not
 //      just frames attributed to a metl/ header. Under `-Os` most of METL is
-//      inlined into its caller, so a stack temporary inside `rehash_in_place`
-//      is charged to whichever function it landed in. Filtering by filename
+//      inlined into its caller, so a stack temporary inside a container's
+//      member is charged to whichever function it landed in. Filtering by filename
 //      would quietly stop measuring the thing this exists to measure.
 //
 // There is no `main`. For the static gate this TU is compiled, not linked:
@@ -100,14 +94,12 @@ void sink(u32 value) noexcept {
 // it the compiler is free to fold them all into one, and a single fat frame
 // would be reported without saying which operation earned it.
 
-/// THE ONE THAT MATTERS. Insert to fill, then erase everything, repeatedly --
-/// which is what drives tombstones past `bucket_count / 8` and fires
-/// `rehash_in_place`. If that rebuild ever stops being in place, it is this
-/// frame that grows.
+/// Insert to fill, then erase everything, repeatedly. Both work in place; if
+/// either ever takes a copy of the storage, it is this frame that grows.
 __attribute__((noinline)) void churn_map() noexcept {
 #if defined(METL_STACK_PROBE_CANARY)
   // The runtime gate's negative control (tools/check_qemu_probes.py): the
-  // defect this file exists for, a rebuild into a local array, at 1 KiB. The
+  // defect this file exists for, a local array of elements, at 1 KiB. The
   // canary build's mark must reach at least the array's size and exceed the
   // no-LTO budget, or the gate could not reject it.
   // Never defined for the static .su gate or a normal run.
