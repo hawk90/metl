@@ -5,7 +5,8 @@
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | `allocate`, `try_emplace`, `emplace`, `mark` | wait-free, bounded |
+///   | `allocate`, `mark` | wait-free, bounded |
+///   | `try_emplace`, `emplace` | wait-free, bounded, **plus `T`'s constructor** |
 ///   | `rewind`, `reset` | wait-free, bounded by the records above the mark |
 ///   | destructor | wait-free, bounded by every remaining record |
 ///
@@ -14,9 +15,6 @@
 /// in LIFO order and runs each object's destructor, so its bound is the number of
 /// live records -- at most `Capacity / sizeof(allocation_record)` -- multiplied by
 /// whatever `~T()` costs. `reset` is `rewind(mark_type{0})` and has the same bound.
-///
-/// Single-threaded: none of these operations synchronise, so the guarantees hold
-/// per thread and the type is not for ISR-shared use without an external lock.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -42,9 +40,11 @@ METL_DETAIL_ABI_BEGIN
 /// every object allocated after the mark `m`, and `reset` ends all of them;
 /// pointers to objects allocated before `m` stay valid.
 ///
-/// @tparam Capacity Backing storage size in bytes.
-/// @warning NOT thread-safe: all operations mutate a shared offset without
-///          synchronization. Use from a single thread and never from an ISR.
+/// @tparam Capacity Backing storage size in bytes. Each allocation uses its own
+///         size, alignment padding, and a record of three words (12 bytes on a
+///         32-bit target).
+/// @warning NOT thread-safe: use from one context, or put a lock around every
+///          call (an interrupt lock if an ISR shares the arena).
 template <std::size_t Capacity>
 class arena_allocator {
  public:
@@ -68,15 +68,14 @@ class arena_allocator {
   /// @brief Destroys every object still in the arena (`reset()`), newest first,
   ///        so an owning `T` created by `try_emplace` does not leak when the
   ///        caller never resets.
-  /// @note Never trivial, unlike `object_pool` and `handle_pool`: the arena's
-  ///       type does not say what it holds, only its records do, so a
-  ///       namespace-scope arena always registers this destructor (#271).
+  /// @note Not trivial (except at `Capacity` 0), unlike `object_pool` and
+  ///       `handle_pool`: the arena's type does not say what it holds, only its
+  ///       records do, so a namespace-scope arena always registers this
+  ///       destructor (#271).
   ~arena_allocator() { reset(); }
 
-  // Not copyable or movable. The destroy records point into this object's own
-  // storage, so a copy carried live objects' records into a second arena and
-  // each reset() ran the same destructors again -- object_pool, handle_pool and
-  // the queues delete these for the same reason.
+  // Not copyable or movable: a copy would duplicate the bytes and the destroy
+  // records of live objects, and both arenas would run destructors for them.
   arena_allocator(const arena_allocator&) = delete;
   arena_allocator& operator=(const arena_allocator&) = delete;
   arena_allocator(arena_allocator&&) = delete;
@@ -192,16 +191,19 @@ class arena_allocator {
   /// @pre @c target must refer to a position at or below the current top.
   /// @pre @c target has not been invalidated: no `rewind` or `reset` since the
   ///      `mark` call has taken the arena below @c target. After such a rollback
-  ///      the offset may not be a record boundary any more. Checked by
-  ///      `METL_HARDEN`, at every hardening level: the walk stops at a record that straddles @c target
-  ///      before it destroys or releases anything at or below it.
+  ///      the offset may not be a record boundary any more. A target inside a
+  ///      record is caught by `METL_HARDEN`, at every hardening level, before
+  ///      anything at or below it is destroyed or released. One above the
+  ///      current top is caught by `METL_ASSERT` only, and one on the boundary
+  ///      of a newer record is not detected.
   /// @note A destructor run by `rewind` may call back into this arena. A
   ///       nested `rewind` or `reset` stops at the object being destroyed: it
   ///       does not destroy it again, and leaves it and everything below it
   ///       allocated, so `used()` stays above the nested target. An object the
-  ///       destructor allocates lands above it, and is destroyed and released
-  ///       before it. The object's own storage is released only after its
-  ///       destructor returns, so nothing is built over a live object (#572).
+  ///       destructor allocates is destroyed after that destructor returns, so
+  ///       it must not use the object being destroyed. Only then is that
+  ///       object's own storage released, so nothing is built over a live
+  ///       object (#572).
   void rewind(mark_type target) noexcept {
     METL_ASSERT(target.offset <= offset_);
     while (offset_ > target.offset) {
@@ -243,7 +245,8 @@ class arena_allocator {
   METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
   /// @brief Bytes currently consumed (payloads, padding, and records).
   METL_NODISCARD constexpr size_type used() const noexcept { return offset_; }
-  /// @brief Bytes still available for allocation.
+  /// @brief Bytes not yet used. An allocation must fit its padding and its record
+  ///        in them too, so a request for `remaining()` bytes fails.
   METL_NODISCARD constexpr size_type remaining() const noexcept { return Capacity - offset_; }
   /// @brief True if no allocations are currently live.
   METL_NODISCARD constexpr bool empty() const noexcept { return offset_ == 0; }
@@ -299,13 +302,10 @@ class arena_allocator {
   }
 
   void* allocate_impl(size_type bytes, size_type alignment, destroy_fn_t destroy) noexcept {
-    // `align_up`'s bitmask arithmetic is only correct for a power-of-two
-    // alignment; a non-power-of-two `alignment` (only reachable via the runtime
-    // `try_allocate(bytes, alignment)` overload) would silently corrupt the offset
-    // and hand back overlapping/out-of-bounds allocations. Always-on hard guard
-    // so this memory-safety floor survives METL_HARDENING_NONE. Checked before
-    // the size, as monotonic_buffer checks it: a bad alignment is a caller bug
-    // whatever the size, and an empty request must not hide it.
+    // `align_up` needs a power of two: any other alignment gives a misaligned
+    // pointer. Checked at every hardening level, and before the size, as in
+    // monotonic_buffer: a bad alignment is a caller bug whatever the size, and
+    // an empty request must not hide it.
     METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
     if (bytes == 0) {
       return nullptr;

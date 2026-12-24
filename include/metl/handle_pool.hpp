@@ -141,7 +141,9 @@ class handle_pool_core {
 
   /// Resolves a handle to the object it refers to.
   /// @return Pointer to the live object, or nullptr if the handle is null,
-  ///         out of range, or **stale** (its slot has since been recycled).
+  ///         out of range, or **stale** (its object has been destroyed).
+  /// @note The returned pointer is not checked: do not keep it past the
+  ///       object's destruction.
   METL_NODISCARD pointer get(handle_type handle) noexcept {
     const size_type index = live_index(handle);
     return index < Capacity ? slot_ptr(index) : nullptr;
@@ -194,7 +196,7 @@ class handle_pool_core {
   METL_NODISCARD bool empty() const noexcept { return size_ == 0; }
   /// Returns true if every slot is in use.
   METL_NODISCARD bool full() const noexcept { return size_ == Capacity; }
-  /// Returns the number of live objects.
+  /// Returns the number of slots in use.
   METL_NODISCARD size_type size() const noexcept { return size_; }
   /// Returns the fixed slot count (`Capacity`).
   METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
@@ -422,18 +424,8 @@ class handle_pool_destroy_layer<T, Capacity, GenT, false> : public handle_pool_c
 /// dangling pointer into a recycled slot. This also gives a weak reference for
 /// free: hold the handle, check on each use.
 ///
-/// Both pools allocate in O(1) from an intrusive free list, so capacity does
-/// not decide between them. Measured with `bench/bench_pools.cpp` on an arm64
-/// host (Apple clang, -O2), allocate-and-free churn at the tail:
-///
-///   | Capacity | `object_pool` | `handle_pool` |
-///   |----------|---------------|---------------|
-///   | 4        | 2.7 ns        | 1.8 ns        |
-///   | 64       | 4.0 ns        | 2.5 ns        |
-///   | 1024     | 4.0 ns        | 2.5 ns        |
-///
-/// A `get()` that checks the generation costs about 0.4 ns. Pick on the
-/// property you need: a raw pointer, or a handle that detects reuse.
+/// Both pools allocate and free in O(1), so pick on the property you need: a raw
+/// pointer, or a handle that detects reuse.
 ///
 /// The handle is 32 bits by default (16-bit index + 16-bit generation) and
 /// makes no assumption whatsoever about pointer representation, which is what

@@ -104,6 +104,9 @@ class object_pool_core {
   /// Destroys a pooled object and frees its slot.
   /// @param object Pointer previously returned by this pool.
   /// @return true if destroyed; false if `object` is not a live slot of this pool.
+  /// @warning A pointer kept after its object was destroyed is caught only until
+  ///          the slot is reused: after that it names the new object, and
+  ///          `destroy` ends that one. `handle_pool` detects this.
   bool destroy(pointer object) noexcept {
     const size_type index = index_of(object);
     const bool live = index < Capacity && live_.test(index);
@@ -134,7 +137,8 @@ class object_pool_core {
     }
   }
 
-  /// Returns true if `object` points to a live slot of this pool.
+  /// Returns true if `object` points to a live slot of this pool, whichever
+  /// object is in it now (see `destroy`).
   METL_NODISCARD bool contains(const_pointer object) const noexcept {
     const size_type index = index_of(object);
     return index < Capacity && live_.test(index);
@@ -144,7 +148,7 @@ class object_pool_core {
   METL_NODISCARD constexpr bool empty() const noexcept { return size_ == 0; }
   /// Returns true if every slot is in use.
   METL_NODISCARD constexpr bool full() const noexcept { return size_ == Capacity; }
-  /// Returns the number of live objects.
+  /// Returns the number of slots in use.
   METL_NODISCARD constexpr size_type size() const noexcept { return size_; }
   /// Returns the fixed slot count (`Capacity`).
   METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }

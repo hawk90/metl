@@ -47,19 +47,25 @@ struct retain_ref_t {
   explicit constexpr retain_ref_t(int) noexcept {}
 };
 
-/// @brief Tag: take ownership of an existing strong reference (no add-ref).
+/// @brief Tag: take ownership of a strong reference already counted (no add-ref).
 inline constexpr adopt_ref_t adopt_ref{0};
 /// @brief Tag: acquire a new strong reference (add-ref on construction).
 inline constexpr retain_ref_t retain_ref{0};
 
-/// @brief Selects a non-atomic or atomic (thread-safe) reference counter.
+/// @brief Selects a non-atomic or atomic reference counter.
+///
+/// `atomic` makes the count safe when different `intrusive_ptr` objects that
+/// share a pointee are copied or released in different threads. One
+/// `intrusive_ptr` object used by several threads, and the pointee's own data,
+/// still need a lock.
 enum class refcount_kind { non_atomic, atomic };
 
 /// @brief CRTP base adding an embedded reference count and intrusive_ptr hooks.
 ///
 /// Derive as `class T : public intrusive_ref_counter<T>` to make T usable with
 /// intrusive_ptr. The friend hooks intrusive_ptr_add_ref / intrusive_ptr_release
-/// maintain the count. When it reaches zero, `~T()` runs in place and nothing
+/// maintain the count. A new object's count is 0: make its first pointer with
+/// `retain_ref`. When the count returns to zero, `~T()` runs in place and nothing
 /// else happens: the storage is not released, and nothing is told that the
 /// object is gone. No heap allocation is performed.
 ///
@@ -68,10 +74,12 @@ enum class refcount_kind { non_atomic, atomic };
 /// `arena_allocator::try_allocate` or `monotonic_buffer`. **Not** an object from
 /// `object_pool`, `handle_pool` or `arena_allocator::try_emplace`/`emplace`:
 /// those still count the object as live after the last release, and destroy it
-/// a second time when the slot is freed or the arena rewinds (#573). There is
-/// no hook to return the slot at zero; add one only with a caller that needs it.
+/// a second time when the slot is freed or the arena rewinds (#573). To return
+/// a slot at zero, do not use this base: give the type its own
+/// `intrusive_ptr_add_ref` and `intrusive_ptr_release`, and have the release
+/// call the pool's `destroy`.
 /// @tparam Derived The most-derived type (CRTP self-type).
-/// @tparam Kind Non-atomic (default) or atomic for thread-safe counting.
+/// @tparam Kind Non-atomic (default) or atomic counting; see `refcount_kind`.
 /// @warning On release, the object is destroyed through `Derived`; a
 ///          static_assert requires Derived to be `final` or to have a virtual
 ///          destructor so the correct most-derived object is destroyed.
@@ -85,8 +93,7 @@ class intrusive_ref_counter {
   //
   // Without this assert the failure is `undefined reference to
   // __atomic_fetch_add_4` at link time, pointing at a mangled symbol inside
-  // intrusive_ptr::reset — which tells a user nothing about what to do. It was
-  // found by running the test suite as a Cortex-M0 build (qemu-conformance).
+  // intrusive_ptr::reset — which tells a user nothing about what to do.
   //
   // On a single-core MCU the answer is usually refcount_kind::non_atomic plus a
   // metl::guarded<..., metl::irq_lock> around any ISR-shared access: masking
@@ -207,6 +214,8 @@ class METL_DETAIL_INTRUSIVE_PTR_ABI intrusive_ptr {
 
   /// @brief Adopts an existing strong reference without incrementing the count.
   /// @param ptr Raw pointer whose reference is transferred to this object.
+  /// @pre The caller owns a counted reference, such as one from `detach()`. A
+  ///      newly constructed object has none: use `retain_ref`.
   intrusive_ptr(pointer ptr, adopt_ref_t) noexcept : ptr_(ptr) {}
 
   /// @brief Retains a new strong reference, incrementing the count.

@@ -49,12 +49,15 @@ class intrusive_list;
 /// An element with static storage duration linked into a list in another
 /// translation unit is destroyed at exit in an order the program does not
 /// choose, possibly before that list unlinks it, and the first check then
-/// stops the program. Whatever links such an element unlinks it in its own
-/// destructor, if `is_linked()`; the list's destructor has unlinked it
-/// otherwise. `examples/driver_registry.cpp` shows the pattern.
+/// stops the program. Let the object that links it unlink it in its destructor,
+/// if `is_linked()` (a list destroyed first has already done so), and define
+/// that object after the element, so that it is destroyed first.
+/// `examples/driver_registry.cpp` shows the pattern.
 ///
-/// Copying an element does not copy its place in a list: a copy-constructed
-/// hook is unlinked, and assignment leaves the target's hook as it was.
+/// Copying or moving an element does not transfer its place in a list: the new
+/// hook is unlinked, the source stays linked, and assignment leaves the target's
+/// hook as it was. So a container that relocates its elements must not hold
+/// linked ones.
 ///
 /// @tparam Tag Names the list; `void` when an element is in one list only.
 template <typename Tag = void>

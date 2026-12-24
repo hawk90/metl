@@ -5,7 +5,8 @@
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | `allocate`, `try_emplace`, `emplace` | wait-free, bounded |
+///   | `allocate` | wait-free, bounded |
+///   | `try_emplace`, `emplace` | wait-free, bounded, **plus `T`'s constructor** |
 ///   | `reset`, `used`, `remaining` | wait-free, bounded |
 ///
 /// An allocation is an alignment round-up and a pointer bump, so it costs the same
@@ -15,8 +16,6 @@
 /// `reset` is a single assignment because this buffer **does not run destructors**
 /// -- that is the difference between it and `metl::arena_allocator`, whose `rewind`
 /// does and is bounded accordingly.
-///
-/// Single-threaded: this type does not synchronise.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -38,8 +37,8 @@ METL_DETAIL_ABI_BEGIN
 /// allocations are never freed. Bounds checks are overflow-safe.
 ///
 /// @tparam Capacity Backing storage size in bytes.
-/// @warning NOT thread-safe: `allocate`/`reset` mutate a shared offset without
-///          synchronization. Use from a single thread and never from an ISR.
+/// @warning NOT thread-safe: use from one context, or put a lock around every
+///          call (an interrupt lock if an ISR shares the buffer).
 template <std::size_t Capacity>
 class monotonic_buffer {
  public:
@@ -56,8 +55,8 @@ class monotonic_buffer {
 #endif
 
   /// Not copyable or movable: every pointer handed out points into this
-  /// buffer's storage, so a copy of the bytes would leave those pointers
-  /// tracked by neither buffer. Keep one buffer and pass it by reference.
+  /// buffer's storage, and would not follow the bytes to a copy. Keep one
+  /// buffer and pass it by reference.
   ~monotonic_buffer() = default;
   monotonic_buffer(const monotonic_buffer&) = delete;
   monotonic_buffer& operator=(const monotonic_buffer&) = delete;
