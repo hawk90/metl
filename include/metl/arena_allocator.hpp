@@ -18,6 +18,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/detail/align.hpp"
 #include "metl/detail/constant_init.hpp"
 
 #include <cstddef>
@@ -296,24 +297,13 @@ class arena_allocator {
     std::launder(static_cast<T*>(memory))->~T();
   }
 
-  // `alignment` is a power of two: allocate_impl HARDENs it before calling.
-  static constexpr std::uintptr_t align_up(std::uintptr_t value, size_type alignment) noexcept {
-    return (value + (alignment - 1)) & ~(alignment - 1);
-  }
-
   void* allocate_impl(size_type bytes, size_type alignment, destroy_fn_t destroy) noexcept {
-    // `align_up` needs a power of two: any other alignment gives a misaligned
-    // pointer. Checked at every hardening level, and before the size, as in
-    // monotonic_buffer: a bad alignment is a caller bug whatever the size, and
-    // an empty request must not hide it.
-    METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
+    // Before the size: a bad alignment is a caller bug whatever the size, and an
+    // empty request must not hide it.
+    const size_type padding = detail::padding_to_align(storage_ + offset_, alignment);
     if (bytes == 0) {
       return nullptr;
     }
-    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&storage_[0]);
-    const std::uintptr_t current = base + offset_;
-    const std::uintptr_t aligned = align_up(current, alignment);
-    const size_type padding = static_cast<size_type>(aligned - current);
 
     // Overflow-safe bounds check. Computing `padding + bytes + sizeof(record)`
     // up front can wrap size_type for a huge `bytes`, yielding a small total

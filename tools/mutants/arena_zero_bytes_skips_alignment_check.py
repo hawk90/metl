@@ -3,10 +3,9 @@
 MUTANT = {
     "name": "arena_zero_bytes_skips_alignment_check",
     "file": "include/metl/arena_allocator.hpp",
-    "why": "an empty request returns null before the alignment is checked, "
-           "hiding a caller bug monotonic_buffer reports.",
+    "why": "an empty request returns null before the alignment is checked, hiding a caller bug.",
     "kills": "ctest:harden_floor_memory",
-    "old": """    METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
+    "old": """    const size_type padding = detail::padding_to_align(storage_ + offset_, alignment);
     if (bytes == 0) {
       return nullptr;
     }
@@ -14,6 +13,6 @@ MUTANT = {
     "new": """    if (bytes == 0) {
       return nullptr;
     }
-    METL_HARDEN(alignment != 0 && (alignment & (alignment - 1)) == 0);
+    const size_type padding = detail::padding_to_align(storage_ + offset_, alignment);
 """,
 }
