@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <type_traits>
+#include <utility>
 
 #include <metl/ring_buffer.hpp>
 
@@ -16,6 +17,61 @@ static_assert(sizeof(over_aligned) == 64 && alignof(over_aligned) == 64, "over_a
 inline bool on_64(const void* p) {
   return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
 }
+
+// as_spans() must name the same objects as at(), in the same order (#823), with
+// the first span reaching as far as the storage allows.
+template <typename Ring>
+bool spans_match(Ring& ring) {
+  const auto spans = ring.as_spans();
+  if (spans.first.size() + spans.second.size() != ring.size()) {
+    return false;
+  }
+  if (spans.first.empty() && !ring.empty()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < ring.size(); ++i) {
+    const std::size_t run = spans.first.size();
+    const auto* const seen = i < run ? spans.first.data() + i : spans.second.data() + (i - run);
+    if (seen != &ring.at(i)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Every head position with every size, so each place the ring can wrap is seen.
+template <std::size_t Capacity>
+bool spans_match_everywhere() {
+  for (std::size_t head = 0; head < Capacity; ++head) {
+    metl::ring_buffer<int, Capacity> ring;
+    for (std::size_t i = 0; i < head; ++i) {
+      ring.push_back(-1);
+      ring.pop_front();
+    }
+    for (std::size_t size = 0;; ++size) {
+      const metl::ring_buffer<int, Capacity>& read_only = ring;
+      if (!spans_match(ring) || !spans_match(read_only)) {
+        return false;
+      }
+      const std::size_t room = Capacity - head;
+      if (ring.as_spans().first.size() != (size < room ? size : room)) {
+        return false;
+      }
+      if (size == Capacity) {
+        break;
+      }
+      ring.push_back(static_cast<int>(size));
+    }
+  }
+  return true;
+}
+
+static_assert(std::is_same_v<decltype(std::declval<metl::ring_buffer<int, 4>&>().as_spans()),
+                             std::pair<metl::span<int>, metl::span<int>>>,
+              "a mutable ring gives writable spans");
+static_assert(std::is_same_v<decltype(std::declval<const metl::ring_buffer<int, 4>&>().as_spans()),
+                             std::pair<metl::span<const int>, metl::span<const int>>>,
+              "a const ring gives read-only spans");
 
 struct tracker {
   static int constructions;
@@ -281,6 +337,27 @@ int main() {
     }
     if (touched != 0) {
       return 22;
+    }
+  }
+
+  // ---- as_spans (#823) ------------------------------------------------------
+  {
+    if (!spans_match_everywhere<1>() || !spans_match_everywhere<3>() || !spans_match_everywhere<4>() ||
+        !spans_match_everywhere<5>()) {
+      return 27;
+    }
+    metl::ring_buffer<int, 4> r;
+    for (int i = 0; i < 6; ++i) {
+      r.push_overwrite(i);  // holds 2 3 | 4 5, wrapped in the middle
+    }
+    const auto spans = r.as_spans();
+    if (spans.first.size() != 2 || spans.second.size() != 2) {
+      return 28;
+    }
+    spans.first[0] = 20;
+    spans.second[1] = 50;
+    if (r.front() != 20 || r.back() != 50) {
+      return 29;
     }
   }
 

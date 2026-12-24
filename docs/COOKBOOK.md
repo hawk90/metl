@@ -214,6 +214,11 @@ int oldest = rb.front();
 int newest = rb.back();
 rb.pop_front();             // consume oldest, queue-style
 int nth = rb[0];            // indexed from the front
+
+// The contents as contiguous memory: two pieces, because a ring wraps.
+auto [older, newer] = rb.as_spans();
+send(older.data(), older.size());
+send(newer.data(), newer.size());  // empty when the ring has not wrapped
 ```
 
 `push_overwrite` is the "keep the newest N samples" idiom for signal windows;

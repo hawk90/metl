@@ -35,8 +35,9 @@ Full statement:
 | Highest-priority item first | [`fixed_priority_queue<T, N, Compare>`](../include/metl/fixed_priority_queue.hpp) | sorting a `fixed_vector` — O(n log n) per insert |
 
 `ring_buffer` and `fixed_deque` iterate, but their elements are **not
-contiguous** — a ring wraps, so there is no pointer-and-length to hand out. If you
-need one, see the driver section below.
+contiguous** — a ring wraps, so one pointer and length cannot cover them. Two can:
+`as_spans()` returns the elements as two contiguous spans, oldest first, for a
+`memcpy`, a CRC or a transmit. The second is empty when the ring has not wrapped.
 
 ## I need to look something up by key
 
@@ -103,7 +104,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 | `fixed_vector`, `fixed_string` | `push_back` / `emplace_back` / `append`: everything except `end()` | `insert` / `emplace` / `erase` at `pos`: iterators, pointers and references **at and after `pos`** (those elements shift). `pop_back`: the last element and `end()`. `clear` / `assign`: all. |
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
 | `static_unordered_map`, `static_unordered_set` | lookups; inserting; assigning to an existing key; `erase` (only the erased element) | `clear`, assignment and `swap`: all. |
-| `ring_buffer`, `fixed_deque` | pointers and references to an element, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
+| `ring_buffer`, `fixed_deque` | pointers and references to an element, and its place in an `as_spans()` span, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
 | `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a comparator, move or `erase_if` predicate that throws clears `fixed_priority_queue`: all. |
 
 Copy, move and swap work element by element, because each container holds its
@@ -224,8 +225,8 @@ Worked example: [`examples/callbacks.cpp`](../examples/callbacks.cpp).
 | To turn text back into a number without stdlib | [`parse`](../include/metl/parse.hpp) — takes a `span`, never a `const char*`, and refuses an out-of-range value instead of wrapping it |
 | To spin or idle politely | [`wait`](../include/metl/wait.hpp) — `cpu_relax()` to spin, `wait_for_event()` to actually idle |
 
-`spsc_byte_ring` hands out contiguous spans, which is the one thing `ring_buffer`
-cannot do. It performs **no cache maintenance** — if your DMA engine is not
+`spsc_byte_ring` hands out free space as a contiguous span to fill in place, which
+`ring_buffer` cannot do, and is safe between one producer and one consumer. It performs **no cache maintenance** — if your DMA engine is not
 coherent with the data cache, invalidating and cleaning is still your job, and the
 header says so rather than implying otherwise.
 

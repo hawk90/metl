@@ -1,0 +1,1 @@
+- `ring_buffer::as_spans()` and `fixed_deque::as_spans()` (#823): the elements as two contiguous spans, oldest first, for a `memcpy`, a CRC or a transmit. The second span is empty when the ring has not wrapped.
