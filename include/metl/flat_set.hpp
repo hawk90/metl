@@ -79,6 +79,8 @@ METL_DETAIL_ABI_BEGIN
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
 /// @tparam Compare Strict-weak-ordering comparator (transparent comparators enable
 ///         heterogeneous lookup).
+///         A `std::less` you specialize for your key must not throw if its `<` is
+///         `noexcept`: a lookup would end in `std::terminate` (#834).
 template <typename Key, std::size_t Capacity, typename Compare = std::less<Key>>
 // The copy and move operations are the gated ones below, which clang-tidy does not
 // recognize as such (detail/copy_move_gate.hpp).
@@ -457,7 +459,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   }
 
   /// @brief Erase the element at @p pos.
-  /// @return An iterator to the element that followed it, or `end()`.
+  /// @return An iterator to the element that followed it, or `end()`. If the
+  ///         element's destructor erases other elements, the iterator is valid
+  ///         but may name a later element; @c metl::erase_if handles that.
   /// @pre @p pos is a dereferenceable iterator into this set; anything else
   ///      aborts, at every hardening level.
   /// @note Takes precedence over `erase(key)` for an iterator argument. Before
@@ -877,15 +881,26 @@ METL_NODISCARD bool operator>=(const flat_set<Key, N1, Compare>& lhs, const flat
 
 /// @brief Erases every element of @p set for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p set.
+/// @note `pred` must not modify @p set. An element's destructor may erase other
+///       elements: the search then starts again from the front, so `pred` can be
+///       asked about an element twice. The result does not count those elements.
 template <typename Key, std::size_t Capacity, typename Compare, typename Pred>
 typename flat_set<Key, Capacity, Compare>::size_type erase_if(flat_set<Key, Capacity, Compare>& set,
                                                               Pred pred) {
   typename flat_set<Key, Capacity, Compare>::size_type erased = 0;
   for (auto it = set.begin(); it != set.end();) {
     if (pred(*it)) {
+      const auto size_before = set.size();
       it = set.erase(it);
       ++erased;
+      if constexpr (!std::is_trivially_destructible_v<
+                        typename flat_set<Key, Capacity, Compare>::value_type>) {
+        // The destructor erased more: what is left has moved, so `it` may be
+        // past an element not asked about yet (#832).
+        if (set.size() + 1 < size_before) {
+          it = set.begin();
+        }
+      }
     } else {
       ++it;
     }
