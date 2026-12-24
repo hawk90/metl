@@ -5,7 +5,7 @@
 //   - metl::span<const std::byte>     — non-owning byte view
 //   - metl::bitfield                  — compile-time field extraction
 //   - metl::crc16                     — bounded-time CRC validation
-//   - metl::expected<frame, error>    — error-free error propagation
+//   - metl::expected<frame, error>    — exception-free error propagation
 //
 // The wire layout is a synthetic but plausible CAN-FD-ish frame:
 //

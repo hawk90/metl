@@ -46,8 +46,8 @@ void handle_pool_tail_churn(std::uint64_t iterations) {
 }
 
 // Resolve a handle to a pointer. object_pool has no equivalent — it hands out
-// raw pointers — so this measures what the safety costs: a bounds check, an
-// active check and a generation compare.
+// raw pointers — so this measures what the safety costs: a bounds check and
+// a generation compare.
 template <std::size_t Capacity>
 void handle_pool_resolve(std::uint64_t iterations) {
   metl::handle_pool<std::uint32_t, Capacity> pool;
