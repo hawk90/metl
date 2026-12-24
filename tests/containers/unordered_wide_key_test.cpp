@@ -65,17 +65,14 @@ constexpr bool folds_high_word() {
 }
 static_assert(folds_high_word<u128>(), "a 128-bit key must keep its high word");
 
-// An enum key is folded like its underlying integer (#838).
+// An enum key is folded like its underlying integer (#838). In every dialect:
+// std::hash takes an enum also where it refuses __int128 itself.
 template <typename Wide>
 constexpr bool folds_high_word_of_enum() {
-  if constexpr (hashes_as_integer<Wide>) {
-    enum class id : Wide {};
-    constexpr std::hash<id> hasher{};
-    return metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(1) << 64)) !=
-           metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(2) << 64));
-  } else {
-    return true;
-  }
+  enum class id : Wide {};
+  constexpr std::hash<id> hasher{};
+  return metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(1) << 64)) !=
+         metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(2) << 64));
 }
 static_assert(folds_high_word_of_enum<u128>(), "a 128-bit enum key must keep its high word");
 
