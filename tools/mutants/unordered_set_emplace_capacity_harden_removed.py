@@ -5,7 +5,7 @@ MUTANT = {
     "file": "include/metl/static_unordered_set.hpp",
     "why": """try_emplace of a new key into a full container aborts instead of returning {end(), false} (#579).""",
     "kills": "ctest:static_unordered_set_test",
-    "old": """      if (key_equal_size_.value >= Capacity) {
+    "old": """      if (table_.key_equal_size.value >= Capacity) {
         return {end(), false};
       }
       index = construct_new(hash, std::forward<K>(key));

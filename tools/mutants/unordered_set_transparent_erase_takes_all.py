@@ -6,24 +6,24 @@ MUTANT = {
     "why": """erase of a key of another type takes every match, not one (#785).""",
     "kills": "ctest:associative_erase_key_test",
     "old": """  bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
-    link* const at = find_link(key);
+    link* const at = table_.find_link(key);
     if (at == nullptr) {
       return false;
     }
 
-    destroy_at(at);
+    table_.destroy_at(at);
     return true;
   }
 
 """,
     "new": """  bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
-    link* const at = find_link(key);
+    link* const at = table_.find_link(key);
     if (at == nullptr) {
       return false;
     }
 
-    for (link* next = at; next != nullptr; next = find_link(key)) {
-      destroy_at(next);
+    for (link* next = at; next != nullptr; next = table_.find_link(key)) {
+      table_.destroy_at(next);
     }
     return true;
   }
