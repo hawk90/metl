@@ -3,10 +3,10 @@
 Task-oriented recipes for common embedded / freestanding problems, using
 METL's header-only, heap-free, exception-free building blocks.
 
-Every section links a **compiled, CI-run example** under
+Every recipe links a **compiled, CI-run example** under
 [`examples/`](../examples) that builds clean under
 `-Wall -Wextra -Werror -std=c++17` and passes its own self-checks; the snippets
-here are excerpts of those programs. Build the examples with:
+here are short sketches of the same techniques. Build the examples with:
 
 ```sh
 cmake -B build -S . -DMETL_BUILD_EXAMPLES=ON
@@ -14,19 +14,8 @@ cmake --build build -j
 ctest --test-dir build -R metl_example --output-on-failure
 ```
 
-> **What CI checks about this page, precisely.** `tools/check_docs.py` runs in
-> the `api-contract` job (and on documentation-only changes, where that job is
-> skipped). Of its checks, three concern this page: every `metl::` name used here
-> exists in a public header, every link into the repo resolves, and every
-> example this page points at is registered in `examples/CMakeLists.txt` — which
-> is what makes "CI-run" true rather than aspirational. The script's docstring
-> lists the rest.
->
-> It does **not** compile the snippets, and that is deliberate. They are
-> excerpts: they interleave definitions with statements and call things the
-> prose introduces (`read_adc`, `toggle_led`). Turning each into a whole program
-> would duplicate `examples/` and make this page worse to read. Read a snippet
-> as a sketch; open the linked example when you want the program.
+CI builds the linked examples, not these snippets: they call functions the prose
+introduces (`read_adc`, `toggle_led`).
 
 ## Contents
 
@@ -41,6 +30,7 @@ ctest --test-dir build -R metl_example --output-on-failure
 - [A small finite state machine](#a-small-finite-state-machine)
 - [A cooperative task (protothread)](#a-cooperative-task-protothread)
 - [Running tasks by deadline instead of round-robin](#running-tasks-by-deadline-instead-of-round-robin)
+- [A tick that does not wrap](#a-tick-that-does-not-wrap)
 - [A zero-copy driver region (UART/SPI/DMA)](#a-zero-copy-driver-region-uartspidma)
 - [Putting numbers in a string without stdio](#putting-numbers-in-a-string-without-stdio)
 - [Reading numbers back off a wire](#reading-numbers-back-off-a-wire)
@@ -65,15 +55,21 @@ Consequences:
 
 - **There are no `metl::bad_*_access` exceptions.** METL never throws an
   exception of its own. With exceptions enabled it is exception-neutral: a throw
-  from your element type, hasher or callback propagates. The container is left
-  unchanged or, when the throw interrupts a reorder (a shift in `flat_map` /
-  `flat_set`, a sift in `fixed_priority_queue`, a `swap` of any of those or of an
-  unordered container), **emptied** -- never
-  half-sorted. A `swap` of a sequence container (`fixed_vector`,
-  `fixed_deque`, `ring_buffer`, `fixed_queue`, `fixed_stack`) is the one case
-  that does neither: if it throws, both stay valid, each holding elements of
-  either. Unchecked accessors (`value()`, `operator*`, `at()`)
-  assert on a broken precondition and, by default, `std::abort()`. **Always branch on
+  from your element type, hasher or callback propagates, and the container stays
+  valid. What it then holds:
+  - **Adding one element at either end** of a sequence container leaves it
+    unchanged, except that `push_overwrite` on a full ring may already have
+    dropped the oldest element.
+  - **Copy assignment** of any container leaves the elements copied so far.
+  - **Shifting, assigning or adding several** elements in a sequence container
+    (`insert`, `erase`, `assign`, `resize`, `swap`) can stop half-way: some
+    elements are old, some new, some moved-from.
+  - **A reorder that is interrupted** (a shift in `flat_map` / `flat_set`, a sift
+    or `erase_if` in `fixed_priority_queue`, a `swap` of any of those or of an
+    unordered container) leaves the container **empty** -- never half-sorted.
+
+  Accessors with a precondition (`value()`, `operator*`, `at()`) assert when it is
+  broken and, by default, `std::abort()`. **Always branch on
   `has_value()` / `operator bool` first**, or use the
   total accessors `value_or(default)` / `find()`.
 - **The assert path cannot continue.** `metl::detail::assertion_failed` and
@@ -121,7 +117,8 @@ int last = v.back();
 
 ### The `try_` rule, in one paragraph
 
-Every operation that can fail because the container is full comes in two forms.
+Every operation that can fail because the container is full comes in two forms
+(`spsc_queue` and `mpmc_queue` have only `try_X`).
 `X(...)` treats "full" as a programming error: it asserts and aborts.
 `try_X(...)` treats it as a normal outcome: it reports failure by return value
 and leaves the container **exactly as it was** — never half-applied. Use `try_X`
@@ -150,17 +147,7 @@ if (!v.try_insert(v.begin(), 3, 0)) { /* refused; v is untouched */ }
 says why. After a successful insert at `pos`, the new elements start at the index
 `pos` had.
 
-Two consequences worth knowing:
-
-- `try_assign` and `try_insert` need a **forward** iterator. Keeping "unchanged
-  on failure" means measuring the range before writing anything, and a
-  single-pass source cannot be measured without being consumed. The compile
-  error says exactly that.
-- A `bool` that answers a *question* rather than reporting a failure keeps its
-  plain name: `erase(key)` ("was it there") stays discardable, while
-  `contains`, `empty` and `full` are ordinary `[[nodiscard]]` queries. Only
-  failures get the `try_` prefix. The full rule is
-  [SCOPE.md §9](SCOPE.md#9-the-recoverable-api-contract).
+The full rule is [SCOPE.md §9](SCOPE.md#9-the-recoverable-api-contract).
 
 ## Key/value lookup with flat_map
 
@@ -200,7 +187,8 @@ readings.erase(1);                     // erase BY key
 
 ## A bounded FIFO / rolling window with ring_buffer
 
-*Full example: [`examples/containers.cpp`](../examples/containers.cpp)*
+*Full examples: [`examples/containers.cpp`](../examples/containers.cpp), and
+[`examples/sensor_pipeline.cpp`](../examples/sensor_pipeline.cpp) for `as_spans()`*
 
 ```cpp
 #include <metl/ring_buffer.hpp>
@@ -248,7 +236,7 @@ if (auto r = parse_u32(text)) {
     switch (r.error()) { /* ... */ }
 }
 
-// optional: value_or() is the safe, branch-free default path.
+// optional: value_or() gives the default without an `if`.
 std::int32_t gain = config_lookup("gain").value_or(1);
 
 // std::variant: dispatch with visit (handles every alternative).
@@ -347,7 +335,7 @@ UART_CR::modify(cr_baud_div::mask, cr_baud_div::insert(0u, divisor));
 
 // Or a runtime address / pointer:
 metl::mmio_ptr<std::uint32_t> cr{reinterpret_cast<volatile std::uint32_t*>(0x40013800)};
-std::uint32_t v = cr.read();     // goes through read_once (not elided/reordered)
+std::uint32_t v = cr.read();     // goes through read_once
 cr.write(v | cr_enable::mask);
 
 // Raw primitives, if you don't want a wrapper:
@@ -356,8 +344,12 @@ metl::write_once(reg_ptr, x);
 metl::barrier_full();            // orders device accesses too: DMB SY on ARM, fence iorw,iorw on RISC-V
 ```
 
-All accesses route through `read_once` / `write_once` so the optimizer cannot
-fold, reorder, or eliminate them.
+All accesses route through `read_once` / `write_once`, so the optimizer neither
+drops nor merges them and keeps them in order **with each other**. It may still
+move ordinary memory accesses across them. Before the write that starts a DMA
+transfer, call `metl::barrier_release()`, or the buffer may not be filled yet;
+after reading a "done" flag, call `metl::barrier_acquire()` before you read the
+buffer.
 
 ## A small finite state machine
 
@@ -494,6 +486,7 @@ every 43 s. `tick_extender` widens it into a 64-bit tick that does not wrap
 in any lifetime that matters:
 
 ```cpp
+#include <metl/coro/deadline_scheduler.hpp>
 #include <metl/tick_extender.hpp>
 
 metl::tick_extender<16> ticks;   // irq_lock by default
@@ -524,8 +517,9 @@ for (;;) {
 
 A driver does not want to push bytes one at a time. It wants a **region** — an
 address and a length to hand the peripheral, then one "I moved n bytes" call.
-`ring_buffer` cannot give you that: its elements are deliberately non-contiguous,
-so there is no pointer to hand out. `spsc_byte_ring` exists for exactly this.
+`ring_buffer` cannot give you that: `as_spans()` shows the elements it already
+holds, not its free space, and it is not safe between two contexts.
+`spsc_byte_ring` exists for exactly this.
 
 ```cpp
 #include <metl/spsc_byte_ring.hpp>
@@ -552,22 +546,13 @@ committing/consuming to reach the rest. What *is* guaranteed: **an empty span
 means full (or empty) and nothing else**, so `if (region.empty())` is a correct
 "no room" test.
 
-Three more things before you point DMA at it:
-
-- **No cache maintenance.** If your DMA engine is not coherent with the data
-  cache, invalidate the region before reading what DMA deposited and clean it
-  before DMA transmits what you wrote. The operations are core- and MPU-specific;
-  METL has no portable way to do them and does not pretend to. Maintenance
-  works by cache line, so give the ring the line size as its second argument,
-  `spsc_byte_ring<512, 32>` on a Cortex-M7: then no line the storage covers
-  also holds the ring's indices.
-- **`writable_span()` is a query, not a checkout.** It records nothing, so calling
-  it twice returns the same region. While a transfer is filling it, do not write
-  into it yourself and do not `commit_write` until the transfer reports its count.
-- **`commit_write(n)` is bounded by the span, not by the free space.** Those
-  differ at the seam — 8 bytes free of which 2 are contiguous — and committing 8
-  there would publish six bytes you never wrote. The guard is a `METL_HARDEN`, so
-  it fires even at `METL_HARDENING_NONE`.
+Before you point DMA at it: **METL does no cache maintenance.** If your DMA
+engine is not coherent with the data cache, invalidate the region before reading
+what DMA deposited and clean it before DMA transmits what you wrote. The
+operations are core- and MPU-specific; METL has no portable way to do them.
+Maintenance works by cache line, so give the ring the line size as its second
+argument, `spsc_byte_ring<512, 32>` on a Cortex-M7: then no line the storage
+covers also holds the ring's indices.
 
 If you are copying anyway and there is only one thread, `ring_buffer` is simpler
 and does not make you think about any of this.
@@ -582,6 +567,7 @@ libcs, and returns what *would* have been written rather than what was — or a
 hand-rolled digit loop in every project.
 
 ```cpp
+#include <metl/fixed_string.hpp>
 #include <metl/format.hpp>
 
 char scratch[24];                       // 24 holds any 64-bit value, sign included
@@ -599,14 +585,8 @@ Six functions, in `try_`/asserting pairs like everything else:
 return an **empty span** when the buffer is too small — unambiguous, because a
 number is always at least one character — and leave the buffer untouched.
 
-Four things that are decisions rather than omissions:
+Two things that are decisions rather than omissions:
 
-- **There is no format string, and there will not be one.** A `{}`-parser is code
-  and tables in the image of every target that links it, for an ergonomic gain a
-  few explicit calls already deliver.
-- **The scratch buffer is yours.** A hidden one inside the call would have to be
-  `static` — not reentrant, and this library is used from ISRs — or a stack
-  temporary you cannot size. An explicit `char[24]` is visible and safe anywhere.
 - **The result is not NUL-terminated.** It is a span, and its size is the length.
   Feed it to `fixed_string::try_append(span<const char>)` or write it straight out.
 - **A too-narrow fixed hex width is refused, not truncated.**
@@ -647,24 +627,13 @@ also takes a second span, set to what follows the number even when it is
 `out_of_range`, so one oversized field does not end a list:
 `try_parse_uint<std::uint16_t>(line, line)`.
 
-Five things that are decisions rather than omissions:
+Two things that are decisions rather than omissions:
 
-- **The input is a `span`, never a `const char*`.** METL can bound a span. It
-  cannot bound a `const char*` — the scan ends at the caller's NUL, and wire data
-  has none. The CRC headers and `hash` refuse a `char*` for the same reason;
-  `fixed_string`'s `const char*` overloads say so in their progress guarantees.
-  The parsers avoid the question by not accepting one.
 - **Overflow is reported, never wrapped.** `try_parse_uint<std::uint8_t>` on
   `"256"` is `out_of_range`, not `0`. A parser that wraps turns a corrupt packet
   into a plausible reading.
-- **Whitespace is not skipped and `+` is not accepted.** A field that arrived with
-  a leading space is a framing error, and finding out at the field beats finding
-  out three fields later. `std::from_chars` takes the same position on `+`.
 - **No `0x` prefix**, because `format_hex` writes none. Strip it yourself with
   `text.subspan(2)` if your wire format has one.
-- **No floating point**, for the same reason `format.hpp` has none. Read `21.5` as
-  an integer part and a fraction digit and scale to tenths — the example shows the
-  four lines, and tenths is what the firmware wanted anyway.
 
 The asserting forms (`parse_uint` and friends) are for text **you** produced or
 control — a compile-time table, or something `format_uint` just wrote. Text off a

@@ -15,10 +15,10 @@ one and it is out of scope, however embedded it sounds.
 | # | Invariant | Enforced by |
 |---|---|---|
 | I1 | **No heap.** No `malloc`/`free`/`operator new`/`sbrk` reachable from any public API. | `invariants` CI job (symbol audit) |
-| I2 | **No exceptions, no RTTI.** The library originates no exception: no `throw` of its own, no `dynamic_cast`, no `typeid`. In a build with exceptions on, a user's `T` may still throw; the containers then roll back and rethrow it with `throw;`, so the user's exception propagates and the container stays valid. Those rethrow paths are compiled out under `-fno-exceptions`. | `invariants` CI job + `-fno-exceptions -fno-rtti` builds; the rethrow paths by `host-test` (exceptions on: `throwing_element`, `conformance_throwing`, `arena_throwing_ctor`) |
+| I2 | **No exceptions, no RTTI.** The library originates no exception: no `throw` of its own, no `dynamic_cast`, no `typeid`. In a build with exceptions on, a user's `T` may still throw; the containers then clean up and rethrow it with `throw;`, so the user's exception propagates and the container stays valid, though not always unchanged (each header says what it holds). Those rethrow paths are compiled out under `-fno-exceptions`. | `invariants` CI job + `-fno-exceptions -fno-rtti` builds; the rethrow paths by `host-test` (exceptions on: `throwing_element`, `conformance_throwing`, `arena_throwing_ctor`) |
 | I3 | **Deterministic.** Every public operation has a bounded worst-case execution time — no unbounded loops on data, no unbounded retry, no allocation-shaped latency cliffs. | Review, plus `api-contract` CI job (`check_progress_guarantee.py`) for the *stated* guarantee |
 | — | *(not an invariant, but the same discipline)* **Claims about hardware behaviour are verified by executing on the hardware.** `qemu-conformance` runs the test suite on emulated Cortex-M3, M4 and M7 cores, plus an ARMv6-M build; `irq_lock` is checked against a real SysTick interrupt rather than by reading its own register back. | `qemu-conformance` CI job |
-| I4 | **Header-only, C++17.** No separately compiled TU required; no C++20+ features in public headers. | `host-test`, `cross-syntax` |
+| I4 | **Header-only, C++17.** No separately compiled TU required. Every header compiles as C++17; anything from a later standard is behind a feature test and leaves the C++17 build as it is. | `host-test`, `cross-syntax` |
 | I5 | **Self-contained headers.** Every public header compiles standalone; every public header is reachable from the umbrella (or is explicitly opt-in — see §3, Tier 2). | `header-checks` CI job |
 
 Four of the five are machine-checked. I3 is the one that needs a human to decide
@@ -26,11 +26,9 @@ Four of the five are machine-checked. I3 is the one that needs a human to decide
 
 What a machine can check is whether a human decided at all, and
 `tools/check_progress_guarantee.py` does: every public header must state a
-guarantee, in this vocabulary, in its doc comment. It was added after the
-checklist item below was measured for the first time and found to be honoured by
-10 headers out of 51. The script has an `EXEMPT` list for headers with no
-runtime operation to bound — macros, tag types, compile-time traits — and every
-entry carries its reason.
+guarantee, in this vocabulary, in its doc comment. The script has an `EXEMPT`
+list for headers with no runtime operation to bound — macros, tag types,
+compile-time traits — and every entry carries its reason.
 
 ### I3 in detail — what "deterministic" means here
 
@@ -142,9 +140,7 @@ An experimental type has a tracking issue that states, before the type lands,
 when it is promoted to Tier 0 or 1 and when it is removed. Removing one needs no
 deprecation cycle, only a CHANGELOG entry that gives the reason.
 
-The tier is empty: every type tried here was promoted to Tier 0, and 2.0.0
-removed the headers that gave those types their old `metl::exp` names (#520,
-#524, #527).
+The tier is empty.
 
 What is checked, so the rules above do not rest on review:
 
@@ -176,7 +172,7 @@ the others do not:
 | Host | What only this host checks | Job |
 |---|---|---|
 | Linux x86-64 | GCC and Clang with libstdc++, and every job not named below | most jobs |
-| macOS AArch64 | Apple clang; libc++, which no other job uses; the lock-free tests on a host CPU with a weak memory model | `host-test / macos-26` |
+| macOS AArch64 | Apple clang; the test suite with libc++; the lock-free tests on a host CPU with a weak memory model | `host-test / macos-26` |
 | Windows x86-64 | MSVC with `/WX` in Debug and Release, with the examples; MSVC 19.29, the README's floor | `host-test / windows-2025`, `compiler-floors / msvc-19.29` |
 
 The maintainer tools under `tools/` are a different matter: CI runs them on
@@ -237,41 +233,9 @@ replaced by two harder questions, both of which have to be answered in the PR:
    transfers, and fails loudly if it ever stops doing so.
 
 Everything that *can* have an in-library caller still must have one. The
-compile-time string map remains deferred on exactly that basis. `fixed_bitset` was
-deferred on it too, and that premise was wrong: `handle_pool` keeps one `bool` per
-slot in `active_`, so it has a caller. One bit per slot instead of one byte is not
-a free win, as a packed bit is a read-modify-write, so #336 measures both forms in
-`handle_pool` and tries the type in Tier 2 first, as `metl::exp::bitset`
-(`metl/exp/bitset.hpp`). The measurement settled it the other way: packing the
-flags made every `handle_pool` operation slower (alloc+free 18-33% more
-instructions) to save 7 bits per slot. Six designs were then built
-and measured side by side (#336), after slotmap, generational-arena, Godot's
-`RID_Owner` and SG14's `slot_map`. `handle_pool` now keeps no flag at all: a
-slot's generation is odd while it is live, and a free slot holds its free-list
-link in its own storage, as slotmap does. That is up to 3 bytes per slot less than a
-`bool` flag plus a link array, and fewer instructions per `destroy` and `get`
-(GCC 16, out of line: 23 and 15 against 32 and 18). One host timing is the
-exception and is not explained: clang on arm64 timed alloc+free churn about 25%
-slower, where GCC timed it level. The cost is
-that issued generations step by 2, so a slot repeats after half as many cycles;
-`generation_of()` and every other 1.7.0 behaviour are unchanged. #336 has the
-table, and why the other five were not taken.
-
-The type still has callers elsewhere, found by listing every site that keeps
-per-slot state (#336). `object_pool` keeps a free slot's link in the slot and one
-live bit per slot, so taking a slot no longer scans (#503), and
-`static_unordered_set`/`map` kept a bucket's state in two bits instead of a byte
-(#504; since #699 one live bit per slot). Both are smaller in RAM, which ranks first. `metl::exp::bitset` stayed in
-Tier 2 for 1.8.0 all the same: `find_next_set` landed in the same release, and
-promotion freezes the API for 1.x. **Promoted in 1.9.0** as `metl::bitset`
-(#506): the API has not changed since 1.8.0, the criterion the intrusive lists
-were promoted on. `object_pool` and the unordered containers call `test`, `set`,
-`reset` and `find_next_set`; the rest of the API has no caller in the library.
-The `find_next_set` contract, which the Tier 2 header never stated, is stated
-and the find operations have mutants (#525). `N == 0` and `std` parity (`flip`,
-`~`, `&=`, `operator[]`) can be added later without breaking code, so they wait
-for a caller.
-2.0.0 removed the `metl/exp/bitset.hpp` forwarding header (#527).
+compile-time string map remains deferred on exactly that basis. `bitset` is
+admitted because `object_pool` and the unordered containers use it (#336 has the
+measurements).
 
 ### Green — works on every current CI target, zero policy change
 
@@ -282,14 +246,14 @@ for a caller.
 | cache-line isolation | **Already present.** `optimization.hpp` has `METL_CACHELINE_SIZE`/`METL_CACHELINE_ALIGNED` with its own size per target (`std::hardware_*_interference_size` carries a libstdc++ ABI warning), and `spsc_queue` already puts `head_`, `tail_` and the ring on separate lines. Since 2.0 the size is fixed per target and cannot be predefined: 8 on Cortex-M, which has no coherent multi-core cache to pad against, and 128 on Apple arm64 (#562). No `cacheline_padded<T>` wrapper was needed. |
 | `versioned_handle` + `handle_pool` | **Landed.** See §7. A stale `handle_pool` handle resolves to `nullptr` instead of a recycled slot. |
 | lock policy (`irq_lock` / `null_lock`) + `guarded<T, Lock>` | **Landed**, but *not* retrofitted onto existing types — see below. `spin_lock` deliberately omitted. |
-| `intrusive_list<T, Hook>` / `intrusive_forward_list` | **Landed** in Tier 0 in 1.9.0 (#337), after 1.7.0 and 1.8.0 in Tier 2 as `metl::exp::intrusive_forward_list` and `metl::exp::intrusive_list`. The reason they were not planned still stands: §7 below argues that METL replaced raw-pointer linkage with handles to remove a failure class, since a `handle_pool` slot re-validates a generation on every access, and an *unchecked* intrusive list puts that class straight back. An earlier version of this entry said its rules are not checkable, and that was wrong: the hook records its list, so destroying a linked element, linking it twice and erasing it through another list each stop the program at every hardening level, with a mutant for each. What no hook can check is storage reused without its destructor running; that stays a stated contract. The case a handle-based structure cannot serve, objects that live outside METL storage, ships as examples: drivers registering themselves from several translation units (`examples/driver_registry.cpp`) and timers in two lists at once (`examples/armed_timers.cpp`). **Kept in Tier 2 for 1.7.0**: every criterion is met, but `splice` landed in the same release, and promotion freezes the API for 1.x. **Kept again for 1.8.0** (#337): the API had not changed since 1.7.0, but two days without a change is not evidence that it has settled. The one mismatch the review found, observers without `METL_NODISCARD`, was fixed while the lists could still change, and §9's R6 now checks it (#509). **Promoted in 1.9.0**: 1.8.0 changed no part of the API, the criterion recorded on #337, and the M0 invariant probe now links both lists. The `metl/exp/` headers kept the old names as `using` declarations through 1.x and were removed in 2.0.0 (#520). Conformance stays EXEMPT because the suite's adapters construct and destroy elements, and its std-parity property is checked in each list's own test instead. |
-| `bitset<N>` | **Landed** in Tier 0 in 1.9.0 (#506), after 1.4.0 to 1.8.0 in Tier 2 as `metl::exp::bitset`. Admitted under the caller rule: `object_pool` and the unordered containers use it. See "A note on the caller rule" above for what the measurements settled. |
-| `once_flag` / `try_call_once` | **Landed** in Tier 0 in 1.9.0 (#486), after 1.8.0 in Tier 2 as `metl::exp::once_flag`, after Abseil's `call_once`. **Structural, not speculative**: a function-local static that an interrupt enters mid-construction is built twice under `-fno-threadsafe-statics` and traps in `__cxa_guard_acquire` otherwise, reproduced under QEMU with the picolibc and libsupc++ CI installs. `std::call_once` and Abseil's wait. `guarded<std::optional<T>, irq_lock>` is correct but masks interrupts for the whole construction. **The decision worth recording**: the state change takes a `Lock` policy, `irq_lock` by default, held for one load and one store and never around the initializer, rather than a compare-exchange. A CAS calls `__atomic_*` on ARMv6-M, and the lock form was the smaller on ARMv7-M too (72 B against 78 B, equal prototypes under local clang `-Os`). `once_flag_irq_test` shows both behaviours side by side on a real interrupt: `guarded` holds it off, while `try_call_once` lets it in and it gets false. A blocking `call_once` is not proposed. **Promoted in 1.9.0** on the three criteria recorded on #486: 1.8.0 changed no part of the API; `examples/lazy_driver.cpp` is the in-repo user, a driver calibrated on first use that its own interrupt reaches mid-calibration; and the header no longer says an RTOS build's `__cxa_guard_acquire` waits forever, which was read from libstdc++'s source and never run, so it now names only what QEMU showed. `metl/exp/once_flag.hpp` kept the old names through 1.x and was removed in 2.0.0 (#524). |
+| `intrusive_list<T, Hook>` / `intrusive_forward_list` | **Landed** in Tier 0 in 1.9.0 (#337), after 1.7.0 and 1.8.0 in Tier 2 as `metl::exp::intrusive_forward_list` and `metl::exp::intrusive_list`. The reason they were not planned still stands: §7 below argues that METL replaced raw-pointer linkage with handles to remove a failure class, since a `handle_pool` slot re-validates a generation on every access, and an *unchecked* intrusive list puts that class straight back. Its rules are checked: the hook records its list, so destroying a linked element, linking it twice and erasing it through another list each stop the program at every hardening level, with a mutant for each. What no hook can check is storage reused without its destructor running; that stays a stated contract. The case a handle-based structure cannot serve, objects that live outside METL storage, ships as examples: drivers registering themselves from several translation units (`examples/driver_registry.cpp`) and timers in two lists at once (`examples/armed_timers.cpp`). Conformance stays EXEMPT because the suite's adapters construct and destroy elements, and its std-parity property is checked in each list's own test instead. |
+| `bitset<N>` | **Landed** in Tier 0 in 1.9.0 (#506), after 1.4.0 to 1.8.0 in Tier 2 as `metl::exp::bitset`. Admitted under the caller rule: `object_pool` and the unordered containers use it. #336 has the measurements. |
+| `once_flag` / `try_call_once` | **Landed** in Tier 0 in 1.9.0 (#486), after 1.8.0 in Tier 2 as `metl::exp::once_flag`, after Abseil's `call_once`. **Structural, not speculative**: a function-local static that an interrupt enters mid-construction is built twice under `-fno-threadsafe-statics` and traps in `__cxa_guard_acquire` otherwise, reproduced under QEMU with the picolibc and libsupc++ CI installs. `std::call_once` and Abseil's wait. `guarded<std::optional<T>, irq_lock>` is correct but masks interrupts for the whole construction. **The decision worth recording**: the state change takes a `Lock` policy, `irq_lock` by default, held for one load and one store and never around the initializer, rather than a compare-exchange. A CAS calls `__atomic_*` on ARMv6-M, and the lock form was the smaller on ARMv7-M too (72 B against 78 B, equal prototypes under local clang `-Os`). `once_flag_irq_test` shows both behaviours side by side on a real interrupt: `guarded` holds it off, while `try_call_once` lets it in and it gets false. A blocking `call_once` is not proposed. |
 | `tagged_ptr<T, Bits>` | **Not planned.** Alignment-derived tagging is portable and harmless, but it no longer has a job here: the free-list ABA problem that motivated it is solved better by `versioned_handle` (§7), and "a small tag beside a pointer" is already covered by `std::variant` and `bitfield`. Adding a public type with no user inside the library buys an API-stability commitment and nothing else. Reopen if a concrete caller appears. |
 | `fixed_priority_queue` + `coro::deadline_scheduler` | **Landed.** Admitted under the caller rule, not on novelty: `coro::scheduler` is round-robin, so a task that wants to run in 500 ms is still visited every pass and has to check the clock itself. The scheduler is the queue's in-library caller and shipped in the same PR. I3 is a compile-time bound — push/pop touch `floor(log2(Capacity))` levels — with two things stated rather than assumed: `Compare` must itself be bounded, and `run_due` takes a `max_dispatches` bound because a task may legitimately re-arm at a deadline that is already due. The scheduler's `Tick` is compared with plain `<` and the header refuses to hide a wrapping counter: a signed-difference comparison is not a strict weak ordering over the full range, and a heap needs one, so it would misorder silently instead of failing. |
-| `tick_extender<Bits, Lock>` | **Landed.** Admitted under the caller rule: `coro::deadline_scheduler` refuses a wrapping `Tick` and used to tell every user to widen the counter by hand, and nothing in `include/metl` could. **The decision worth recording**: `now(read)` takes the read *function* and calls it inside the lock, with no `update(raw)` overload. The arithmetic is one line; the bug a library type can remove is a counter value read before an ISR's update and applied after it, which leaves the clock a period ahead for good. Verified against a real SysTick under `qemu-conformance`, with a `null_lock` control that must show the race. **Stated, not checkable**: calls less than one period apart. **Out of scope**: physical accuracy (crystal ppm, drift, NTP/PTP synchronisation). **Deferred**: checked tick-to-unit conversion -- nothing in the library converts units yet. |
+| `tick_extender<Bits, Lock>` | **Landed.** Admitted under the caller rule: `coro::deadline_scheduler` needs a `Tick` that does not wrap and used to tell every user to widen the counter by hand, and nothing in `include/metl` could. **The decision worth recording**: `now(read)` takes the read *function* and calls it inside the lock, with no `update(raw)` overload. The arithmetic is one line; the bug a library type can remove is a counter value read before an ISR's update and applied after it, which leaves the clock a period ahead for good. Verified against a real SysTick under `qemu-conformance`, with a `null_lock` control that must show the race. **Stated, not checkable**: calls less than one period apart. **Out of scope**: physical accuracy (crystal ppm, drift, NTP/PTP synchronisation). **Deferred**: checked tick-to-unit conversion -- nothing in the library converts units yet. |
 | `format.hpp` (bounded int-to-text) | **Landed.** `fixed_string` could hold text but had no way to put a NUMBER in it, so the options were `snprintf` — stdio, allocating on some libcs, and a return value people misread on truncation — or a hand-rolled loop per project. A leaf utility by the note above: the gap is structural (nothing in `include/metl` includes `<charconv>` or `<cstdio>`, and this keeps it that way) and `examples/log_line.cpp` does the real job. **Deliberately not a format-string library**: a `{}`-parser is code and tables in every image that links it, for an ergonomic gain a few explicit calls already give. The caller owns the scratch buffer on purpose — a hidden one would have to be `static` (not reentrant, and this library is used from ISRs) or a stack temporary the caller cannot size. |
-| `parse.hpp` (bounded text-to-int) | **Landed**, and the exact mirror of `format.hpp` — which is what made the caller-rule questions easy to answer. **Structural, not speculative**: nothing in `include/metl` includes `<charconv>` or `<cstdlib>`, so no existing type *can* turn characters back into a number, and `format.hpp` had already made the outbound half a solved problem while the inbound half had none. **Exercised by a real use**: `examples/wire_values.cpp` parses a telemetry line and reaches the hard case on purpose — `256` into a `std::uint8_t` and `-32769` into an `std::int16_t` are refused rather than wrapped, and the example fails loudly if either stops being refused. The input is a `span<const char>` and never a `const char*`: METL cannot bound a NUL scan (see the progress guarantees on `hash`, `fixed_string` and the CRC headers), and wire data has no terminator. **No floating point**, matching `format.hpp` — correct rounding is a table in every image, and firmware reading `21.5` wants tenths. **Constant-evaluable since C++20, not in C++17**, and that is the one place the mirror breaks: `format` returns a `span`, a literal type in every standard, while `parse` returns `metl::expected`, which is literal only since C++20, where its destructor can be `constexpr` (#430; see the note at the top of `parse.hpp`). The arithmetic core is `constexpr`-tested in C++17 too. |
+| `parse.hpp` (bounded text-to-int) | **Landed**, and the exact mirror of `format.hpp` — which is what made the caller-rule questions easy to answer. **Structural, not speculative**: nothing in `include/metl` includes `<charconv>` or calls `strtol`, so no existing type *can* turn characters back into a number, and `format.hpp` had already made the outbound half a solved problem while the inbound half had none. **Exercised by a real use**: `examples/wire_values.cpp` parses a telemetry line and reaches the hard case on purpose — `256` into a `std::uint8_t` and `-32769` into an `std::int16_t` are refused rather than wrapped, and the example fails loudly if either stops being refused. The input is a `span<const char>` and never a `const char*`: METL cannot bound a NUL scan (see the progress guarantees on `hash`, `fixed_string` and the CRC headers), and wire data has no terminator. **No floating point**, matching `format.hpp` — correct rounding is a table in every image, and firmware reading `21.5` wants tenths. **The parsed value is readable in a constant expression only since C++20**; in C++17 only `has_value()` is. That is the one place the mirror breaks (see the note at the top of `parse.hpp`). The arithmetic core is `constexpr`-tested in C++17 too. |
 | `spsc_byte_ring` | **Landed**, and the one entry here that did NOT have an in-library caller — worth recording rather than glossing. The caller rule exists to stop speculative types buying an API-stability commitment for nothing; this is a leaf utility for the driver boundary, which is outside the library by construction, so no METL type will ever call it. What stood in for the rule: `detail/ring_core.hpp` states that a ring's elements are not contiguous, so no existing type can hand a peripheral a pointer and a length — the gap is structural, not speculative — and the PR shipped a driver-shaped example that crosses the seam six times out of eight transfers, so the API is exercised by a real use rather than asserted to be useful. **No DMA-safety claim**: METL has no portable cache-maintenance operation and `qemu-conformance` cannot model DMA coherency, so the header says outright that keeping the cache honest is the driver's job. The type is named for its concurrency contract, not for DMA, so that no one reads a guarantee into the name. |
 | spsc_queue cached-index | **Landed.** Each side caches the other's index and reloads only when its copy says full/empty. Measured 1.7×–4.9× throughput (median ~2.4×) on a 2-thread benchmark, and **zero size cost** — the cached copies fit in padding the cache-line alignment already created. |
 
@@ -388,13 +352,13 @@ Against the alternatives:
 |---|---|---|
 | alignment tagging | 3 (`alignof(Node) == 8`) | portable, but 3 bits is not an ABA counter |
 | upper-bit packing | ~16 | breaks under PAC/MTE/LA57; 64-bit only |
-| **handle** | **16** | **zero assumptions about pointer representation** |
+| **handle** | **16** (15 in `handle_pool`, which issues odd generations only) | **zero assumptions about pointer representation** |
 
 What falls out:
 
 - 32-bit CAS suffices → works on Cortex-M3/M4/M7 and RV32 as-is (M0 uses `irq_lock` regardless).
 - Immune to PAC, MTE, LAM, HWASAN — it never touches a pointer.
-- Generation mismatch catches use-after-free, which hands `intrusive_ptr` a weak reference for free.
+- Generation mismatch catches use-after-free: a stale handle resolves to `nullptr`, which is what a weak reference is for.
 - Half the size → better false-sharing and cache-footprint behaviour.
 
 So `atomic_handle` lands in **Tier 1** and does the job `atomic_tagged_ptr`
@@ -408,12 +372,6 @@ fails; this is what it looks like when it succeeds.
 Every machine-checked claim in this repository is one of these. The table is
 enforced: `tools/check_docs.py` rule **D6** fails the build if a
 `tools/check_*.py` is missing from it, or if it names one that does not exist.
-
-That rule exists because of a specific failure. A written claim that "`.bss`,
-`.data` and the stack are not measured anywhere in this repository" survived for
-three PRs *after* they were — #77 pinned `sizeof`, #79/#80 gated stack depth, #83
-gated `.bss`. Rule D5 was written because a **number** went stale; this was a
-claim about a **gate** going stale, and nothing was checking those.
 
 | Gate | What it measures | Proves it still bites |
 |---|---|---|
@@ -443,11 +401,9 @@ claim about a **gate** going stale, and nothing was checking those.
 | [`check_provenance.py`](../tools/check_provenance.py) | that a commit on `main` is released only when every `ci.yml` job passed on its exact tree: on the pull request that put the tree there (same repository, the tested tree recorded by `ci-gate`, a documentation-only change chained to a parent that passed), or else in full on the push (#431); and `main-gate`'s verdict over `main.yml` | `--self-test` |
 | [`check_ci_gate.py`](../tools/check_ci_gate.py) | G1–G11. G1–G8: that every gate above can actually stop a merge — each `ci.yml` job is inside the `ci-gate` fan-in, whose verdict is run against synthetic results and must fail on a failed, skipped or cancelled job, and each context in `.github/required-checks.txt` still reports on a pull request — and that `main.yml`'s `main-gate`, which the release gate reads, fans in every `main.yml` job; G9: that every `cmake --build` in a workflow or a tool CI runs names a job count, since a bare `-j` started 118 compiles on a 4-core runner and got CodeQL's runner shut down on main; G10: that every `pip install` in a workflow passes `--require-hashes`, which Scorecard otherwise reports only after the merge; G11: that every job running apt or ccache-action first checks the runner's Ubuntu apt source (`.github/actions/apt-sources`), which some runner images ship empty | `--self-test` |
 
-`check_ci_gate.py` is last for a reason: it is the gate on the gates. Every
-other row in this table was **advisory at the merge boundary** until 2026-08-25,
-because `main` carried no `required_status_checks` at all. The required
-contexts are listed in `.github/required-checks.txt`, and `ci-gate` is the only
-one of them from `ci.yml`. The only way `ci-gate` stops meaning "every `ci.yml`
+`check_ci_gate.py` is last for a reason: it is the gate on the gates. The
+required contexts are listed in `.github/required-checks.txt`, and `ci-gate` is
+the only one of them from `ci.yml`. The only way `ci-gate` stops meaning "every `ci.yml`
 job passed" is a job left out of its `needs:`, which is what G1 refuses. The two
 sharp edges are written down in the checker: a matrix-derived name cannot be
 required (editing the matrix would leave the branch pending forever), and a
@@ -473,7 +429,7 @@ Two design notes worth preserving:
 `operator new` so it references an undefined symbol — depends on `--gc-sections`
 behaviour and gives different answers under GNU ld, lld, and IAR. Reading the
 final symbol table is linker-agnostic, produces a readable error, and proves
-I1, I2, and I3's exception half in one pass.
+I1 and both halves of I2 (exceptions and RTTI) in one pass.
 
 **Why the probe cannot be an existing example.** A single `printf` sinks the
 gate: newlib's `vfprintf` uses `malloc` for internal buffering. The probe must
@@ -553,12 +509,8 @@ forms:
 | `X(...)` | Treats it as a precondition violation: asserts and aborts. |
 | `try_X(...)` | Reports it by return value and leaves the container **unchanged**. |
 
-Three plain names were older than this rule and reported "full" instead of
-asserting. In 2.0 each asserts, and its `try_` twin reports:
-`event_dispatcher::subscribe` returns the `listener_id` and `try_subscribe` an
-`optional` of one ([#155](https://github.com/hawk90/metl/issues/155));
-`arena_allocator::allocate` and `monotonic_buffer::allocate` assert, and
-`try_allocate` returns null ([#165](https://github.com/hawk90/metl/issues/165)).
+`spsc_queue` and `mpmc_queue` have only the `try_` form: whether they are full
+depends on another context, so it is never a caller's bug.
 
 One `try_` form does not keep the "unchanged" half:
 `mpmc_queue::try_emplace` with exceptions enabled and a `T`
@@ -603,11 +555,6 @@ way ([#162](https://github.com/hawk90/metl/issues/162)):
 `find_value` and `contains` are the forms that cost nothing on Cortex-M. A
 comparison with `end()` has to load the size.
 
-This rule was added after `flat_map::insert_or_assign` was found returning a
-`bool` that meant *did it fit*, while `std::map::insert_or_assign`'s bool means
-*was it inserted rather than assigned*. Borrowing a standard name and changing
-what its result means is the "silent surprise" the design principles forbid.
-
 ### R3 — nodiscard
 
 Every `try_X` is `METL_NODISCARD`. Dropping the result is the exact bug the pair
@@ -642,17 +589,12 @@ Underflow gets a `try_` form only where a pre-check is unavailable or unsafe —
 that is, on the concurrent queues (`spsc_queue`, `mpmc_queue`), where
 `if (!q.empty()) q.pop();` is a race. On a single-threaded container
 `if (!v.empty()) v.pop_back();` is already exact, so no underflow twin is added.
-2.0 removed the two that predated this rule: `static_message_queue`, whose
-`try_pop(T&)` sat on a queue that is not concurrent (use
-`guarded<fixed_queue<T, N>, irq_lock>`), and `fixed_string::try_pop_back` (#662).
 
 ### R6 — observers are `[[nodiscard]]`
 
 `empty()`, `size()`, `capacity()`, `front()`, `back()`, `data()`, the iterator
 accessors and a hook's `is_linked()` do nothing but return, so each is
-`METL_NODISCARD`. The intrusive lists shipped in 1.7.0 without it and no rule
-noticed: adding it after a type is frozen warns at existing call sites, so it is
-checked before then.
+`METL_NODISCARD`.
 
 ### R7 — what a `try_` form returns
 
@@ -665,6 +607,7 @@ know *why* it failed:
 | nothing (a push, an assign, a resize) | `bool` | `false` |
 | an object in storage METL hands out | `T*` | `nullptr` |
 | a slot in a `handle_pool` | the handle | an invalid handle |
+| an id (`event_dispatcher::try_subscribe`) | `optional<listener_id>` | `nullopt` |
 | text it wrote (`try_format_*`) | `span<char>` | an empty span |
 | a value from input that can be wrong in several ways (`try_parse_*`) | `expected<parsed<T>, parse_error>` | the reason |
 
@@ -685,10 +628,3 @@ forward-iterator constraint in R1 is proved by compiling
 single-pass arm to fail, the same shape as the `handle-atomics` capability gate.
 
 R1's "both forms exist" half needs a human and is on the §4 checklist.
-
-**Why any of this is a gate rather than a review item:** review had already
-looked at every one of these. 22 of the 55 `try_*` entry points shipped without
-`METL_NODISCARD`, and the boundary followed *when each header was written* rather
-than any principle — `fixed_vector::try_push_back(x);` compiled silently while
-`fixed_queue::try_push(x);` warned, the same idiom with opposite safety in the
-same library.

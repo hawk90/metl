@@ -9,15 +9,16 @@ memory-corruption path is treated as a security issue.
 
 ## Supported versions
 
-metl follows Semantic Versioning from 1.0.0 and ships from a single line of
-development: security fixes land on `main` and in the next release of the
-current major version.
+metl ships from a single line of development, which is 2.0: security fixes land
+on `main` and in the next 2.x release. Until 2.0.0 is out, that is the next
+pre-release.
 
 | Version          | Supported                                    |
 | ---------------- | -------------------------------------------- |
 | `main` (HEAD)    | ✅ Yes — fixes land here first               |
-| latest `1.x`     | ✅ Yes                                       |
-| `0.1.0-alpha*`   | ❌ No — pre-releases; please upgrade to 1.x  |
+| latest `2.x`     | ✅ Yes — a pre-release until 2.0.0 is out     |
+| older `2.x`      | ❌ No — upgrade to the latest                |
+| `1.x` and `0.x`  | ❌ No — upgrade to 2.x                       |
 
 Because metl is header-only, "patching" is upgrading the vendored headers; there
 are no binary artifacts to rebuild or redistribute.
@@ -56,13 +57,14 @@ We credit reporters in the advisory and changelog unless you ask otherwise.
 
 metl deliberately uses **assert-based preconditions**. By design, violating a
 documented precondition — pushing past a fixed capacity, popping an empty
-container, indexing out of range — triggers `METL_ASSERT`, whose default handler
-is `[[noreturn]]` and calls `std::abort()`. This is *contractually correct*
-fail-fast behavior, not a vulnerability: it turns a programming error into an
-immediate, well-defined abort rather than silent corruption.
-Building with `METL_HARDENING=METL_HARDENING_NONE` compiles `METL_ASSERT` out,
-and a violated precondition is then undefined behaviour; only the `METL_HARDEN`
-guards against out-of-bounds writes stay on (see `include/metl/config.hpp`).
+container, indexing out of range — fails a check. The default handler calls
+`std::abort()`, and the program stops even if your own handler returns. This is
+*contractually correct* fail-fast behavior, not a vulnerability: it turns a
+programming error into an immediate, well-defined abort rather than silent
+corruption. Building with `METL_HARDENING=METL_HARDENING_NONE` compiles
+`METL_ASSERT` out, and breaking a precondition it checked is then undefined
+behaviour. The `METL_HARDEN` checks stay on at every level;
+`include/metl/config.hpp` lists what they cover.
 
 Accordingly:
 
@@ -111,13 +113,13 @@ that is what everything else in this document and in CI is for.
   like every major — wait for approval on the dependency dashboard. Security
   alerts arrive whenever they are published. `renovate.json` is the source of
   truth.
-- **CodeQL** runs on every push and PR, and weekly so a newly published query
-  finds the code without waiting for a commit. A release tag is refused while
-  CodeQL reports an open alert on the tagged commit (`tools/release_gate.py`).
+- **CodeQL** runs on every push to `main`, on every PR that changes more than
+  Markdown, and weekly so a newly published query finds the code without
+  waiting for a commit. A release tag is refused while CodeQL reports an open
+  alert on the tagged commit (`tools/release_gate.py`).
 - **OpenSSF Scorecard** runs weekly against this repository. Its results go to
   the Security tab and are **not published** to the public OpenSSF API; the
-  `scorecard.yml` header explains what the score is and is not good for, and
-  which of its checks are wrong for a header-only library.
+  `scorecard.yml` header explains what the score is and is not good for.
 
 ## Continuous fuzzing
 
@@ -125,20 +127,20 @@ metl is continuously exercised for memory safety:
 
 - **In-repo fuzz smoke** — the `fuzz-smoke` CI job builds the libFuzzer
   harnesses under `fuzz/` with `-fsanitize=fuzzer,address,undefined` and runs
-  each on every pull request and nightly. The harnesses drive the containers with **contract-
-  valid operation streams only**, so any ASan/UBSan finding is a real defect.
+  each nightly and on every pull request that changes more than Markdown. The
+  harnesses drive the containers with **contract-valid operation streams only**,
+  so any ASan/UBSan finding is a real defect.
 - **ClusterFuzzLite** — `.clusterfuzzlite/` plus the `cflite-*` workflows run
   the OSS-Fuzz toolchain directly in GitHub Actions: per-PR fuzzing of the code
   a change touches, a nightly batch run that grows a corpus so the PR runs start
   warm, and a daily cron that prunes that corpus and measures what the harnesses
-  actually reach. All of them **block**; none did until 2026-08-22, and the
-  nightly run had been discarding its corpus for its entire history.
-- **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is that
-  a project "must have a significant user base and/or be critical to the global
-  IT infrastructure". METL has only just reached 1.0 and has no known dependents, so it does not
-  meet that bar, and the honest thing is to say so rather than leave it on a
-  list as if it were queued. The build wiring is ready and is exercised on every
-  PR; the project is not. Revisit when there are users to point at.
+  actually reach. All of them **block**.
+- **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is
+  that a project "must have a significant user base and/or be critical to the
+  global IT infrastructure". METL has no known dependents, so it does not meet
+  that bar, and the honest thing is to say so rather than leave it on a list as
+  if it were queued. The build wiring is ready and is exercised on every PR;
+  the project is not. Revisit when there are users to point at.
 
 You can run the harnesses locally with a libFuzzer-capable Clang:
 
