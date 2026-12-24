@@ -64,7 +64,9 @@ class event_dispatcher<R(Args...), Capacity> {
   ///
   /// Only the dispatcher makes a valid one. A default-constructed id is the
   /// invalid id, which no listener has and `unsubscribe` ignores. Ids compare
-  /// with `==` and `!=` and carry nothing else.
+  /// with `==` and `!=` and carry nothing else. An id means something only to the
+  /// dispatcher that returned it: each numbers its listeners from 1, so another
+  /// dispatcher may remove its own listener with the same number.
   class listener_id {
    public:
     constexpr listener_id() noexcept = default;
@@ -182,7 +184,9 @@ class event_dispatcher<R(Args...), Capacity> {
   METL_NODISCARD bool empty() const noexcept { return size() == 0; }
 
   /// @brief Invokes every active listener with the given arguments.
-  /// @note Listeners are called in slot order; any return values are discarded.
+  /// @note Listeners are called in slot order, not subscription order: a new
+  ///       listener takes the first free slot, so it may be called before older
+  ///       ones. Any return values are discarded.
   /// @note A listener may subscribe and unsubscribe, on this dispatcher too.
   ///       The event goes to the listeners subscribed when `dispatch` began
   ///       that are still subscribed when their turn comes: one subscribed
@@ -204,8 +208,8 @@ class event_dispatcher<R(Args...), Capacity> {
 
  private:
   // No separate `active` flag: id 0 is never issued, so it marks a free slot.
-  // That keeps a slot at id + delegate (16 B on ARM32, as before the ids went
-  // 64-bit) instead of paying 8-byte-alignment padding after a bool.
+  // That keeps a slot at id + delegate (16 B on ARM32) instead of paying
+  // 8-byte-alignment padding after a bool.
   struct slot {
     listener_id id;
     delegate_type listener;

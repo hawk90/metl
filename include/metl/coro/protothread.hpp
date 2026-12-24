@@ -74,6 +74,8 @@ class protothread {
   /// @brief Whether the task has finished. @return true once the body ran to end.
   METL_NODISCARD bool is_done() const noexcept { return pt_line_ < 0; }
   /// @brief Restart the task from the beginning on the next `run()`.
+  /// @note Not from inside `run()`: the next yield overwrites it. Use
+  ///       `METL_PT_RESTART()` there.
   void reset() noexcept { pt_line_ = 0; }
 
  protected:
@@ -115,7 +117,10 @@ METL_DETAIL_ABI_END
     case __LINE__:;            \
   } while (0)
 
-/// @brief Suspend and resume repeatedly until `cond` becomes true, then continue.
+/// @brief Continue at once if `cond` is true; otherwise suspend, and test it again
+///        on each `run()`.
+/// @note It does not yield when `cond` already holds. A loop that may find it true
+///       every time needs a `METL_PT_YIELD()` too.
 #define METL_PT_WAIT_UNTIL(cond) \
   do {                           \
     this->pt_line_ = __LINE__;   \
@@ -126,7 +131,7 @@ METL_DETAIL_ABI_END
       }                          \
   } while (0)
 
-/// @brief Suspend and resume repeatedly while `cond` stays true, then continue.
+/// @brief `METL_PT_WAIT_UNTIL` with the condition negated: waits while `cond` is true.
 #define METL_PT_WAIT_WHILE(cond) METL_PT_WAIT_UNTIL(!(cond))
 
 /// @brief Restart the body from the beginning and yield (keeps the task running).

@@ -50,9 +50,9 @@ enum class step_result : unsigned char {
 /// in storage the caller manages with `::new (p) T`. It is never deleted
 /// through a pointer and never made by a plain `new`: neither `delete p` or
 /// `delete[] p` on a `stepper*` or a derived pointer nor `new T` or `new T[n]`
-/// compiles (GCC also rejects an unqualified placement `new (p) T`; write
-/// `::new`). That keeps the global
-/// `operator delete` (and on newlib, `malloc`) out of the image, which the virtual destructor's deleting form
+/// compiles. An unqualified placement `new (p) T` does not either; write
+/// `::new (p) T`. That keeps the global `operator delete` (and on newlib,
+/// `malloc`) out of the image, which the virtual destructor's deleting form
 /// would otherwise link once the vtable is used.
 class stepper {
  public:
@@ -89,6 +89,7 @@ class stepper {
   }
 
   /// @brief Mark the task unfinished and reset derived state via `on_reset()`.
+  /// @note Not from inside `step()`: the result `step()` returns overwrites the reset.
   void reset() noexcept {
     state_ = step_result::yield;
     on_reset();

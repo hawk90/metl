@@ -34,6 +34,8 @@ class function_ref;
 /// @warning Rvalue callables are rejected — the rvalue-binding constructor is
 ///          deleted to prevent dangling references to temporaries. Bind only to
 ///          lvalues that outlive the function_ref. Function pointers are exempt.
+/// @note Assignment is not atomic: mask an interrupt that may call this
+///       function_ref while assigning to it.
 template <typename R, typename... Args>
 class function_ref<R(Args...)> {
  public:
@@ -51,8 +53,8 @@ class function_ref<R(Args...)> {
   /// @brief Binds a function pointer of another signature that is callable as
   ///        this one, such as `int (*)(long)` for `function_ref<int(int)>`.
   /// @param function Non-null function pointer to reference.
-  /// @note A lambda with that signature binds, and so does `fixed_function`;
-  ///       a plain function did not (#316).
+  /// @note A lambda of that signature binds too, and `fixed_function` accepts
+  ///       both (#316).
   template <
       typename Fp,
       typename = std::enable_if_t<std::is_pointer_v<Fp> && std::is_function_v<std::remove_pointer_t<Fp>> &&
@@ -124,7 +126,7 @@ class function_ref<R(Args...)> {
 
   /// @brief Invokes the referenced callable.
   /// @pre A callable must be bound (has_value() is true); invoking an empty
-  ///      function_ref asserts.
+  ///      function_ref aborts at every hardening level.
   R operator()(Args... args) const {
     METL_HARDEN(callback_ != nullptr);
     return callback_(storage_, std::forward<Args>(args)...);
@@ -132,15 +134,17 @@ class function_ref<R(Args...)> {
 
  private:
   // Two-pointer layout à la std::function_ref (P0792): a single word holding
-  // EITHER the bound object's address OR a free-function pointer, plus the
-  // thunk. The thunk selects the active union member per binding kind, so the
-  // two cases never share storage and no dead slot is threaded through calls.
+  // EITHER the bound object's address OR a function pointer (of the exact
+  // signature, or a converted one), plus the thunk. The thunk selects the
+  // active union member per binding kind, so the cases never share storage and no dead slot is threaded
+  // through calls.
   //
   // A union (not a shared `void*`) is required: casting between an object
   // `void*` and a function-pointer type is not portable. The active member is
   // always read back through the SAME member it was written through
-  // (invoke_function reads `function`, invoke_object reads `object`), so this
-  // is well-defined — no cross-member type punning.
+  // (invoke_function reads `function`, invoke_converted reads `converted`,
+  // invoke_object reads `object`), so this is well-defined — no cross-member
+  // type punning.
   // `void (*)()` is the conventional "any function" pointer: the compilers do
   // not warn on a cast to or from it, as they do between two other signatures.
   using generic_function = void (*)();

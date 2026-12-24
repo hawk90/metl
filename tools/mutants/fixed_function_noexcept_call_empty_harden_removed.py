@@ -13,7 +13,7 @@ MUTANT = {
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const noexcept {
     METL_HARDEN(this->ops_ != nullptr);""",
     "new": """  fixed_function& operator=(F&& function) {
@@ -22,6 +22,6 @@ MUTANT = {
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const noexcept {""",
 }
