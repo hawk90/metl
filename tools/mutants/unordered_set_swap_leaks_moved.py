@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::static_unordered_set swap (#348)
 MUTANT = {
     "name": "unordered_set_swap_leaks_moved",
     "file": "include/metl/static_unordered_set.hpp",

@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::expected (#374)
 MUTANT = {
     "name": "expected_commit_error_skips_switching",
     "file": "include/metl/expected.hpp",

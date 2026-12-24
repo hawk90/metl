@@ -1,23 +1,11 @@
 #!/usr/bin/env python3
 """Instruction-count ratchet for the micro-benchmarks.
 
-WHY THIS EXISTS. `.github/workflows/ci.yml` used to say of `bench-smoke`:
-
-    Deliberately asserts nothing. A wall-clock threshold on a shared runner
-    either fires spuriously or never fires.
-
-That was correct, and it is an argument about TIME. It had quietly been taken to
-cover performance as a whole, and so six `perf(...)` commits shipped with no
-gate on any of them -- including #18, whose entire subject line is "reclaim
-tombstones in place to BOUND LOOKUP LATENCY". The bound it exists to establish
-had never been measured. (#699 later removed the tombstones.)
-
 An instruction count is not a time. Given the same binary, cachegrind returns
 the same number on a loaded runner, an idle one, and a laptop: it counts
-instructions the program executed, not seconds the machine took. Every objection
-in the paragraph above dissolves, and what is left is a number with the same
-character as `.text` in tools/check_size.py -- a deterministic function of the
-source and the toolchain.
+instructions the program executed, not seconds the machine took. So it is a
+number with the same character as `.text` in tools/check_size.py -- a
+deterministic function of the source and the toolchain.
 
 WHAT IT DOES NOT COVER, said plainly: this runs on the x86 CI host, so it gates
 the ALGORITHM, not Cortex-M code generation. A regression that is real on ARM and
@@ -65,75 +53,21 @@ import tempfile
 # Instructions executed, per benchmark, with the process baseline subtracted.
 # Keyed "<binary>::<benchmark name>".
 #
-# This table started empty on purpose, as check_size.py's and check_stack.py's
-# did. The numbers are measured by the CI job with --report and written down in a
-# follow-up commit. A local figure from a different libc and a different
-# compiler is not the same measurement.
-#
 # A budget goes DOWN with the change that makes the benchmark cheaper: a count
-# under it by more than the tolerance fails. It goes UP only when the commit
-# says what got more expensive and why.
-# Re-measured by the `bench-smoke` job on PR #131 (the ubuntu-26.04 move, GCC
-# 13 -> 15), run 37311956880, at --iterations 5000: every entry moved with the
-# compiler, not with the library. First measured on PR #81, run 32612187131. Two CI runs of the same source agreed to within 28
-# instructions on every entry -- at most 0.06%, and on the larger ones exactly
-# zero. That is where TOLERANCE_FRACTION's headroom comes from: it is ~80x the
-# observed run-to-run spread, and still 1/20th of the smallest regression this
-# gate exists to catch.
+# under it by more than the tolerance fails. It goes UP only with what got more
+# expensive, and why, in the commit message.
 #
-# object_pool, raised for N=4 and lowered for the rest by #503 (run on that PR):
-# a slot now comes off a free list kept in freed slots instead of a scan of the
-# occupancy flags, so alloc+free is constant at every capacity. The constant is
-# a little larger than a scan of four slots (155k -> 195k at N=4) and far
-# smaller than a scan of 64 or 1024 (597k -> 224k, 4.02M -> 268k). Taken
-# deliberately: the pool also gets smaller in RAM, which ranks first (#336).
+# Two CI runs of the same source agreed to within 28 instructions on every entry
+# -- at most 0.06%, and on the larger ones exactly zero. That is where
+# TOLERANCE_FRACTION's headroom comes from: it is ~80x the observed run-to-run
+# spread.
 #
-# static_unordered_map find, raised by #504 (run on that PR): a bucket's state is
-# two bits in two bitsets instead of a byte, so reading it costs a shift and a
-# mask per bitset. Taken deliberately for 6 bits of RAM per bucket, since RAM
-# ranks above instructions (#336).
-#
-# Lowered from the nightly on e5e2d972b (runs 40125887826 and 40227568570,
-# identical counts), which had stood above main since the change that made each
-# one cheaper: ring_buffer<64> push_overwrite since #215 (50,304 -> 30,298),
-# handle_pool since #499 (alloc+free 195,287 / 182,195 / 216,438 -> 115,292 /
-# 132,472 / 169,757 at N = 4 / 64 / 1024; get() 50,636 -> 40,950). Only a note
-# asked for it then. A count under the budget by more than the tolerance now
-# fails, so the change that makes a benchmark cheaper records the new budget.
-#
-# Raised by #642 (PR #668), which makes handle_pool's free list FIFO: each free
-# now ends the list at the freed slot, links the old tail to it and moves the
-# tail, where LIFO wrote one link. alloc+free went 115,292 / 132,472 / 169,757
-# -> 195,315 / 192,571 / 231,798 at N = 4 / 64 / 1024, that is +16 / +12 / +12.4
-# instructions per destroy+emplace cycle: the same at every capacity, so O(1)
-# extra work, not a change of complexity class. It buys a stale handle needing
-# Capacity times as many cycles to alias.
-#
-# Lowered by #271 (PR #695, run 43711644545): object_pool and handle_pool are
-# trivially destructible when T is, and each benchmark's pool of std::uint32_t
-# is full when it goes out of scope, so the clear() over every slot is gone.
-# At N = 1024: object_pool 268,212 -> 248,748, handle_pool 231,798 -> 216,436
-# (about 19 and 15 instructions a slot). At N = 4 and 64 the saving is inside
-# the tolerance.
-#
-# Raised by PR #700 (its bench-smoke run): fill + clear and push_overwrite now
-# escape their container first, so the compiler can no longer drop the element
-# stores as dead. fill + clear went 1,150,301 -> 3,250,299 (230 -> 650 an
-# iteration, about 10 a push_back), push_overwrite 30,298 -> 70,237 (6 -> 14).
-# The old counts were bookkeeping with some or all of the element stores
-# removed; the library code did not change.
-#
-# Raised by #745 (PR #767, its bench-smoke run): object_pool marks a slot live
-# only after T's constructor returns, so a clear() from that constructor passes
-# the slot by. alloc+free went 195,274 / 223,548 / 248,748 -> 205,283 /
-# 237,476 / 262,750 at N = 4 / 64 / 1024: +2.0 / +2.8 / +2.8 instructions per
-# destroy+emplace cycle, the same at every capacity. In the x86-64 clang -O3
-# object the churn function goes from 110 to 119 instructions; #746 does not
-# change it.
-#
-# Lowered by #699 (PR #825, its bench-smoke run): the unordered map finds a key
-# through a chain of slot numbers instead of probing. hit 241,142 -> 195,569,
-# miss 282,659 -> 190,969.
+# object_pool: a free list kept in freed slots, so alloc+free does the same work
+# at every capacity; a slot is marked live after T's constructor returns (#745).
+# handle_pool: the free list is FIFO, so a stale handle needs Capacity times as
+# many cycles to alias (#642).
+# fill + clear and push_overwrite escape their container first, so the compiler
+# cannot drop the element stores as dead.
 BUDGETS = {
     "metl_bench_containers::crc32 over 1 KiB": 58_915_533,
     "metl_bench_containers::fixed_vector<64> fill + clear": 3_250_299,

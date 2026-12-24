@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# coro::stepper (#780)
 MUTANT = {
     "name": "stepper_polls_after_error",
     "file": "include/metl/coro/stepper.hpp",

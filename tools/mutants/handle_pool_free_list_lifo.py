@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::handle_pool (#642)
 MUTANT = {
     "name": "handle_pool_free_list_lifo",
     "file": "include/metl/handle_pool.hpp",

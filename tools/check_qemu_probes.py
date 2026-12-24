@@ -74,20 +74,10 @@ RUN_TIMEOUT_SECONDS = 30
 TRACE_TIMEOUT_SECONDS = 180
 
 # Runtime stack high-water mark in bytes, per CPU, without and with LTO.
-# First measured by the `invariants` job on PR #420 (QEMU 10.2.1,
-# arm-none-eabi-g++ 14.2.1); a budget goes DOWN with the change that shrinks the
-# figure (a figure under it by more than the tolerance fails), and UP only with
-# the commit saying what grew and why.
-#
-# Raised in #583 to main's measurement at d57b075c4 (run 41336501223). Bisected
-# over main's CI runs, the growth came from two commits that both change the
-# unordered map the probe churns: #504 (a bucket's state in two bits) took
-# cortex-m3 from 104 to 120 without LTO and from 120 to 152 with it, and #507
-# (write only the changed bit during a rebuild) took it from 120 to 144. Both
-# stayed inside the tolerance, so neither failed.
-#
-# Lowered by #699 to PR #825's measurement: the unordered map's in-place rebuild,
-# the deepest call until then, is gone.
+# A budget goes DOWN with the change that shrinks the figure (a figure under it by
+# more than the tolerance fails), and UP only with what grew, and why, in the
+# commit message. The current values date from #699, which removed the unordered
+# map's in-place rebuild, the deepest call until then.
 STACK_BUDGETS = {
     "cortex-m0": {"no-lto": 112, "lto": 88},
     "cortex-m3": {"no-lto": 104, "lto": 72},
@@ -116,66 +106,14 @@ STACK_TOLERANCE_BYTES = 64
 # #420, marks 112 -> 1136 and 104 -> 1116), with nothing wrong with the paint.
 CANARY_BYTES = 1024
 
-# Guest instructions per region, per CPU, from the build without LTO. Measured
-# by the same run as STACK_BUDGETS. M3, M4 and M7 agree except in
-# spsc_byte_ring_write_read, where the M3 build executed 512 more (7052 against
-# 6540); the source is the same and only -mcpu differs. Not yet investigated.
-# The scheduler and intrusive_scheduler regions (#337) were measured by the
-# invariants run of PR #484, on the same toolchain and QEMU; the
-# intrusive_scheduler_run_once ones again by PR #487's, after its round's cursor
-# moved to intrusive_list::splice. mpmc_queue_push_pop rose 3914 -> 4681 with
-# #290's use-before-construction check: this probe builds without NDEBUG, so at
-# METL_HARDENING_DEBUG every push and pop calls it (one relaxed load and a
-# compare, ~6 instructions over 128 operations); with NDEBUG the region's code
-# is byte-identical to before (172 B on cortex-m4, ARM GCC). Back to 3914 with
-# #168 (PR #672, run 42013825474, M3/M4/M7): the default level is FAST whether
-# or not NDEBUG is defined, so the probe no longer runs that METL_DASSERT.
-# Cortex-M0 spsc_byte_ring_write_read fell 8566 -> 8054 with #562 (PR #676,
-# run of 0cc5178b8): the ring's storage is now aligned to 8, not 64, on M
-# profile, and the M3, M4 and M7 counts did not move.
-# flat_map_insert_find fell on every core with #318 (PR #709, run
-# 43784939235), whose empty comparator no longer takes a member of its own:
-# about 6.5% on Cortex-M0 and 1% on the others. The table below holds the
-# measurements. The code was not disassembled.
-# The scheduler_* regions rose with #593 (merged 2026-11-02, bisected over
-# main's runs: 44,842 at d57b075c4 and the same count as now at 950f8b819 on
-# Cortex-M0's attach_detach_4), whose null-poll METL_HARDEN runs on every
-# attach. They are recorded here at main's count from run 43776531930.
-# flat_map_lookup_walk and static_unordered_map_lookup_walk came with PR #721:
-# the lookup forms that build an iterator, and a walk, which no region timed
-# before. static_unordered_map_lookup_walk is from that PR's run 45305448270,
-# flat_map_lookup_walk from run 45306859201, after it got a map type of its own.
-# #162 (PR #723, run 45345915840): flat_map::try_emplace returns
-# pair<iterator, bool>. Same code size in both flat_map regions; GCC 14 lays
-# the blocks out differently. On M3, M4 and M7 the "inserted" exit moves out of
-# the fall-through path and takes one more branch back to the loop per insert:
-# +64 in flat_map_insert_find (31918 -> 31982) and flat_map_lookup_walk
-# (17769 -> 17833), each 64 inserts. On Cortex-M0 the new layout drops a stack
-# store and reload from the insert path: flat_map_insert_find 35326 -> 35200.
-# Disassembled with ARM GCC 14.2.rel1.
-# #722 (PR #735, run 48705781580): the key is const, so insert shifts by
-# construct-then-destroy instead of move-assignment. Each shifted element costs
-# 6 instructions on M3, M4 and M7 (10 before): flat_map_insert_find
-# 31982 -> 24167, over 2016 shifts. On Cortex-M0 the loop counter lands in ip,
-# which Thumb-1 can only decrement through a low register: 12 per element (11
-# before), 35200 -> 37020. A pointer-walking loop spilled to the stack (14) and
-# was not taken. flat_map_lookup_walk, whose inserts all append, fell too:
-# 17833 -> 17641, and 19561 -> 19304 on Cortex-M0 (not disassembled).
-# Disassembled with ARM GCC 14.2.rel1.
-# #743 (PR #766, run 48909931929): a round records the task it is polling, and
-# skips one an outer round is polling when it runs nested. Each polled task
-# adds a test of the outer round and a store of the task (cmp, beq, str in the
-# M4 disassembly); the counts rose by 4 per task per round on every core:
-# scheduler_run_once_4 18670 -> 19758 and _16 119578 -> 123738 on M3, M4 and
-# M7, 24523 -> 25675 and 159719 -> 163815 on Cortex-M0, over 64 rounds.
-# Disassembled with ARM GCC 14.2.rel1.
-# #801 (PR #804): static_unordered_map::clear() no longer writes the state of a
-# slot that holds nothing. static_unordered_map_lookup_walk 42677 -> 41019 on
-# M3, M4 and M7 and 57215 -> 54857 on Cortex-M0. Not disassembled.
-# #699 (PR #825): static_unordered_map finds a key through a chain of slot
-# numbers, and its walk scans Capacity live bits, not twice as many.
-# static_unordered_map_lookup_walk 41019 -> 17882 on M3, M4 and M7 and
-# 54857 -> 25615 on Cortex-M0.
+# Guest instructions per region, per CPU, from the build without LTO. M3, M4 and
+# M7 agree except in spsc_byte_ring_write_read, where the M3 build executed 512
+# more (7052 against 6540); the source is the same and only -mcpu differs. Not yet
+# investigated.
+# flat_map_insert_find: the key is const, so an insert shifts by construct-then-
+# destroy, 6 instructions per element on M3, M4 and M7. On Cortex-M0 it is 12: the
+# loop counter lands in ip, which Thumb-1 can only decrement through a low
+# register. A pointer-walking loop spilled to the stack (14) and was not taken.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
     "fixed_vector_fill_clear": 1620,
@@ -220,12 +158,9 @@ INSTRUCTION_BUDGETS = {
 }
 
 # QEMU's count is exact for a given binary, so a budget is the count itself, in
-# both directions, as check_size.py's are (#587). A 5% band let #593's null
-# check (one METL_HARDEN in each scheduler's attach) raise the scheduler regions
-# by up to 1.7% on 2026-11-02 with no failure; every main run since measured
-# the same counts, and the budgets stayed at the old ones until PR #710. A
-# toolchain update that moves a count now fails, and the commit that takes the
-# update records the new counts.
+# both directions, as check_size.py's are (#587). A 5% band let a 1.7% rise in
+# the scheduler regions pass (#593). A toolchain update that moves a count
+# fails, and the commit that takes the update records the new counts.
 INSTRUCTION_TOLERANCE_FRACTION = 0.0
 
 # Regions a core cannot build, and why. Anything else missing is a failure.

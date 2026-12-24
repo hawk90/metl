@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fixed_vector (#364)
 MUTANT = {
     "name": "fixed_vector_index_check_off_by_one",
     "file": "include/metl/fixed_vector.hpp",

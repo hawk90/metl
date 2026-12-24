@@ -25,11 +25,6 @@ Five rules, four of which are mechanical:
 R1 (every capacity-failing operation has both forms) needs a human and stays on
 the PR checklist.
 
-Why a script rather than review: this repo already had 22 `try_` entry points
-without METL_NODISCARD, split by *when the header was written* rather than by
-any principle. `fixed_vector::try_push_back(x);` compiled silently while
-`fixed_queue::try_push(x);` warned. Review had looked at all of them.
-
 The allowlist below is the whole of R4 -- functions whose bool answers a
 question ("was it there?") rather than reporting a failure. Each entry carries
 its reason, so a future reader sees a decision instead of an omission.

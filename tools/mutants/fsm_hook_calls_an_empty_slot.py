@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fsm (#367)
 MUTANT = {
     "name": "fsm_hook_calls_an_empty_slot",
     "file": "include/metl/fsm.hpp",

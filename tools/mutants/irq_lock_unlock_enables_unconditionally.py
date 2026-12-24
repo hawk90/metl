@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::irq_lock on Cortex-M (#388)
 MUTANT = {
     "name": "irq_lock_unlock_enables_unconditionally",
     "file": "include/metl/lock.hpp",

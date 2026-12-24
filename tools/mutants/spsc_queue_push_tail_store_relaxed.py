@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::spsc_queue (#341)
 MUTANT = {
     "name": "spsc_queue_push_tail_store_relaxed",
     "file": "include/metl/spsc_queue.hpp",

@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::flat_map swap (#348)
 MUTANT = {
     "name": "flat_map_swap_throw_keeps_other",
     "file": "include/metl/flat_map.hpp",

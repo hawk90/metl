@@ -78,7 +78,7 @@ EXEMPT = {
     "spsc_byte_ring.hpp": "holds bytes, not objects",
     "intrusive_ptr.hpp": "a reference count on the caller's object; the object is not stored",
     "event_dispatcher.hpp": "holds delegates, which do not own their targets",
-    "fsm.hpp": "holds a transition table of function pointers",
+    "fsm.hpp": "refers to a transition table the caller owns",
     "coro/protothread.hpp": "a base class for a task the caller owns",
     "coro/stepper.hpp": "a base class for a task the caller owns",
     "coro/scheduler.hpp": "holds pointers to tasks the caller owns",

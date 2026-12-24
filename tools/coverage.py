@@ -16,10 +16,9 @@ WHAT THIS CANNOT SEE, and why the number is not the whole story:
     that configuration compiles must have run: the -fno-exceptions arms, the
     C++20 comparisons, the bitwise CRC loops. Their figures are not merged
     into this one, so they are a separate gate (#387).
-  * Everything gated on being an MCU. irq_lock's PRIMASK path, the ARMv6-M
-    capability rejections, the -fno-exceptions arms of expected.hpp -- none of
-    that code exists in a host build. Its evidence is the qemu-conformance job,
-    not this one.
+  * Everything gated on being an MCU: irq_lock's PRIMASK path, the ARMv6-M
+    capability rejections. That code is not in a host build; its evidence is
+    the qemu-conformance job.
   * Anything evaluated at COMPILE time. A constexpr function exercised only by
     static_assert never runs, so its lines read as uncovered: detail/crc.hpp
     reports 58% lines with 100% branches for exactly that reason. Those lines

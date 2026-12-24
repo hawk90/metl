@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fixed_function (#639)
 MUTANT = {
     "name": "fixed_callable_wraps_empty_delegate",
     "file": "include/metl/fixed_function.hpp",

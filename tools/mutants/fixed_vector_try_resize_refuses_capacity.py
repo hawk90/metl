@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fixed_vector (#776)
 MUTANT = {
     "name": "fixed_vector_try_resize_refuses_capacity",
     "file": "include/metl/fixed_vector.hpp",

@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 """Keep the merge boundary a boundary.
 
-Until this file existed, `main`'s branch protection carried no
-`required_status_checks` at all: 64 checks ran on every pull request and not one
-of them could stop a merge. Every gate this repository built -- the invariant
-audit, the size and stack ratchets, the compile-fail census, check_mutants --
-was advisory at the only point where being advisory matters.
-
-Requiring the 64 check names directly does not work, for two reasons that are
-both failure modes rather than inconveniences:
+Requiring the individual ci.yml check names does not work, for two reasons that
+are both failure modes rather than inconveniences:
 
   * The names are derived from matrices. `host-test / ubuntu-latest / gcc /
     Debug` disappears when a matrix row is edited, and a required check that
     never reports stays pending forever -- the branch is then unmergeable for a
     reason nobody typed.
-  * GitHub counts a SKIPPED check as passing. `deploy-docs` is skipped on every
-    pull request, so requiring it would be requiring nothing.
+  * GitHub counts a SKIPPED check as passing. Requiring a job that is skipped on
+    every pull request would be requiring nothing.
 
 So exactly one ci.yml check is required -- `ci-gate`, which `needs:` every other
 job and fails unless all of them succeeded. That moves the hole rather than
@@ -34,8 +28,8 @@ about the workflow file would look wrong. This script closes that hole.
       workflow triggered by `pull_request`. A required context that cannot
       report on a PR blocks that PR forever.
   G5  no required context is a job carrying an `if:` that restricts it to pushes
-      or to main. That is the `deploy-docs` shape: it would be skipped on every
-      PR and therefore green on every PR.
+      or to main. Such a job would be skipped on every PR and therefore green on
+      every PR.
   G6  every workflow sets `defaults: run: shell: bash`, so a pipe whose first
       stage fails fails the step.
   G7  ci-gate's verdict fails when a job it needs did not succeed. G1-G3 prove
@@ -104,7 +98,7 @@ REQUIRED_LIST = ".github/required-checks.txt"
 # edit somebody has to justify rather than an omission nobody notices.
 EXEMPT = {
     GATE_JOB: "the fan-in job itself",
-    "deploy-docs": "runs only on a push to main, so it cannot report on a PR",
+    "deploy-docs": "self-test fixture only: a job that runs on a push to main",
 }
 
 # A job header: two spaces, a name, a colon, and at most a comment. A header
@@ -116,8 +110,7 @@ _JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", re.M)
 def _workflow_jobs(text):
     """Job id -> its body, for one workflow file.
 
-    Hand-rolled rather than PyYAML: tools/check_docs.py already parses these
-    files this way and CI installs no Python packages for the checkers.
+    Hand-rolled rather than PyYAML, so this runs with a bare Python.
     """
     starts = [(m.group(1), m.start()) for m in _JOB_HEADER.finditer(text)]
     # Everything before `jobs:` is workflow-level; drop headers found there.

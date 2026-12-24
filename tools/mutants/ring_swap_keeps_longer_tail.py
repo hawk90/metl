@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::ring_buffer / metl::fixed_deque swap (#348)
 MUTANT = {
     "name": "ring_swap_keeps_longer_tail",
     "file": "include/metl/detail/ring_core.hpp",

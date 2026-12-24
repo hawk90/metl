@@ -167,13 +167,11 @@ jobs:
           - os: macos-26
             compiler: { cc: gcc, cxx: g++ }
         include:
-          # Windows / MSVC: one Release row. `compiler` is left unset so CMake
-          # picks the Visual Studio generator (the POSIX configure step is
+          # Windows / MSVC: Release and Debug rows. `compiler` is left unset so
+          # CMake picks the Visual Studio generator (the POSIX configure step is
           # skipped on Windows) and the job name falls back to `msvc`.
-          # Gating like every other row since 2026-10-06, after two
-          # consecutive green main runs (b95902adb, 0f2f64401).
-          # Debug as well: Release defines NDEBUG, so it is the only MSVC
-          # build in which the debug-only checks are compiled at all.
+          # Debug as well: Release defines NDEBUG, which compiles the debug-only
+          # checks out.
           - os: windows-2025
             build_type: Release
           - os: windows-2025
@@ -253,13 +251,9 @@ jobs:
   # Under NDEBUG, asserts (and their operands) compile out, so a variable used
   # only by an assert becomes -Wunused. The tests use CHECK/CHECK_EQ (which run
   # in Release too) precisely so this job stays green AND the assertions are
-  # actually exercised in an optimized build. Complements the Debug
-  # `sanitizers` job, the other host -Werror gate, which never sees the NDEBUG
-  # warning surface.
+  # actually exercised in an optimized build. Complements the Debug -Werror
+  # jobs, which never see the NDEBUG warning surface.
   # ---------------------------------------------------------------------------
-  # gcc and clang. (gcc was initially left out because its extra Release/-Werror
-  # diagnostics -- -Wclobbered on the setjmp assert test, -Wterminate/-Waddress/
-  # -Wnull-dereference false positives -- were noisy; it is gated here now.)
   release-werror:
     name: release-werror / ${{ matrix.compiler.cc }}
     runs-on: ubuntu-26.04
@@ -937,7 +931,7 @@ jobs:
           echo "${{ matrix.cpu }}: every 64-bit mmio form refused"
 
   # ---------------------------------------------------------------------------
-  # picolibc + QEMU semihosting — the one job that goes beyond compile/link:
+  # picolibc + QEMU semihosting — the smallest program that runs on target:
   # links the smoke program against picolibc for a Cortex-M (mps2-an385) with
   # semihosting and RUNS it under qemu-system-arm, asserting the success
   # sentinel. This proves metl links AND runs on a real embedded libc.
@@ -993,15 +987,8 @@ jobs:
           echo "${out}" | grep -q METL_SEMIHOST_PASS
 
   # ---------------------------------------------------------------------------
-  # Cortex-M conformance — the host test suite, cross-compiled and RUN on an
-  # emulated Cortex-M3.
-  #
-  # This is the job that closes METL's largest gap between claim and proof. The
-  # library's differentiator is that it is provably usable on bare metal, but
-  # until this job the only thing ever executed on an MCU was one smoke program
-  # covering seven headers (picolibc-qemu). Everything else — every container,
-  # every queue, every vocabulary type — was compile-and-link only, with its
-  # behaviour verified exclusively on x86/arm64 hosts.
+  # Cortex-M conformance — the host test suite, cross-compiled and RUN on
+  # emulated Cortex-M cores.
   #
   # Deny-list, not allow-list. A curated set of "embedded-appropriate checks"
   # would silently miss every type added afterwards, which is the exact failure
@@ -1017,11 +1004,6 @@ jobs:
   # there, because ARMv6-M has no lock-free read-modify-write. If one of them
   # builds, the gate has silently stopped rejecting and the job fails -- the same
   # reasoning as the invariant canary.
-  #
-  # intrusive_ptr was added to that list by this job finding it: the atomic
-  # counter used to fail at LINK time with `undefined reference to
-  # __atomic_fetch_add_4` inside a mangled symbol. It is now a static_assert that
-  # says what to use instead.
   # ---------------------------------------------------------------------------
   qemu-conformance:
     name: qemu-conformance / ${{ matrix.cpu }}
@@ -1102,26 +1084,6 @@ jobs:
   # like 100% covered code that has never existed. This job builds the ones the
   # rest of the pipeline does not.
   #
-  # The list is deliberately short, because an audit of the configuration macros
-  # found most of them already covered:
-  #
-  #   METL_HARDENING (NONE/FAST/DEBUG)  covered — tests/core/hardening_*_test.cpp
-  #                                     each #define a level before including the
-  #                                     shared body, so all three get compiled.
-  #   METL_NO_EXCEPTIONS (0 and 1)      covered — the host test build has
-  #                                     exceptions on, and qemu-conformance
-  #                                     compiles everything -fno-exceptions.
-  #   METL_CRC_TABLE (0)                NOT covered until now. Added with the
-  #                                     nibble table; only the default (1) was
-  #                                     ever built.
-  #   C++20                             NOT covered until now, and it hid a test
-  #                                     that could not fail: the static_asserts
-  #                                     in optional_constexpr_test.cpp sit behind
-  #                                     `#if __cplusplus >= 202002L`, so the file
-  #                                     was green everywhere while verifying
-  #                                     nothing. The claim it makes turns out to
-  #                                     be true -- it just had never been checked.
-  #
   # Adding a configuration here is one matrix line, which is the point of the
   # job being a matrix.
   # ---------------------------------------------------------------------------
@@ -1136,12 +1098,6 @@ jobs:
         include:
           - name: crc-table-off
             cmake_args: -DCMAKE_CXX_FLAGS=-DMETL_CRC_TABLE=0
-          # C++20 was never compiled here until this entry existed, which meant
-          # detail/construct.hpp's std::construct_at path -- and the
-          # static_asserts in tests/vocab/optional_constexpr_test.cpp, which are
-          # guarded by `#if __cplusplus >= 202002L` -- had never been built. That
-          # test was green in every configuration while proving nothing.
-          #
           # The baseline stays C++17. This leg only establishes that the C++20
           # arm of the dual-mode code compiles and passes, which is the
           # prerequisite for any decision about raising it.
@@ -1229,19 +1185,8 @@ jobs:
   # sources, which measures how well the tests cover themselves.
   #
   # Floors rather than a target. They sit below the measured numbers so the job
-  # catches a regression instead of failing on noise, and they ratchet upward
-  # deliberately, never automatically.
-  #
-  # The margins are DERIVED, not picked. Measured on main at d11b74039:
-  #
-  #                 CI (Ubuntu)   local (macOS)   spread
-  #     lines          93.68%        93.69%        0.01
-  #     branches       87.53%        87.54%        0.01
-  #
-  # Each floor is 1.5 points under the CI figure (#368): about 42 of the 2830
-  # branches and 113 of the 7546 lines, far above the spread between
-  # toolchains. Only the CI number gates; the local one is here to size the
-  # margin. Reset both from CI when a change moves them.
+  # catches a regression instead of failing on noise. Only the CI number gates.
+  # Reset the floors from CI when a change moves them.
   #
   # What this number does NOT cover, stated here because a single percentage
   # invites the wrong conclusion:
@@ -1250,14 +1195,12 @@ jobs:
   #     only one of them compiles to have run (#387); their figures are printed
   #     but not merged into these, which llvm-cov cannot do.
   #   * Anything gated on being an MCU: irq_lock's PRIMASK path, the ARMv6-M
-  #     capability rejections, the -fno-exceptions arms. Their evidence is
-  #     qemu-conformance.
+  #     capability rejections. Their evidence is qemu-conformance.
   #   * Anything evaluated at compile time. constexpr code exercised only by
   #     static_assert reads as uncovered lines; detail/crc.hpp shows 58% lines
   #     at 100% branches for that reason alone.
-  #   * Constant conditions are counted as missed branches. llvm-cov's lcov
-  #     export counts the `while (false)` of every assertion macro that way, so
-  #     the branch figure reads about 9 points low; see tools/coverage.py, #363.
+  #   * A folded constant condition counts as a missed branch in llvm-cov's lcov
+  #     export; see tools/coverage.py, #363.
   #
   # Beyond the floors, every missed or partial line must be tested or listed
   # in tools/coverage_records.txt with the reason no test can reach it (#418).
@@ -1412,13 +1355,6 @@ jobs:
   # ---------------------------------------------------------------------------
   # Recoverable-API contract (docs/SCOPE.md section 9)
   #
-  # Exists because review already failed at this once. 22 of the 55 `try_*` entry
-  # points shipped without METL_NODISCARD, and the split followed *when the header
-  # was written*, not any principle: `fixed_vector::try_push_back(x);` compiled
-  # silently while `fixed_queue::try_push(x);` warned — the same idiom, opposite
-  # safety, in the same library. A one-time sweep fixes that once; this job is
-  # what keeps it fixed.
-  #
   # Two things are checked that a compiler cannot check for itself:
   #   * R3 (every `try_*` is METL_NODISCARD) and R2 (`try_` is reserved for the
   #     recoverable form) — a source scan with a reasoned allowlist for R4.
@@ -1544,18 +1480,6 @@ jobs:
       # tools/ has a --self-test proving the CHECKER bites; nothing proved the
       # CONTRACTS did. Mutation-checked: making spsc_queue's power-of-two assert
       # always true leaves 89/89 ctest green and fails only this step.
-      #
-      # HOW MANY there are is not stated here on purpose. It was, and it said
-      # 17 against a real 72 distinct messages, because the figure is derived
-      # from the headers and headers kept arriving. The script counts them,
-      # prints `covered of total`, and ratchets the GAP -- adding an assertion
-      # with a case that pins it passes silently, adding one without fails.
-      #
-      # This replaces the two inline steps that compiled
-      # forward_iterator_contract.cpp both ways. They checked that the second
-      # compile FAILED and not why, so a typo in that file would have satisfied
-      # them forever. It is now tests/compile_fail/forward_iterator_required.cpp
-      # and its diagnostic has to match.
       - name: The compile-failure harness must still bite (canary)
         timeout-minutes: 5
         run: tools/check_compile_fail.py --cxx clang++ --self-test
@@ -1586,9 +1510,7 @@ jobs:
   #
   # It is not shielded by CMake either: CMakeLists.txt exports the include
   # directory WITHOUT `SYSTEM`, so `find_package(metl)` consumers compile these
-  # headers under their own -Werror. Measuring it found one real diagnostic in
-  # include/metl/bit.hpp and three in tests; all four are fixed in the same
-  # commit as this job.
+  # headers under their own -Werror.
   #
   # The flag list is the claim: every one of these is free today, and this job is
   # what keeps it free. Adding to it is welcome; removing one needs a reason.
@@ -1656,10 +1578,7 @@ jobs:
   # Mutation testing.
   #
   # Coverage says a line RAN. It does not say a test would notice if the line
-  # were WRONG, and this repository had a live example: flat_set::nth(i)
-  # returning element i+1 survived every ctest target there was. The line was
-  # covered. Nothing checked what it returned -- except a fuzz harness that
-  # needed libFuzzer to run at all, so it never ran outside one job.
+  # were WRONG.
   #
   # The argument is already made everywhere else here -- every checker under
   # tools/ has a --self-test because "a gate that cannot fail is not a gate",
@@ -1669,9 +1588,8 @@ jobs:
   #
   # What it produces is a map of which gate catches which defect, and it is not
   # what anyone would guess: the linear-scan mutant is caught ONLY by the
-  # operation-count test, the always-true assert ONLY by the compile-failure
-  # cases, and flat_set::nth ONLY by a fuzz harness's oracle. No layer dominates
-  # another.
+  # operation-count test, and the always-true assert ONLY by the compile-failure
+  # cases. No layer dominates another.
   #
   # Sharded: one job ran every mutant in turn for 18-41 minutes and was the
   # last job of every run, while the rest finished in about 7. Each shard
@@ -2075,16 +1993,11 @@ jobs:
   # Benchmark smoke — build the micro-benchmarks, run each with --quick, and
   # ratchet the instructions they execute.
   #
-  # The wall-clock half is still NOT a gate, for the reason it never was: a
-  # threshold on a shared GitHub runner either fires spuriously or is loose
-  # enough never to fire, and either way it trains people to ignore it.
-  #
-  # That argument is about TIME, and until now it had been taken to cover
-  # performance as a whole — so six `perf(...)` commits shipped with nothing
-  # gating any of them, including #18, whose subject line is "bound lookup
-  # latency". An instruction count is not a time: cachegrind returns the same
-  # number on a loaded runner and an idle one, because it counts what the
-  # program executed rather than how long the machine took. See
+  # The wall-clock half is NOT a gate: a threshold on a shared GitHub runner
+  # either fires spuriously or is loose enough never to fire, and either way it
+  # trains people to ignore it. An instruction count is not a time: cachegrind
+  # returns the same number on a loaded runner and an idle one, because it counts
+  # what the program executed rather than how long the machine took. See
   # tools/check_instructions.py for what that does and does not cover.
   # ---------------------------------------------------------------------------
   bench-smoke:
@@ -2132,13 +2045,6 @@ jobs:
         run: ctest --no-tests=error --test-dir build-bench -L bench --output-on-failure
 
       # The wall-clock numbers stay informational, for the reason above.
-      #
-      # The glob used to be `build-bench/metl_bench_*`, and CMake puts the
-      # binaries in `build-bench/bench/`. It therefore matched nothing, `[ -x ]`
-      # was false for the unexpanded pattern, and the loop printed no benchmarks
-      # and exited 0 -- for however long it had been there. The `shopt -s
-      # nullglob` and the count check below are why it cannot happen again: a
-      # loop over nothing has to be an error, not a quiet success.
       - name: Show the wall-clock numbers (informational only)
         run: |
           set -euo pipefail
@@ -2157,26 +2063,10 @@ jobs:
         timeout-minutes: 5
         run: tools/check_instructions.py --self-test
 
-      # ENFORCING. The budgets in tools/check_instructions.py came from this
-      # job's own --report output (first run 32612187131 on #81; re-measured on
-      # #131, run 37311956880, when GCC moved 13 -> 15) and never from a local
-      # figure -- the development machine has a different libc and
-      # a different compiler, and local numbers have disagreed with CI
-      # repeatedly. Same two-step as check_size.py and check_stack.py.
-      #
-      # The numbers themselves are not repeated here; that is the mistake #76
-      # fixed for the size budgets.
-      #
       # --iterations is passed explicitly because a budget is a count of work at
       # ONE iteration count. Changing the tool's default would otherwise compare
       # unrelated numbers and read as a clean 2x regression rather than as a
       # mistake; the checker refuses the mismatch outright.
-      #
-      # Note what --report would NOT have excused either: a missing valgrind,
-      # zero benchmark binaries, a benchmark whose process exits non-zero, and a
-      # benchmark whose body was optimised away. Those are the ways this step
-      # could become one that only passes -- and the last one was not
-      # hypothetical, it caught ring_buffer push+pop twice in this PR.
       - name: Count instructions per benchmark
         timeout-minutes: 10
         run: |
@@ -2418,7 +2308,7 @@ jobs:
   #     Zephyr bump moves the SDK with it. Both SDK archives are checked
   #     against the release's sha256.sum before use.
   #   * libc choice lives in the sample prj.conf (CONFIG_REQUIRES_FULL_LIBCPP=y,
-  #     the low-risk default). See that file to try minimal libc.
+  #     the low-risk default).
   zephyr:
     name: zephyr / qemu_cortex_m3
     runs-on: ubuntu-26.04
@@ -2703,15 +2593,6 @@ jobs:
   #   * C++: ESP-IDF compiles .cpp as C++ automatically (default std is newer
   #     than C++17, so no CONFIG is needed for metl's C++17 surface); exceptions
   #     and RTTI are OFF by default, which is exactly metl's contract.
-  #
-  # BLOCKING since 2026-08-21. This job carried `continue-on-error: true` with the
-  # reason "the Docker-based build wiring can't be validated locally". That reason
-  # expired: CI has validated it 24 times out of 24 (both targets across the last
-  # twelve main runs) with no failing step. A job that is green every time and
-  # still cannot fail the pipeline is not evidence of anything — it reads as
-  # covered while proving nothing, which is the failure mode this repo keeps
-  # finding in itself. If it starts flaking, fix the flake or state the reason
-  # here; do not put the flag back silently.
   esp-idf:
     name: esp-idf / ${{ matrix.target }}
     runs-on: ubuntu-26.04
@@ -2986,7 +2867,7 @@ jobs:
   # reports, and still cannot stop anything. tools/check_ci_gate.py fails the
   # build on exactly that, which is why the list is safe to maintain by hand.
   #
-  # Requiring the ~60 individual check names instead does not work: they are
+  # Requiring every check name instead does not work: they are
   # derived from matrices, so editing a matrix row deletes a required context
   # and leaves every PR pending forever on a name nobody typed.
   #

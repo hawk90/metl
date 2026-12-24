@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::mpmc_queue (#290)
 MUTANT = {
     "name": "mpmc_use_before_construction_unchecked",
     "file": "include/metl/mpmc_queue.hpp",

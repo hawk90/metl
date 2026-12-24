@@ -18,10 +18,6 @@ the version the shipped header reports is compared with the release (#410).
 Without them that test's comparison compiles out and it checks nothing. A
 CMakeLists.txt whose version cannot be read stops the run.
 
-This loop used to be written out twice in bash, in ci.yml and release.yml, and
-a change to the suite's exit codes had to find both copies. CI, the release
-workflow and tools/pre_push.py all run this instead.
-
 Usage:
     tools/check_amalgamation.py [--header metl-single.hpp] [--cxx clang++] [-j N]
     tools/check_amalgamation.py --self-test   # prove the checker still bites
