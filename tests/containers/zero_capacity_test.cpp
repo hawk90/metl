@@ -38,6 +38,7 @@ namespace {
 
 // --- sizes -----------------------------------------------------------------
 
+#if METL_HARDENING < METL_HARDENING_DEBUG  // which adds a mark per container (#843)
 static_assert(sizeof(metl::fixed_vector<int, 0>) == sizeof(std::size_t), "only the size");
 static_assert(sizeof(metl::fixed_stack<int, 0>) == sizeof(std::size_t), "only the size");
 static_assert(sizeof(metl::ring_buffer<int, 0>) == 2 * sizeof(std::size_t), "only head and size");
@@ -50,6 +51,7 @@ static_assert(sizeof(metl::fixed_queue<int, 0>) == 2 * sizeof(std::size_t), "onl
 static_assert(sizeof(metl::flat_set<int, 0>) == sizeof(std::size_t), "only the size");
 static_assert(sizeof(metl::flat_map<int, int, 0>) == 2 * sizeof(std::size_t),
               "the size, and the empty storage member's byte padded to a word");
+#endif
 
 static_assert(std::is_empty_v<metl::object_pool<int, 0>>, "a pool of no slots holds nothing");
 static_assert(std::is_empty_v<metl::handle_pool<int, 0>>, "a pool of no slots holds nothing");
@@ -67,9 +69,11 @@ struct ring_of_4_ints {
   std::size_t head;
   std::size_t size;
 };
+#if METL_HARDENING < METL_HARDENING_DEBUG
 static_assert(sizeof(metl::fixed_vector<int, 4>) == sizeof(vector_of_4_ints), "unchanged");
 static_assert(sizeof(metl::ring_buffer<int, 4>) == sizeof(ring_of_4_ints), "unchanged");
 static_assert(sizeof(metl::fixed_deque<int, 4>) == sizeof(ring_of_4_ints), "unchanged");
+#endif
 
 int heard = 0;
 void hear(int value) {

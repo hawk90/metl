@@ -15,6 +15,7 @@
 #include "metl/config.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/detail/nothrow_call.hpp"
 #include "metl/fixed_vector.hpp"
 #include "metl/span.hpp"
@@ -189,6 +190,8 @@ class fixed_priority_queue {
     keep_heap_or_clear([this] {
       const size_type last = elements().size() - 1;
       if (last != 0) {
+        METL_DETAIL_REMOVES(elements())
+        METL_DETAIL_RUNS(code, elements(), any)
         elements()[0] = std::move(elements()[last]);
       }
       elements().pop_back();
@@ -302,6 +305,7 @@ class fixed_priority_queue {
       other.clear();
     }
     void append_from(heap_array& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
+      METL_DETAIL_RUNS(code, other, any)
       for (auto& value : other) {
         this->emplace_back(static_cast<T&&>(value));
       }
@@ -337,6 +341,7 @@ class fixed_priority_queue {
   /// comparator_cannot_throw asks about them: a comparator can take non-const
   /// arguments in an overload that throws, out of a noexcept pop() (#794).
   METL_NODISCARD bool outranked(const T& a, const T& b) noexcept(comparator_cannot_throw) {
+    METL_DETAIL_RUNS(code, elements(), any)
     return static_cast<bool>(compare()(a, b));
   }
 
@@ -387,6 +392,7 @@ class fixed_priority_queue {
   /// so the depth is a handful of levels; the extra moves cost less than the
   /// subtlety of a hole-based implementation would.
   void swap_slots(size_type a, size_type b) {
+    METL_DETAIL_RUNS(code, elements(), any)
     T temporary = std::move(elements()[a]);
     elements()[a] = std::move(elements()[b]);
     elements()[b] = std::move(temporary);

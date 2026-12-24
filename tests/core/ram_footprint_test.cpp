@@ -27,6 +27,11 @@
 // Everything here is a `static_assert`, so it is checked by every compiler in
 // the matrix including the cross-syntax jobs, and `main` has nothing to do.
 
+// The layout below METL_HARDENING_DEBUG, which adds a mark per container (#843).
+#undef METL_HARDENING
+#undef METL_PROJECT_HARDENING
+#define METL_HARDENING 1
+
 #include "metl_check.hpp"
 
 #include <cstddef>

@@ -3,7 +3,9 @@
 //
 // Removal shrinks first, so a destructor that unregisters itself is not
 // destroyed twice. Insertion claims the slot first and returns the element it
-// built, so a constructor that pushes gets a slot of its own.
+// built, so a constructor that pushes gets a slot of its own. The rule forbids
+// that push, and METL_HARDENING_DEBUG stops at it (#843; element_code_test.cpp);
+// below that level this pins what it does.
 
 #include "metl_check.hpp"
 
@@ -16,6 +18,8 @@ namespace {
 
 int g_destroyed = 0;
 
+constexpr bool kConstructorsMayInsert = METL_HARDENING < METL_HARDENING_DEBUG;
+
 // --- fixed_vector -----------------------------------------------------------
 
 struct v_item;
@@ -25,7 +29,7 @@ struct v_item {
   int id;
   bool clear_owner = false;
   explicit v_item(int i, int children = 0) : id(i) {
-    for (int c = 0; c < children; ++c) {
+    for (int c = 0; kConstructorsMayInsert && c < children; ++c) {
       vec().emplace_back(100 + c);
     }
   }
@@ -61,6 +65,10 @@ void fixed_vector_reentrancy() {
   // element it built.
   v_item& outer = v.emplace_back(1, 2);
   CHECK_EQ(outer.id, 1);
+  if (!kConstructorsMayInsert) {
+    v.emplace_back(100);
+    v.emplace_back(101);
+  }
   CHECK_EQ(v.size(), 3u);
   CHECK_EQ(v[0].id, 1);
   CHECK_EQ(v[1].id, 100);
@@ -138,7 +146,7 @@ struct ring_item {
   int id;
   bool reenter = false;
   explicit ring_item(int i, bool push_child = false) : id(i) {
-    if (push_child) {
+    if (kConstructorsMayInsert && push_child) {
       ring().emplace_back(200);
     }
   }
@@ -161,7 +169,7 @@ struct deque_item {
   int id;
   bool reenter = false;
   explicit deque_item(int i, bool push_child = false) : id(i) {
-    if (push_child) {
+    if (kConstructorsMayInsert && push_child) {
       deque().emplace_front(300);
     }
   }
@@ -184,7 +192,7 @@ struct queue_item {
   int id;
   bool reenter = false;
   explicit queue_item(int i, bool push_child = false) : id(i) {
-    if (push_child) {
+    if (kConstructorsMayInsert && push_child) {
       queue().emplace(400);
     }
   }
@@ -206,6 +214,9 @@ void ring_family_reentrancy() {
     r.clear();
     ring_item& outer = r.emplace_back(1, true);
     CHECK_EQ(outer.id, 1);
+    if (!kConstructorsMayInsert) {
+      r.emplace_back(200);
+    }
     CHECK_EQ(r.size(), 2u);
     CHECK_EQ(r.front().id, 1);
     CHECK_EQ(r.back().id, 200);
@@ -220,6 +231,9 @@ void ring_family_reentrancy() {
     d.clear();
     deque_item& outer = d.emplace_front(1, true);
     CHECK_EQ(outer.id, 1);
+    if (!kConstructorsMayInsert) {
+      d.emplace_front(300);
+    }
     CHECK_EQ(d.size(), 2u);
     CHECK_EQ(d.front().id, 300);
     CHECK_EQ(d.back().id, 1);
@@ -234,6 +248,9 @@ void ring_family_reentrancy() {
     q.clear();
     queue_item& outer = q.emplace(1, true);
     CHECK_EQ(outer.id, 1);
+    if (!kConstructorsMayInsert) {
+      q.emplace(400);
+    }
     CHECK_EQ(q.size(), 2u);
     CHECK_EQ(q.front().id, 1);
     q.front().reenter = true;

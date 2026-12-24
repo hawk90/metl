@@ -47,6 +47,7 @@
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/erase_relocating.hpp"
 #include "metl/detail/functor_move.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/detail/nothrow_call.hpp"
 #include "metl/detail/transparent.hpp"
 #include "metl/type_traits.hpp"
@@ -537,6 +538,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       // One search, shared with the insert below (#644).
       const size_type index = lower_bound_index(key);
       if (index < comp_size_.value && !precedes(key, data()[index].key)) {
+        METL_DETAIL_INSERTS(*this)
+        METL_DETAIL_RUNS(code, *this, any)
         data()[index].value = std::forward<V>(value);
         return {iterator_at(index), false};
       }
@@ -601,6 +604,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     // drops before each destructor runs, so a destructor that erases its own
     // element from this container finds it already gone.
     while (comp_size_.value > 0) {
+      METL_DETAIL_REMOVES(*this)
+      METL_DETAIL_RUNS(code, *this, removed)
       --comp_size_.value;
       data()[comp_size_.value].~value_type();
     }
@@ -637,6 +642,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // elements, but for slot `dead` when that is below `end`. It is empty before
   // the first destructor runs (detail/destroy_except.hpp).
   void discard(size_type end, size_type dead) noexcept {
+    METL_DETAIL_RUNS(code, *this, removed)
     comp_size_.value = 0;
     detail::destroy_except(data(), end, dead);
   }
@@ -644,6 +650,10 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(flat_map& other) noexcept(swap_cannot_throw) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_INSERTS(other)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     using std::swap;
     swap(comp_size_.functor(), other.comp_size_.functor());
     const size_type common =
@@ -720,14 +730,21 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // as it is built, so a throwing copy leaves the ones before it to the
   // destructor.
   void append_copies_from(const flat_map& other) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_READS(seen, other)
     for (const auto& item : other) {
       ::new (slot_address(comp_size_.value)) value_type(item);
       ++comp_size_.value;
+      METL_DETAIL_READ(seen, other)
     }
   }
 
   // Moves the elements of `other` into this empty container, in order.
   void append_sorted_from(flat_map& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     for (auto& item : other) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(item));
       ++comp_size_.value;
@@ -763,7 +780,10 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   template <typename A, typename B>
   METL_NODISCARD bool precedes(const A& a, const B& b) const
       noexcept(detail::nothrow_binary_call_v<const Compare, const A&, const B&>) {
-    return static_cast<bool>(comp_size_.functor()(a, b));
+    METL_DETAIL_READS(seen, *this)
+    const bool result = static_cast<bool>(comp_size_.functor()(a, b));
+    METL_DETAIL_READ(seen, *this)
+    return result;
   }
 
   template <typename K>
@@ -825,6 +845,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     // Build the entry before shifting: `value` may refer to a mapped value in
     // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const size_type size_before = comp_size_.value;
     value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
     // A constructor that inserted or erased made `index` and the check for room
@@ -902,7 +924,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
-    detail::erase_relocating<value_type>(storage_, comp_size_.value, index);
+    detail::erase_relocating<value_type>(*this, storage_, comp_size_.value, index);
   }
 
   // Entries live in one aligned byte buffer reached as a single
@@ -918,6 +940,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // The comparator shares a member with the size, so an empty one takes no
   // room (detail/ebo_pair.hpp, #318).
   detail::ebo_pair<Compare, size_type> comp_size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
 };
 
 /// @brief Swaps the contents of two flat_maps of the same type, capacity and comparator.

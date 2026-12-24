@@ -9,8 +9,12 @@ MUTANT = {
     "old": """    if (erase_count == 0) {
       return begin() + first_index;
     }
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const tail_guard guard(*this);
     for (size_type i = last_index;""",
-    "new": """    const tail_guard guard(*this);
+    "new": """    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, any)
+    const tail_guard guard(*this);
     for (size_type i = last_index;""",
 }

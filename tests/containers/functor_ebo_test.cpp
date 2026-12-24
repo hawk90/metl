@@ -14,6 +14,11 @@
 // The MSVC host-test job builds this too: MSVC gives room to all but the first
 // of several empty bases, which is why no class here has two.
 
+// The layout below METL_HARDENING_DEBUG, which adds a mark per container (#843).
+#undef METL_HARDENING
+#undef METL_PROJECT_HARDENING
+#define METL_HARDENING 1
+
 #include "metl_check.hpp"
 
 #include <cstddef>

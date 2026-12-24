@@ -227,12 +227,18 @@ template <typename C>
 void sweep_but_clear(const char* container, const char* name, on_throw promise, operation_on<C> operation) {
   sweep_with<C>(callback::none, container, name, promise, operation);
   sweep_with<C>(callback::look, container, name, promise, operation);
-  sweep_with<C>(callback::remove_one, container, name, promise, operation);
+  // METL_HARDENING_DEBUG stops at a removal while elements relocate (#843);
+  // element_code_test.cpp sweeps that level.
+  if constexpr (METL_HARDENING < METL_HARDENING_DEBUG) {
+    sweep_with<C>(callback::remove_one, container, name, promise, operation);
+  }
 }
 template <typename C>
 void sweep_one(const char* container, const char* name, on_throw promise, operation_on<C> operation) {
   sweep_but_clear<C>(container, name, promise, operation);
-  sweep_with<C>(callback::clear, container, name, promise, operation);
+  if constexpr (METL_HARDENING < METL_HARDENING_DEBUG) {
+    sweep_with<C>(callback::clear, container, name, promise, operation);
+  }
 }
 
 // What all five do.

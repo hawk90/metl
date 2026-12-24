@@ -244,7 +244,14 @@ void sweep(const char* container, const char* name, kind what, Operation operati
     sweep_with<C>(container, name, nullptr, operation);
     return;
   }
-  sweep_with<C>(container, name, &on_end<C, true>, operation);
+  // Removing from there is allowed only while a container removes, not while it
+  // relocates, and METL_HARDENING_DEBUG stops at the rest (#843). What does not
+  // stop there is swept by element_code_test.cpp.
+  if constexpr (METL_HARDENING < METL_HARDENING_DEBUG) {
+    sweep_with<C>(container, name, &on_end<C, true>, operation);
+  } else {
+    sweep_with<C>(container, name, nullptr, operation);
+  }
   sweep_with<C>(container, name, what != kind::relocates ? &on_end<C, false> : nullptr, operation);
 }
 

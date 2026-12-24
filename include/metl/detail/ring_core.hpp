@@ -23,6 +23,7 @@
 #include "metl/detail/capacity_storage.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/scope_exit.hpp"
 #include "metl/span.hpp"
 #include "metl/type_traits.hpp"
@@ -190,8 +191,10 @@ class ring_core
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   ring_core(detail::gated_param<std::is_copy_constructible_v<T>, const ring_core&, 0> other) : ring_core() {
+    METL_DETAIL_READS(seen, other)
     for (size_type i = 0; i < other.size_; ++i) {
       (void)emplace_back(other.at(i));
+      METL_DETAIL_READ(seen, other)
     }
   }
 
@@ -202,8 +205,11 @@ class ring_core
   ring_core(detail::gated_param<std::is_move_constructible_v<T>, ring_core&&, 1> other) noexcept(
       std::is_nothrow_move_constructible_v<T>)
       : ring_core() {
-    for (size_type i = 0; i < other.size_; ++i) {
-      (void)emplace_back(static_cast<T&&>(other.at(i)));
+    {
+      METL_DETAIL_RUNS(code, other, any)
+      for (size_type i = 0; i < other.size_; ++i) {
+        (void)emplace_back(static_cast<T&&>(other.at(i)));
+      }
     }
     other.clear();
   }
@@ -214,8 +220,10 @@ class ring_core
     }
 
     clear();
+    METL_DETAIL_READS(seen, other)
     for (size_type i = 0; i < other.size_; ++i) {
       (void)emplace_back(other.at(i));
+      METL_DETAIL_READ(seen, other)
     }
     return *this;
   }
@@ -227,8 +235,11 @@ class ring_core
     }
 
     clear();
-    for (size_type i = 0; i < other.size_; ++i) {
-      (void)emplace_back(static_cast<T&&>(other.at(i)));
+    {
+      METL_DETAIL_RUNS(code, other, any)
+      for (size_type i = 0; i < other.size_; ++i) {
+        (void)emplace_back(static_cast<T&&>(other.at(i)));
+      }
     }
     other.clear();
     return *this;
@@ -340,6 +351,8 @@ class ring_core
     if (size_ == Capacity) {
       return false;
     }
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     // Claim the slot before T's constructor runs, so a constructor that pushes
     // into this ring gets the next one; undone if the constructor throws. A
     // constructor that pushed and then threw left a live element past the
@@ -395,6 +408,8 @@ class ring_core
     // and wrap size_ to SIZE_MAX, and the destructor would then loop ~2^64
     // times (fixed_vector's pop_back has the same guard).
     METL_HARDEN(size_ > 0);
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
     // Unlink first, then destroy: a destructor that calls back into the ring
     // must see the element gone, not destroy it a second time.
     T& leaving = storage_at(head_);
@@ -418,6 +433,8 @@ class ring_core
     if (size_ == Capacity) {
       return false;
     }
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     // Claim the slot before T's constructor runs, so a constructor that pushes
     // into this ring gets another one. If the constructor throws the claim is
     // undone, so head_ never stays on an unconstructed slot.
@@ -457,6 +474,8 @@ class ring_core
   void pop_back() noexcept {
     // Hard, for the reason pop_front gives.
     METL_HARDEN(size_ > 0);
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
     --size_;  // shrink first, then destroy, as in pop_front
     storage_at(physical_index(size_)).~T();
   }
@@ -474,8 +493,13 @@ class ring_core
     using std::swap;
     // Both sizes are read again each time: the temporary a swap may use has a
     // destructor, and that may remove elements.
-    for (size_type i = 0; i < size_ && i < other.size_; ++i) {
-      swap(at(i), other.at(i));
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_INSERTS(other) {
+      METL_DETAIL_RUNS(code, *this, any)
+      METL_DETAIL_RUNS(other_code, other, any)
+      for (size_type i = 0; i < size_ && i < other.size_; ++i) {
+        swap(at(i), other.at(i));
+      }
     }
     if (size_ != other.size_) {
       ring_core& shorter = (size_ < other.size_) ? *this : other;
@@ -483,9 +507,11 @@ class ring_core
       const size_type common = shorter.size_;
       // emplace_back counts each element into `shorter` as soon as it exists,
       // so a throwing move leaves each ring owning exactly what it holds.
+      METL_DETAIL_RUNS(longer_code, longer, any)
       for (size_type i = common; i < longer.size_; ++i) {
         (void)shorter.emplace_back(static_cast<T&&>(longer.at(i)));
       }
+      METL_DETAIL_RUNS(shorter_code, shorter, any)
       while (longer.size_ > common) {
         --longer.size_;  // shrink first, then destroy, as in pop_front
         longer.storage_at(longer.physical_index(longer.size_)).~T();
@@ -572,6 +598,9 @@ class ring_core
 
   size_type head_;
   size_type size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
 };
 
 }  // namespace detail
