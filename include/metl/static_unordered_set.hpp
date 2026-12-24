@@ -28,7 +28,10 @@
 /// element's hash is kept too and compared before the key. A lookup then rarely
 /// compares two different keys.
 ///
-/// @par Destructors that use the set
+/// @par Constructors and destructors that use the set
+/// A constructor of the new element must not insert into the set: that aborts,
+/// at every hardening level (#839).
+///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates
 /// an element that has no counterpart in the other set: it is moved to its new
@@ -659,6 +662,10 @@ class static_unordered_set
   METL_NODISCARD size_type construct_new(size_type hash, K&& key) {
     const size_type slot = index().unused_slot();
     ::new (storage_.items[slot].addr()) value_type(std::forward<K>(key));
+    // A constructor that inserted took this slot too (#839).
+    if constexpr (!std::is_trivially_constructible_v<value_type, K&&>) {
+      METL_HARDEN(!index().is_live(slot));
+    }
     index().attach(slot, hash);
     ++key_equal_size_.value;
     return slot;

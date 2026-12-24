@@ -66,7 +66,10 @@ METL_DETAIL_ABI_BEGIN
 /// everything on insert and erase; this is the narrower rule the storage
 /// gives.)
 ///
-/// @par Destructors that use the set
+/// @par Constructors and destructors that use the set
+/// A constructor of the new element must not insert into or erase from the set: that aborts,
+/// at every hardening level (#839).
+///
 /// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is moved to
 /// its new slot, then the original is destroyed. A `Key` without a move
 /// constructor is copied instead, so the original is a complete object, and its
@@ -476,7 +479,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   ///       insert into it: clear() and the destructor destroy each element in
   ///       place, and an insert would build into the slot being destroyed.
   ///       `erase` does allow it. For a `Key` that is copied when it is
-  ///       relocated, see "Destructors that use the set" above.
+  ///       relocated, see "Constructors and destructors that use the
+  ///       set" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()
@@ -675,7 +679,11 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       return false;
     }
 
+    const size_type size_before = comp_size_.value;
     value_type entry(std::forward<K>(key));
+    // As in flat_map: a constructor that inserted or erased made `index` and
+    // the check for room out of date (#839).
+    METL_HARDEN(comp_size_.value == size_before);
     insert_shifting(index, static_cast<value_type&&>(entry));
     return true;
   }

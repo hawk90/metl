@@ -75,7 +75,10 @@ METL_DETAIL_ABI_BEGIN
 /// all. (`std::flat_map` invalidates everything on insert and erase; this is
 /// the narrower rule the storage gives.)
 ///
-/// @par Destructors that use the map
+/// @par Constructors and destructors that use the map
+/// A constructor of the new element must not insert into or erase from the map:
+/// that aborts, at every hardening level (#839).
+///
 /// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is built in
 /// its new slot, then the original is destroyed. The key is const, so it is
 /// always copied, and so is a `T` without a move constructor. The original of a
@@ -589,7 +592,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   ///       insert into it: clear() and the destructor destroy each element in
   ///       place, and an insert would build into the slot being destroyed.
   ///       `erase` does allow it. For an element that is copied when it is
-  ///       relocated, see "Destructors that use the map" above.
+  ///       relocated, see "Constructors and destructors that use the
+  ///       map" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()
@@ -820,7 +824,11 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     // Build the entry before shifting: `value` may refer to a mapped value in
     // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
+    const size_type size_before = comp_size_.value;
     value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+    // A constructor that inserted or erased made `index` and the check for room
+    // out of date (#839).
+    METL_HARDEN(comp_size_.value == size_before);
     insert_shifting(index, static_cast<value_type&&>(entry));
     return true;
   }

@@ -28,7 +28,10 @@
 /// element's hash is kept too and compared before the key. A lookup then rarely
 /// compares two different keys.
 ///
-/// @par Destructors that use the map
+/// @par Constructors and destructors that use the map
+/// A constructor of the new element must not insert into the map: that aborts,
+/// at every hardening level (#839).
+///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates
 /// elements: each is built in its new slot, then the original is destroyed. The
@@ -846,6 +849,11 @@ class static_unordered_map
     const size_type slot = index().unused_slot();
     ::new (storage_.items[slot].addr())
         value_type{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+    // A constructor that inserted took this slot too (#839).
+    if constexpr (!std::is_trivially_constructible_v<key_type, K&&> ||
+                  !std::is_trivially_constructible_v<T, V&&>) {
+      METL_HARDEN(!index().is_live(slot));
+    }
     index().attach(slot, hash);
     ++key_equal_size_.value;
     return slot;
