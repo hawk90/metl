@@ -8,13 +8,11 @@ are the only thing standing between a misuse and whatever the compiler would
 otherwise say about a 40-line instantiation stack. (`tools/check_compile_fail.py`
 counts them; run it for the current figure.)
 
-Until this directory existed, not one of them was verified to fire.
-
 A `static_assert` whose condition is accidentally always true is invisible. It
 compiles, it never complains, and the contract it claims to enforce quietly
 stops being enforced -- the same shape as a CI step that can only pass, which
 this repository has spent a long time removing everywhere else. `--self-test`
-canaries prove the *checkers* still bite; nothing proved the *contracts* did.
+canaries prove the *checkers* still bite; these cases prove the *contracts* do.
 
 ## How a case works
 
@@ -55,3 +53,7 @@ message in `include/` and ratchets the number no case pins (`MAX_UNCOVERED`;
 the comment there explains its floor). So the EXPECT-ERROR text must match a
 `static_assert` message, not just any diagnostic, and a case that pins a
 previously uncovered message lowers `MAX_UNCOVERED` in the same change.
+
+For a contract that is a warning, such as `[[nodiscard]]`, write
+`// EXPECT-WARNING: <text>` instead; the docstring of
+`tools/check_compile_fail.py` has the details.

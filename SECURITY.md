@@ -56,13 +56,14 @@ We credit reporters in the advisory and changelog unless you ask otherwise.
 
 metl deliberately uses **assert-based preconditions**. By design, violating a
 documented precondition — pushing past a fixed capacity, popping an empty
-container, indexing out of range — triggers `METL_ASSERT`, whose default handler
+container, indexing out of range — triggers a check, whose default handler
 is `[[noreturn]]` and calls `std::abort()`. This is *contractually correct*
 fail-fast behavior, not a vulnerability: it turns a programming error into an
 immediate, well-defined abort rather than silent corruption.
 Building with `METL_HARDENING=METL_HARDENING_NONE` compiles `METL_ASSERT` out,
-and a violated precondition is then undefined behaviour; only the `METL_HARDEN`
-guards against out-of-bounds writes stay on (see `include/metl/config.hpp`).
+and breaking a precondition it checked is then undefined behaviour. The
+`METL_HARDEN` checks stay on at every level; `include/metl/config.hpp` lists
+what they cover.
 
 Accordingly:
 
@@ -135,8 +136,7 @@ metl is continuously exercised for memory safety:
   nightly run had been discarding its corpus for its entire history.
 - **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is that
   a project "must have a significant user base and/or be critical to the global
-  IT infrastructure". METL has only just reached 1.0 and has no known dependents, so it does not
-  meet that bar, and the honest thing is to say so rather than leave it on a
+  IT infrastructure". METL has no known dependents, so it does not meet that bar, and the honest thing is to say so rather than leave it on a
   list as if it were queued. The build wiring is ready and is exercised on every
   PR; the project is not. Revisit when there are users to point at.
 

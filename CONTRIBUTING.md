@@ -43,8 +43,8 @@ warnings-as-errors during development, add `-DMETL_WARNINGS_AS_ERRORS=ON`.
 ## Code style
 
 All C++ source is formatted with `clang-format` using the project
-[`.clang-format`](.clang-format) configuration, at the **exact version** the CI
-`clang-format` job installs (23.1.3). Use the pinned pre-commit hook rather than
+[`.clang-format`](.clang-format) configuration, at the **exact version**
+pinned in `.pre-commit-config.yaml`, which the CI job installs too. Use the pinned pre-commit hook rather than
 whatever `clang-format` is on your `PATH` -- a different major version reformats
 lines the CI one leaves alone:
 
@@ -73,8 +73,9 @@ that is not `std::forward`ed, an rvalue-reference parameter that is not
 ## Before you push
 
 `pre-commit install` also registers a **pre-push hook**, `tools/pre_push.py`,
-which runs every CI check that can run on a workstation before the push leaves
-it. What it runs, and what stays on CI and why, is listed at the top of that
+which runs most of the CI checks that can run on a workstation before the push
+leaves it. It tests the commit you push, so commit or stash every edit and
+untracked file first. What it runs, and what stays on CI and why, is listed at the top of that
 script. A few minutes cold, less once its `build-prepush/` directories are
 warm; `--quick` stops after the source gates. A branch that changes `include/`
 also builds and runs the last release's tests and examples against its headers
