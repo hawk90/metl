@@ -98,6 +98,8 @@ int main() {
     metl::ring_buffer<int, 0> ring;
     CHECK(ring.empty());
     CHECK(!ring.try_push_back(1));
+    CHECK(ring.as_spans().first.empty());
+    CHECK(ring.as_spans().second.empty());
     metl::fixed_deque<int, 0> deque;
     CHECK(!deque.try_push_front(1));
     CHECK(!deque.try_push_back(1));

@@ -6,6 +6,27 @@
 
 namespace {
 
+// as_spans() must name the same objects as at(), in the same order (#823), with
+// the first span reaching as far as the storage allows.
+template <typename Ring>
+bool spans_match(Ring& ring) {
+  const auto spans = ring.as_spans();
+  if (spans.first.size() + spans.second.size() != ring.size()) {
+    return false;
+  }
+  if (spans.first.empty() && !ring.empty()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < ring.size(); ++i) {
+    const std::size_t run = spans.first.size();
+    const auto* const seen = i < run ? spans.first.data() + i : spans.second.data() + (i - run);
+    if (seen != &ring.at(i)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Counts copies apart from moves, so an operation that copies where it should
 // move shows at run time (#776); `move_only_value` makes the same point at
 // compile time and has no default constructor.
@@ -218,6 +239,26 @@ int main() {
       if (!on_64(&e)) {
         return 20;
       }
+    }
+  }
+
+  // as_spans when push_front made the ring wrap (#823).
+  {
+    metl::fixed_deque<int, 5> d;
+    (void)d.push_back(2);
+    (void)d.push_back(3);
+    if (!spans_match(d) || !d.as_spans().second.empty()) {
+      return 21;
+    }
+    (void)d.push_front(1);
+    const auto spans = d.as_spans();
+    if (!spans_match(d) || spans.first.size() != 1 || spans.second.size() != 2) {
+      return 22;
+    }
+    d.pop_back();
+    d.pop_back();
+    if (!spans_match(d) || !d.as_spans().second.empty()) {
+      return 23;
     }
   }
 

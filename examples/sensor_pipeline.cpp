@@ -91,6 +91,7 @@ int main() {
   std::int64_t running_sum = 0;
   unsigned batches_flushed = 0;
   std::int32_t last_avg = 0;
+  unsigned wrapped_windows = 0;
 
   while (true) {
     sample s{};
@@ -118,9 +119,17 @@ int main() {
     ++consumed;
 
     // Compute current windowed average.
+    // The window is a ring, so it is one or two contiguous pieces of memory.
+    const auto [older, newer] = window.as_spans();
     std::int64_t acc = 0;
-    for (std::size_t i = 0; i < window.size(); ++i) {
-      acc += window[i];
+    for (const std::int32_t value : older) {
+      acc += value;
+    }
+    for (const std::int32_t value : newer) {
+      acc += value;
+    }
+    if (!newer.empty()) {
+      ++wrapped_windows;
     }
     last_avg = static_cast<std::int32_t>(acc / static_cast<std::int64_t>(window.size()));
 
@@ -143,6 +152,10 @@ int main() {
   if (consumed != kSamplesToProduce) {
     std::fprintf(stderr, "sensor_pipeline: consumed=%u expected=%zu\n", consumed, kSamplesToProduce);
     return 2;
+  }
+  if (wrapped_windows == 0) {
+    std::fprintf(stderr, "sensor_pipeline: the window never wrapped, so the second span went unused\n");
+    return 6;
   }
   if (out_of_range_count != 0 || seq_error_count != 0) {
     std::fprintf(

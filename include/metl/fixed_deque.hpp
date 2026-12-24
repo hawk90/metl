@@ -6,7 +6,7 @@
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
 ///   | `push_front`, `push_back`, `pop_front`, `pop_back`, `emplace_*`, `try_*` | wait-free, bounded |
-///   | element access, `size`, `empty`, `full` | wait-free, bounded |
+///   | element access, `as_spans`, `size`, `empty`, `full` | wait-free, bounded |
 ///   | `clear`, destructor | wait-free, bounded by `size()` |
 ///   | `swap` | wait-free, bounded by the larger `size()` |
 ///
@@ -23,6 +23,7 @@
 #include "metl/scope_exit.hpp"
 
 #include <cstddef>
+#include <new>
 #include <type_traits>
 #include <utility>
 
@@ -125,7 +126,8 @@ class fixed_deque : public detail::ring_core<T, Capacity> {
       METL_HARDEN(this->size_ > 0);
       return this->front();
     }
-    return this->storage_at(slot);
+    // Through the address it was built at, as emplace_back does.
+    return *std::launder(static_cast<T*>(this->slot_address(slot)));
   }
 
   /// Prepends a copy of `value` at the front if there is room; false when full.

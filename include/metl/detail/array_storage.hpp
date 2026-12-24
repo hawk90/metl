@@ -2,11 +2,11 @@
 
 /// @file
 /// @brief Inline storage for up to `N` objects of `T` that are reached as ONE array,
-///        shared by `fixed_vector`, `flat_map` and `flat_set`.
+///        shared by `fixed_vector`, `flat_map`, `flat_set` and `detail::ring_core`.
 ///
-/// Those three containers hand out `data()` and let callers index it, iterate it
-/// and wrap it in a `span`, so `data() + i` must be arithmetic within ONE array
-/// object. `N` separate byte buffers (`storage_for<T>[N]`), each holding one
+/// The first three hand out `data()`, and a ring hands out `as_spans()`. Callers
+/// index and iterate what they get, so `data() + i` must be arithmetic within ONE
+/// array object. `N` separate byte buffers (`storage_for<T>[N]`), each holding one
 /// complete `T`, do not give that: `data() + i` for `i > 0` would step from one
 /// object into another, undefined behaviour by the letter of the standard even
 /// though the layout is byte-for-byte that of `T[N]`.
@@ -71,10 +71,13 @@ struct array_storage {
     return *std::launder(reinterpret_cast<const T(*)[N]>(&bytes));
   }
 
-  /// @brief Address of slot `index`, for placement new. Computed from the bytes, never from
-  ///        `data()`, so it does not depend on any element being alive.
+  /// @brief Address of slot `index`, for placement new and for reaching one element.
+  ///        Computed from the bytes, never from `data()`, so it does not depend on
+  ///        any element being alive.
   /// @pre `index < N`.
   void* slot(std::size_t index) noexcept { return &bytes[index * sizeof(T)]; }
+  /// @brief Read-only address of slot `index`. @pre `index < N`.
+  const void* slot(std::size_t index) const noexcept { return &bytes[index * sizeof(T)]; }
 };
 
 /// @brief No storage: a zero-capacity container holds no element (#696). Every

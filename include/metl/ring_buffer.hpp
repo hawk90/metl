@@ -6,7 +6,7 @@
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
 ///   | `push_overwrite`, `push_back`, `emplace_back`, `pop_front`, `try_*` | wait-free, bounded |
-///   | element access, `size`, `empty`, `full` | wait-free, bounded |
+///   | element access, `as_spans`, `size`, `empty`, `full` | wait-free, bounded |
 ///   | `clear`, destructor | wait-free, bounded by `size()` |
 ///   | `swap` | wait-free, bounded by the larger `size()` |
 ///

@@ -4,10 +4,10 @@
 /// @brief Shared ring-buffer core for `metl::ring_buffer` and `metl::fixed_deque`.
 ///
 /// Both containers are fixed-capacity circular buffers over an inline
-/// `storage_for<T>` array with `head_`/`size_` bookkeeping. `detail::ring_core`
+/// `array_storage<T, Capacity>` with `head_`/`size_` bookkeeping. `detail::ring_core`
 /// holds that storage and implements every operation the two share verbatim:
 /// element access (`front`/`back`/`at`/`operator[]`), iterators
-/// (`begin`/`end` and their const and reverse forms), back insertion
+/// (`begin`/`end` and their const and reverse forms), `as_spans`, back insertion
 /// (`try_emplace_back`/`emplace_back`/`try_push_back`/`push_back`), front
 /// removal (`pop_front`), `clear`, `capacity`, and value-semantic copy/move.
 ///
@@ -20,10 +20,12 @@
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
 #include "metl/detail/addressof.hpp"
+#include "metl/detail/array_storage.hpp"
 #include "metl/detail/capacity_storage.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
 #include "metl/scope_exit.hpp"
+#include "metl/span.hpp"
 #include "metl/type_traits.hpp"
 
 #include <cstddef>
@@ -161,7 +163,7 @@ template <typename T, std::size_t Capacity>
 // recognize as such (detail/copy_move_gate.hpp).
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
 class ring_core
-    : capacity_storage<slot_array<storage_for<T>, Capacity>, no_implicit_copy_move<ring_core<T, Capacity>>> {
+    : capacity_storage<array_storage<T, Capacity>, no_implicit_copy_move<ring_core<T, Capacity>>> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
  public:
@@ -306,6 +308,25 @@ class ring_core
   METL_NODISCARD const_reverse_iterator crbegin() const noexcept { return rbegin(); }
   METL_NODISCARD const_reverse_iterator crend() const noexcept { return rend(); }
 
+  /// Returns the current elements as two contiguous spans, oldest first: every
+  /// element of `first`, then every element of `second`. `second` is empty
+  /// unless the elements wrap past the end of the storage, so code that must
+  /// see every element has to use both.
+  /// @note The spans show the elements held at the call. An element added later
+  ///       is in neither, and the part of a span that covered a removed element
+  ///       must not be used. `push_overwrite` on a full `ring_buffer` removes one.
+  METL_NODISCARD std::pair<span<T>, span<T>> as_spans() noexcept {
+    const size_type run = first_run();
+    T* const slots = this->storage().data();
+    return {span<T>(slots + head_, run), span<T>(slots, size_ - run)};
+  }
+  /// Returns the current elements as two contiguous read-only spans, oldest first.
+  METL_NODISCARD std::pair<span<const T>, span<const T>> as_spans() const noexcept {
+    const size_type run = first_run();
+    const T* const slots = this->storage().data();
+    return {span<const T>(slots + head_, run), span<const T>(slots, size_ - run)};
+  }
+
   /// Constructs an element in place at the back if there is room.
   /// @return true on success; false if full (no assert).
   /// @note An element constructor may insert into this container, or throw,
@@ -345,7 +366,9 @@ class ring_core
       METL_HARDEN(size_ > 0);
       return back();
     }
-    return storage_at(slot);
+    // Through the address it was built at, so the compiler sees one object: the
+    // form storage_at uses made clang read a stored element back.
+    return *std::launder(static_cast<T*>(slot_address(slot)));
   }
 
   /// Appends a copy of `value` at the back if there is room; false when full.
@@ -385,8 +408,6 @@ class ring_core
   }
 
  protected:
-  using storage_type = storage_for<T>;
-
   static constexpr bool swap_cannot_throw =
       std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>;
 
@@ -462,6 +483,12 @@ class ring_core
     }
   }
 
+  // How many elements sit in one piece from `head_`; the rest start at slot 0.
+  constexpr size_type first_run() const noexcept {
+    const size_type room = Capacity - head_;
+    return size_ < room ? size_ : room;
+  }
+
   // The raw slot, for placement new; fixed_deque's push_front uses it too.
   // A zero-capacity ring stores no element, so no slot is ever reached
   // (METL_DETAIL_NO_SLOT_IS_REACHED says why it is said).
@@ -469,19 +496,23 @@ class ring_core
     if constexpr (Capacity == 0) {
       METL_DETAIL_NO_SLOT_IS_REACHED();
     }
-    return this->storage().items[index].addr();
+    // `data() + index`, not `slot(index)`: clang then folds the index into the
+    // store. With the byte address, push_overwrite took one more instruction.
+    return this->storage().data() + index;
   }
+  // Through the slot's byte address, not `data() + index`: GCC 14 for Cortex-M
+  // makes the range-for up to 28 B larger with the latter.
   T& storage_at(size_type index) noexcept {
     if constexpr (Capacity == 0) {
       METL_DETAIL_NO_SLOT_IS_REACHED();
     }
-    return this->storage().items[index].ref();
+    return *std::launder(static_cast<T*>(this->storage().slot(index)));
   }
   const T& storage_at(size_type index) const noexcept {
     if constexpr (Capacity == 0) {
       METL_DETAIL_NO_SLOT_IS_REACHED();
     }
-    return this->storage().items[index].ref();
+    return *std::launder(static_cast<const T*>(this->storage().slot(index)));
   }
 
   size_type head_;

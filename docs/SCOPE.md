@@ -226,9 +226,9 @@ DMA region, `format.hpp` for a log line — cannot have an in-library caller, be
 the thing that calls it is by definition outside METL. For those, the caller rule is
 replaced by two harder questions, both of which have to be answered in the PR:
 
-1. **Is the gap structural or speculative?** `ring_core.hpp` states that a ring's
-   elements are not contiguous, so no existing type *can* hand a peripheral a
-   pointer. Nothing in `include/metl` includes `<charconv>` or `<cstdio>`, so no
+1. **Is the gap structural or speculative?** `ring_buffer` can show the elements it
+   holds as contiguous memory (`as_spans()`), but not its free space, so no other
+   type *can* hand a peripheral a region to fill. Nothing in `include/metl` includes `<charconv>` or `<cstdio>`, so no
    existing type *can* turn a number into text. Those are structural. "It would be
    nice to have" is not.
 2. **Is it exercised by a real use, not an assertion that it is useful?** The PR
