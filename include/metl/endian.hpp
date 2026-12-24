@@ -8,8 +8,9 @@
 ///   | every function in this header | wait-free, bounded by `sizeof(T)` |
 ///
 /// Byte swapping is a loop over the bytes of `T`, at most eight iterations for a
-/// 64-bit type. Clang at -O2 emits `REV` for it. GCC emits `REV16` for 16 bits,
-/// but keeps the loop, or shifts, for 32 and 64 bits.
+/// 64-bit type. Clang at -O2 emits `REV` for it (arm64). GCC emits `REV16` for
+/// 16 bits, but keeps the loop, or shifts, for 32 and 64 bits (GCC 14.2 on
+/// Cortex-M3, GCC 16 on arm64).
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"

@@ -241,6 +241,7 @@ METL_NODISCARD constexpr T bit_ceil(T value) noexcept {
     return 0;
   }
 
+  // Cast back, as in bit_floor.
   return static_cast<T>(T{1} << width);
 }
 

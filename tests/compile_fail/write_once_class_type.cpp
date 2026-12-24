@@ -12,6 +12,8 @@
 
 namespace {
 
+// A destructor, not a copy operation: that would fail on its own and mask the
+// assertion under test.
 struct has_user_dtor {
   std::uint32_t value{};
   ~has_user_dtor() {}

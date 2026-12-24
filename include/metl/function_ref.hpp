@@ -126,8 +126,8 @@ class function_ref<R(Args...)> {
   // Two-pointer layout à la std::function_ref (P0792): a single word holding
   // EITHER the bound object's address OR a function pointer (of the exact
   // signature, or a converted one), plus the thunk. The thunk selects the
-  // active union member per binding kind, so the cases never share storage and no dead slot is threaded
-  // through calls.
+  // active union member per binding kind, so the cases never share storage and no
+  // dead slot is threaded through calls.
   //
   // A union (not a shared `void*`) is required: casting between an object
   // `void*` and a function-pointer type is not portable. The active member is

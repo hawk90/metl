@@ -55,7 +55,8 @@ import tempfile
 #
 # A budget goes DOWN with the change that makes the benchmark cheaper: a count
 # under it by more than the tolerance fails. It goes UP only with what got more
-# expensive, and why, in the commit message.
+# expensive, and why, in the commit message. Measured by the `bench-smoke` job: a
+# local libc and compiler give different counts.
 #
 # Two CI runs of the same source agreed to within 28 instructions on every entry
 # -- at most 0.06%, and on the larger ones exactly zero. That is where

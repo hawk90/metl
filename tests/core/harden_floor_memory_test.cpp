@@ -1,4 +1,4 @@
-// The memory-safety floor at METL_HARDENING_NONE.
+// The memory-safety floor at METL_HARDENING_NONE (#241).
 //
 // This TU strips METL_ASSERT. Each case below is a precondition violation that,
 // with only METL_ASSERT guarding it, wrote out of bounds:

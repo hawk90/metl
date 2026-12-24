@@ -84,7 +84,7 @@ _BITFIELD_CONSTANT = ("it checks in a constant expression that bitfield::encode 
                       "at run time)")
 
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
-                   "spelled once, as metl::version_* and METL_VERSION_* in detail/abi.hpp")
+                   "spelled once, as METL_VERSION_* in detail/abi.hpp, which metl::version_* in config.hpp repeat")
 _CHAINED = ("it asserts how the unordered containers were built before #699: twice as many slots as "
             "elements, and a table rebuilt in place")
 _HOME_BUCKET = ("its conformance.hpp calls metl::detail::compute_bucket_count, which is not public (README "

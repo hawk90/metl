@@ -127,6 +127,14 @@ import tempfile
 # red job green. "Do not pad" is the whole point: a budget set above what was
 # measured is a ratchet that has stopped ratcheting.
 #
+# Before raising one:
+#   * A check passes __LINE__ to the assert handler, so comment lines added or
+#     removed above it can grow the code with no code change: past 255 the number
+#     no longer fits a 16-bit `movs` (+4 bytes, measured twice: #601, #161).
+#   * A much larger rise on M0 than on the others usually means 64-bit arithmetic
+#     or a runtime divide, which M0 has no instruction for. metl/parse.hpp first
+#     cost +1504 on M0 against +812, and that was the bug to fix, not the budget.
+#
 # M0 is larger mainly because it links libgcc's __ctzsi2 (ARMv6-M has no
 # count-trailing-zeros instruction) and Thumb-1 code is less dense. The current
 # values come from the unordered containers' chained index (#699).

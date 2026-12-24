@@ -170,8 +170,7 @@ jobs:
           # Windows / MSVC: Release and Debug rows. `compiler` is left unset so
           # CMake picks the Visual Studio generator (the POSIX configure step is
           # skipped on Windows) and the job name falls back to `msvc`.
-          # Debug as well: Release defines NDEBUG, which compiles the debug-only
-          # checks out.
+          # Debug as well: it is the only unoptimized MSVC build.
           - os: windows-2025
             build_type: Release
           - os: windows-2025
@@ -248,11 +247,9 @@ jobs:
   # ---------------------------------------------------------------------------
   # Release + -Werror — gates warning hygiene in an optimized/NDEBUG build.
   #
-  # Under NDEBUG, asserts (and their operands) compile out, so a variable used
-  # only by an assert becomes -Wunused. The tests use CHECK/CHECK_EQ (which run
-  # in Release too) precisely so this job stays green AND the assertions are
-  # actually exercised in an optimized build. Complements the Debug -Werror
-  # jobs, which never see the NDEBUG warning surface.
+  # Some warnings come from the optimizer (-Wmaybe-uninitialized, -Warray-bounds),
+  # so the Debug -Werror jobs never see them. METL's checks and the tests' CHECK do
+  # not depend on NDEBUG, so both run here too.
   # ---------------------------------------------------------------------------
   release-werror:
     name: release-werror / ${{ matrix.compiler.cc }}
@@ -2874,6 +2871,9 @@ jobs:
   # `if: always()` is load-bearing. Without it this job is SKIPPED when a
   # dependency fails — and GitHub counts a skipped required check as PASSING, so
   # the gate would go green precisely when CI is red.
+  #
+  # For the same reason no job may use `continue-on-error`: its failure would
+  # reach this gate as a success. If a job flakes, fix the flake.
   # ---------------------------------------------------------------------------
   ci-gate:
     name: ci-gate

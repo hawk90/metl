@@ -97,7 +97,8 @@ alignas(std::atomic<std::uint32_t>) std::uint32_t g_smoke_atomic_storage{};
 // std::conditional_t and NOT an explicit specialization: `template <> struct
 // S<true> { metl::atomic_handle<H> cell; };` is a concrete class rather than a
 // template, so its member's type is instantiated as soon as the specialization
-// is DECLARED. Naming a specialization as a template argument does not
+// is DECLARED, and atomic_handle's static_assert then fires on Cortex-M0 only.
+// Naming a specialization as a template argument does not
 // instantiate it, so this form really is lazy.
 struct smoke_no_atomic_handle {};
 using smoke_handle = metl::versioned_handle<struct smoke_handle_tag>;

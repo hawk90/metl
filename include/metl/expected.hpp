@@ -571,6 +571,7 @@ class expected_core {
 template <typename E>
 class expected_void_core {
  public:
+  // Before the constructors, as in expected_core (GCC 9).
   static constexpr bool nothrow_move_construct = std::is_nothrow_move_constructible_v<E>;
   static constexpr bool nothrow_move_assign =
       std::is_nothrow_move_constructible_v<E> && std::is_nothrow_move_assignable_v<E>;

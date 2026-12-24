@@ -1,7 +1,7 @@
 // Regression test: fixed_function::operator() is const but invokes a target
 // that may mutate its own state (mirroring std::function / mutable lambdas).
 // The stored callable is in a `mutable` buffer, so mutating it through a *const*
-// fixed_function is well-defined; UBSan runs would report it otherwise.
+// fixed_function is well-defined. No sanitizer reports a missing `mutable`.
 
 #include "metl_check.hpp"
 

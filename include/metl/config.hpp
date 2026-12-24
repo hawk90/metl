@@ -68,7 +68,10 @@
 //      16 bytes of flash for CRC-8, 32 for CRC-16, 64 for CRC-32 — and only for
 //      the widths a program actually uses.
 //
-// The results are byte-for-byte identical either way, and a test pins that.
+// The default is 1: the bit-at-a-time loop takes about 1.7 times as long (crc32
+// on an arm64 host), a poor trade for the tens of bytes a table costs. Set
+// -DMETL_CRC_TABLE=0 on a flash-starved target. The results are byte-for-byte
+// identical either way, and a test pins that.
 //
 // ODR: like METL_HARDENING, this changes the bodies of inline functions and must
 // be uniform across every TU in a program.

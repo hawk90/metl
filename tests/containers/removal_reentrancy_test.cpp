@@ -2,8 +2,8 @@
 // calls back into the object that holds it.
 //
 // Removal commits first and destroys after, so a destructor that unregisters
-// itself (erase by its own key) is not destroyed twice. (The
-// sequence containers are in sequence_reentrancy_test.cpp.)
+// itself (erase by its own key) is not destroyed twice. (The sequence
+// containers are in sequence_reentrancy_test.cpp.)
 
 #include "metl_check.hpp"
 

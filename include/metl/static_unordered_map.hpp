@@ -735,6 +735,9 @@ class static_unordered_map
   };
 
   // The body of swap, without its clear-both-on-throw.
+  // The slots both use come first, in a loop of their own: until those are done
+  // each index still describes its own elements, so an element destructor that
+  // looks here, when a throw ends an element early, finds live ones only.
   void swap_contents(static_unordered_map& other, spare_element& spare) noexcept(swap_cannot_throw) {
     using std::swap;
     for (size_type i = 0; i < slot_count; ++i) {

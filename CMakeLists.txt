@@ -345,9 +345,10 @@ if(METL_BUILD_TESTS)
   # Fuzz-harness replay.
   #
   # Without this replay, the reference models in the harnesses run only in the
-  # `fuzz-smoke` job and ClusterFuzzLite: not on macOS, on gcc, on a cross target
-  # or under QEMU. fuzz/replay_main.cpp supplies the bytes from a fixed seed. It
-  # does not replace fuzzing: it has no coverage guidance.
+  # `fuzz-smoke` job and ClusterFuzzLite: not on macOS or on gcc.
+  # fuzz/replay_main.cpp supplies the bytes from a fixed seed. It does not replace
+  # fuzzing, as it has no coverage guidance, and it does not cover the cross
+  # targets or QEMU.
   #
   # GLOBbed, so a new harness cannot be missing here.
   # -------------------------------------------------------------------------

@@ -67,7 +67,9 @@ METL_DETAIL_ABI_BEGIN
 /// return the FIRST CONTIGUOUS RUN, which stops at the physical end of the buffer.
 /// So `writable_span().size()` can be smaller than `writable_size()` — that is the
 /// wrap, not a full ring. A caller that needs the rest calls again after
-/// committing/consuming. What is guaranteed: **an empty span means full (or
+/// committing/consuming. Returning two spans, as `ring_buffer::as_spans` does,
+/// would push the wrap onto every caller, including those that never meet it, and
+/// mapping the pages twice needs an MMU and an OS. What is guaranteed: **an empty span means full (or
 /// empty) and nothing else** — if there is any room at all, the contiguous run is
 /// non-empty.
 ///

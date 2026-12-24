@@ -8,6 +8,9 @@
 // equal terms -- when the two disagree, std:: is right by definition and METL
 // is the thing under test. The model's job is to be obviously correct, so it is
 // written to be dull.
+//
+// std::map allocates. Only host builds include this header, so invariant I1 (no
+// heap) is not affected.
 
 #ifndef METL_FUZZ_FUZZ_MODEL_HPP
 #define METL_FUZZ_FUZZ_MODEL_HPP

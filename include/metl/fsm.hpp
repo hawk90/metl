@@ -182,7 +182,7 @@ class fsm {
   ///       reentrant `dispatch()` from within the action observes the updated
   ///       state and cannot re-fire this same transition, unless it is a
   ///       self-transition: there, dispatching the same event from the action
-  ///       recurses without end. Such a dispatch chains: the state it leaves
+  ///       recurses without end. Any other such dispatch chains: the state it leaves
   ///       was never entered, so its exit hook is skipped, and this call's
   ///       entry hook is skipped because the machine has moved on. `a -> b`
   ///       whose action dispatches `b -> c` runs `exit a, enter c`.

@@ -65,6 +65,8 @@ constexpr std::uint16_t crc16_update_byte(std::uint16_t crc, std::uint8_t byte) 
 /// @param bytes The bytes to checksum.
 /// @param params Initial and final-XOR values (default: initial 0xFFFF, final 0x0000).
 /// @return The CRC-16 checksum. constexpr and heap-free.
+/// @note Uses a 16-entry nibble table by default (32 bytes of flash for this width).
+///       Set `METL_CRC_TABLE=0` for the table-free version; results are identical.
 METL_NODISCARD constexpr std::uint16_t crc16(span<const std::uint8_t> bytes,
                                              crc16_params params = {}) noexcept {
   return detail::crc_fold(bytes, params.initial, params.final_xor, detail::crc16_update_byte);

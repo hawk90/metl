@@ -135,8 +135,8 @@ class deadline_scheduler {
 
   /// @brief The earliest pending deadline, or `nullopt` if nothing is scheduled.
   /// @note This is the number an idle loop wants: sleep until it, then `run_due`.
-  ///       With a `metl::tick_extender`, wake at least once per counter period to
-  ///       call its `now()`.
+  ///       With a `metl::tick_extender`, also wake often enough that calls to its
+  ///       `now()` are less than one counter period apart.
   METL_NODISCARD optional<Tick> next_deadline() const noexcept {
     if (queue_.empty()) {
       return nullopt;
