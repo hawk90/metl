@@ -57,14 +57,14 @@ We credit reporters in the advisory and changelog unless you ask otherwise.
 
 metl deliberately uses **assert-based preconditions**. By design, violating a
 documented precondition — pushing past a fixed capacity, popping an empty
-container, indexing out of range — triggers a check, whose default handler
-is `[[noreturn]]` and calls `std::abort()`. This is *contractually correct*
-fail-fast behavior, not a vulnerability: it turns a programming error into an
-immediate, well-defined abort rather than silent corruption.
-Building with `METL_HARDENING=METL_HARDENING_NONE` compiles `METL_ASSERT` out,
-and breaking a precondition it checked is then undefined behaviour. The
-`METL_HARDEN` checks stay on at every level; `include/metl/config.hpp` lists
-what they cover.
+container, indexing out of range — fails a check. The default handler calls
+`std::abort()`, and the program stops even if your own handler returns. This is
+*contractually correct* fail-fast behavior, not a vulnerability: it turns a
+programming error into an immediate, well-defined abort rather than silent
+corruption. Building with `METL_HARDENING=METL_HARDENING_NONE` compiles
+`METL_ASSERT` out, and breaking a precondition it checked is then undefined
+behaviour. The `METL_HARDEN` checks stay on at every level;
+`include/metl/config.hpp` lists what they cover.
 
 Accordingly:
 
@@ -135,11 +135,12 @@ metl is continuously exercised for memory safety:
   warm, and a daily cron that prunes that corpus and measures what the harnesses
   actually reach. All of them **block**; none did until 2026-08-22, and the
   nightly run had been discarding its corpus for its entire history.
-- **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is that
-  a project "must have a significant user base and/or be critical to the global
-  IT infrastructure". METL has no known dependents, so it does not meet that bar, and the honest thing is to say so rather than leave it on a
-  list as if it were queued. The build wiring is ready and is exercised on every
-  PR; the project is not. Revisit when there are users to point at.
+- **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is
+  that a project "must have a significant user base and/or be critical to the
+  global IT infrastructure". METL has no known dependents, so it does not meet
+  that bar, and the honest thing is to say so rather than leave it on a list as
+  if it were queued. The build wiring is ready and is exercised on every PR;
+  the project is not. Revisit when there are users to point at.
 
 You can run the harnesses locally with a libFuzzer-capable Clang:
 

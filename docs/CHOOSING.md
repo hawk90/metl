@@ -33,7 +33,7 @@ Full statement:
 | Push and pop at **both** ends | [`fixed_deque<T, N>`](../include/metl/fixed_deque.hpp) | — |
 | A rolling window that **drops the oldest** when full | [`ring_buffer<T, N>`](../include/metl/ring_buffer.hpp) | `fixed_queue` refuses when full; this one has `push_overwrite` |
 | Highest-priority item first | [`fixed_priority_queue<T, N, Compare>`](../include/metl/fixed_priority_queue.hpp) | sorting a `fixed_vector` — O(n log n) per insert |
-| To link objects **you already own**, with no capacity to choose | [`intrusive_list<T>`](../include/metl/intrusive_list.hpp) / [`intrusive_forward_list<T>`](../include/metl/intrusive_forward_list.hpp) | a container of pointers — needs a capacity, and removing one is a search |
+| To link objects **you already own**, with no capacity to choose | [`intrusive_list<T>`](../include/metl/intrusive_list.hpp) / [`intrusive_forward_list<T>`](../include/metl/intrusive_forward_list.hpp) | a container of pointers — needs a capacity. `intrusive_list` removes an element in O(1); `intrusive_forward_list` searches for it |
 
 `ring_buffer` and `fixed_deque` iterate, but their elements are **not
 contiguous** — a ring wraps, so one pointer and length cannot cover them. Two can:
@@ -106,7 +106,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
 | `static_unordered_map`, `static_unordered_set` | lookups; inserting; assigning to an existing key; `erase` (only the erased element) | `clear`, assignment and `swap`: all. |
 | `ring_buffer`, `fixed_deque` | pointers and references to an element, and its place in an `as_spans()` span, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
-| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a comparator, a move or an `erase_if` predicate that throws while the heap is being reordered clears `fixed_priority_queue`: all. |
+| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a throw while `fixed_priority_queue` reorders its heap, or from an `erase_if` predicate, clears it: all. |
 
 Copy, move and swap work element by element, because each container holds its
 elements inline:

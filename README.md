@@ -196,7 +196,7 @@ Concurrency
   out **contiguous spans**, so a driver fills or drains it in place instead of
   byte at a time. The one thing `ring_buffer` cannot do: its `as_spans()` shows
   the elements it holds, not its free space, so a peripheral has nowhere to
-  write. Does
+  write. It does
   **no** cache maintenance — see the header before pointing DMA at it.
 - [`mpmc_queue`](include/metl/mpmc_queue.hpp) — bounded lock-free multi-producer /
   multi-consumer queue (sequence numbers, no double-width CAS). Requires a
@@ -379,10 +379,13 @@ FetchContent_MakeAvailable(metl)
 find_package(metl CONFIG REQUIRED)
 ```
 
+This page describes `main`. `METL_HARDENING_LEVEL` and `as_spans()` are newer
+than 2.0.0-alpha.4: until 2.0.0-alpha.5 is out, pin a commit of `main` to use
+them.
+
 Then, whichever you chose:
 
 ```cmake
-
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE metl::metl)
 ```

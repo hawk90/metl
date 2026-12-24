@@ -68,13 +68,16 @@ Consequences:
   exception of its own. With exceptions enabled it is exception-neutral: a throw
   from your element type, hasher or callback propagates, and the container stays
   valid. What it then holds:
-  - **Adding one element at the end** of a sequence container leaves it unchanged.
+  - **Adding one element at either end** of a sequence container leaves it
+    unchanged, except that `push_overwrite` on a full ring may already have
+    dropped the oldest element.
+  - **Copy assignment** of any container leaves the elements copied so far.
   - **Shifting, assigning or adding several** elements in a sequence container
-    (`insert`, `erase`, `assign`, `resize`, copy assignment, `swap`) can stop
-    half-way: some elements are old, some new, some moved-from.
+    (`insert`, `erase`, `assign`, `resize`, `swap`) can stop half-way: some
+    elements are old, some new, some moved-from.
   - **A reorder that is interrupted** (a shift in `flat_map` / `flat_set`, a sift
-    in `fixed_priority_queue`, a `swap` of any of those or of an unordered
-    container) leaves the container **empty** -- never half-sorted.
+    or `erase_if` in `fixed_priority_queue`, a `swap` of any of those or of an
+    unordered container) leaves the container **empty** -- never half-sorted.
 
   Unchecked accessors (`value()`, `operator*`, `at()`)
   assert on a broken precondition and, by default, `std::abort()`. **Always branch on
@@ -253,7 +256,7 @@ if (auto r = parse_u32(text)) {
     switch (r.error()) { /* ... */ }
 }
 
-// optional: value_or() gives the default without an `if` here.
+// optional: value_or() gives the default without an `if`.
 std::int32_t gain = config_lookup("gain").value_or(1);
 
 // std::variant: dispatch with visit (handles every alternative).

@@ -75,14 +75,14 @@ that is not `std::forward`ed, an rvalue-reference parameter that is not
 `pre-commit install` also registers a **pre-push hook**, `tools/pre_push.py`,
 which runs most of the CI checks that can run on a workstation before the push
 leaves it. It tests the commit you push, so commit or stash every edit and
-untracked file first. What it runs, and what stays on CI and why, is listed at the top of that
-script. A few minutes cold, less once its `build-prepush/` directories are
-warm; `--quick` stops after the source gates. A branch that changes `include/`
-also builds and runs the last release's tests and examples against its headers
-(`tools/check_source_compat.py`), about two minutes more. That step finds the
-release by its `vX.Y.Z` tag and fails without one, so keep tags fetched
-(`git fetch --tags`). `git push --no-verify` skips the hook; CI still runs
-everything.
+untracked file first. What it runs, and what stays on CI and why, is listed at
+the top of that script. A few minutes cold, less once its `build-prepush/`
+directories are warm; `--quick` stops after the source gates. A branch that
+changes `include/` also builds and runs the last release's tests and examples
+against its headers (`tools/check_source_compat.py`), about two minutes more.
+That step finds the release by its `vX.Y.Z` tag and fails without one, so keep
+tags fetched (`git fetch --tags`). `git push --no-verify` skips the hook; CI
+still runs everything.
 
 The hook's Python tools use only the standard library, except one:
 `tools/check_antipatterns.py` reads YAML, so it needs PyYAML
