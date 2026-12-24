@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Progress guarantees for `metl::hash` (docs/SCOPE.md section 1).
+/// @brief Progress guarantees for `metl/hash.hpp` (docs/SCOPE.md section 1).
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
@@ -175,7 +175,7 @@ METL_NODISCARD constexpr std::size_t fnv1a(const unsigned char* data, std::size_
 }
 
 /// @brief FNV-1a hash over a typed buffer, consumed byte-by-byte.
-/// @tparam T Element type of the pointer; only used for the caller's convenience.
+/// @tparam T Element type; its size sets how many bytes are hashed.
 /// @param data Pointer to the first element; its object representation is hashed.
 /// @param len Number of `T` elements to hash, i.e. `len * sizeof(T)` bytes.
 /// @return The FNV-1a hash of the underlying bytes.
@@ -261,8 +261,9 @@ METL_NODISCARD inline std::size_t hash_combine_all(const Ts&... values) {
 }
 
 /// @brief Identity hash for integer keys.
-/// @note Transparent (`is_transparent`). Returns the value cast to `std::size_t` unchanged; the caller
-///       is responsible for ensuring keys have good distribution. A key wider than `std::size_t`
+/// @note Transparent (`is_transparent`). Returns the value cast to `std::size_t` unchanged. The
+///       unordered containers mix it, so strided keys are fine there; a table that masks it
+///       directly needs well-spread keys. A key wider than `std::size_t`
 ///       keeps only its low bits: on a 32-bit target, 64-bit keys that differ only in the high
 ///       word collide.
 struct identity_hash {
@@ -297,7 +298,7 @@ struct identity_hash {
 /// @warning The object-representation fallback static_asserts on
 ///          `std::has_unique_object_representations<T>`: the type must have a unique object
 ///          representation (no padding, no ambiguous bit patterns such as floating point) or it will
-///          not compile. Provide a specialized hash for other types, and for any type -- a pointer,
+///          not compile. Write your own hasher for other types, and for any type -- a pointer,
 ///          or a struct holding one -- whose equality looks past its own bytes.
 /// @note A signed and an unsigned argument hash equally only when they hold the same value: `-1`
 ///       and `0xFFFFFFFFu` do not, although `std::equal_to<>` compares them equal after conversion.
@@ -342,13 +343,13 @@ struct fnv1a_hash {
       // value has a unique byte pattern. For types with padding bytes or
       // floating point (-0.0 vs +0.0), two equal objects can hash differently,
       // breaking the hash/equality invariant. Gate the raw-bytes overload on
-      // has_unique_object_representations; specialize fnv1a_hash for other
-      // types. A pointer passes the gate and hashes by address, which is sound
+      // has_unique_object_representations; other types need their own
+      // hasher. A pointer passes the gate and hashes by address, which is sound
       // exactly when equality compares addresses.
       static_assert(std::has_unique_object_representations_v<T>,
                     "fnv1a_hash default overload hashes the raw object representation, which is only "
                     "sound for types with a unique object representation (no padding / no ambiguous "
-                    "bit patterns). Provide a specialized hash for other types.");
+                    "bit patterns). Write your own hasher for other types.");
       return fnv1a(reinterpret_cast<const unsigned char*>(detail::addressof(value)), sizeof(T));
     }
   }

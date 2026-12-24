@@ -10,11 +10,6 @@
 
 namespace {
 
-// A stateful hasher: each default-constructed instance gets its own id, and
-// every call is counted against the id of the instance that made it. Copying
-// the hasher copies the id, so the counts show whose hasher a map is using.
-// A hasher that may throw (it never does). The in-place rebuild then takes its
-// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
 // An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
 // Every slot must start on a 64-byte boundary, wherever it sits (#776).
 struct alignas(64) over_aligned {
@@ -26,10 +21,14 @@ inline bool on_64(const void* p) {
   return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
 }
 
+// A hasher that may throw (it never does), so lookups are not noexcept.
 struct may_throw_hash {
   std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
 };
 
+// A stateful hasher: each default-constructed instance gets its own id, and
+// every call is counted against the id of the instance that made it. Copying
+// the hasher copies the id, so the counts show whose hasher a map is using.
 struct counting_hash {
   static int next_id;
   static int calls[4];
@@ -308,7 +307,7 @@ int main() {
     CHECK(m.contains(static_cast<const char*>("beta")));
   }
 
-  // 17: power-of-2 probing must wrap correctly under collisions (struct identity hash).
+  // 17: keys that share a bucket, with an identity hash.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
@@ -316,7 +315,7 @@ int main() {
     metl::static_unordered_map<int, int, 4, identity_hash> m;
     // Multiples of 8, twice the bucket_count, which the identity hash alone would
     // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
-    // bucket 0 with a 64-bit size_t; 16 goes to bucket 5).
+    // bucket 0 with a 64-bit size_t; 16 goes to bucket 1).
     if (!m.try_emplace(0, 100).second || !m.try_emplace(8, 108).second || !m.try_emplace(16, 116).second ||
         !m.try_emplace(24, 124).second) {
       return 22;
