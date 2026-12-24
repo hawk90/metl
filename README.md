@@ -42,7 +42,7 @@ fully usable on host platforms for development and testing.
   table of text can be parsed at build time — the library detects that through
   `__cpp_lib_constexpr_dynamic_alloc` rather than the language version, so it
   degrades correctly on a C++20 compiler with an older standard library.
-- No exceptions, no heap, and no RTTI by default.
+- No heap, no RTTI, and no exceptions of its own.
 - Deterministic, fixed-capacity data structures and allocators.
 - Bazel-style CMake helpers for libraries, tests, benchmarks, and binaries.
 - Clean under AddressSanitizer and UndefinedBehaviorSanitizer with
@@ -143,8 +143,8 @@ Worked example: [`examples/containers.cpp`](examples/containers.cpp)
 **Every operation that can run out of capacity comes in two forms.** `X(...)`
 treats "full" as a programming error and asserts; `try_X(...)` treats it as a
 normal outcome, reports it by return value, and leaves the container **exactly as
-it was** — never half-applied. The known exceptions, three plain names kept
-until 2.0.0 and one `try_` form under a throwing constructor, are listed in
+it was** — never half-applied. The one known exception,
+`mpmc_queue::try_emplace` with a constructor that can throw, is described in
 [SCOPE.md §9](docs/SCOPE.md#r1--the-pair).
 
 ```cpp
@@ -194,8 +194,9 @@ Concurrency
 - [`spsc_queue`](include/metl/spsc_queue.hpp).
 - [`spsc_byte_ring`](include/metl/spsc_byte_ring.hpp) — SPSC byte ring that hands
   out **contiguous spans**, so a driver fills or drains it in place instead of
-  byte at a time. The one thing `ring_buffer` cannot do: its elements are
-  deliberately non-contiguous, so it has no pointer to give a peripheral. Does
+  byte at a time. The one thing `ring_buffer` cannot do: its `as_spans()` shows
+  the elements it holds, not its free space, so a peripheral has nowhere to
+  write. Does
   **no** cache maintenance — see the header before pointing DMA at it.
 - [`mpmc_queue`](include/metl/mpmc_queue.hpp) — bounded lock-free multi-producer /
   multi-consumer queue (sequence numbers, no double-width CAS). Requires a
@@ -269,7 +270,9 @@ Configuration
 - [`config.hpp`](include/metl/config.hpp) — the `METL_*` macros a build may
   set: `METL_HARDENING` (which precondition checks stay compiled in) and
   `METL_CRC_TABLE` (nibble-table or bit-at-a-time CRC), `METL_ASSERT_STRINGS`
-  (keep or drop the text of a failed check), plus the check macros
+  (keep or drop the text of a failed check) and
+  `METL_INTRUSIVE_PTR_TRIVIAL_ABI` (under Clang, pass `intrusive_ptr` in a register), plus
+  the check macros
   it defines — `METL_ASSERT` / `METL_DASSERT`, which the hardening level
   controls, and `METL_HARDEN`, which is always on (these cannot be predefined:
   doing so is an `#error`). Set them identically in
@@ -293,8 +296,8 @@ Configuration
   PR.**
 - **[Cookbook](docs/COOKBOOK.md)** — task-oriented recipes (fixed-capacity
   vector, error handling without exceptions, ISR↔main-loop SPSC queue,
-  memory-mapped registers, a small FSM, …). Every snippet mirrors a compiled
-  example.
+  memory-mapped registers, a small FSM, …). Every section links a
+  compiled example.
 - **[Examples](examples/)** — self-contained, `main()`-returning-0 programs,
   each compiled under `-Wall -Wextra -Werror -std=c++17` and run in CI:
 
@@ -307,6 +310,8 @@ Configuration
   | [`uart_byte_ring.cpp`](examples/uart_byte_ring.cpp) | `spsc_byte_ring` (zero-copy driver region, wrap) |
   | [`mmio_peripheral.cpp`](examples/mmio_peripheral.cpp) | `mmio`, `register_access`, `bitfield` |
   | [`error_handling.cpp`](examples/error_handling.cpp) | `expected`, `optional`, `std::variant` |
+  | [`callbacks.cpp`](examples/callbacks.cpp) | `function_ref`, `delegate`, `fixed_function`, `event_dispatcher`, `scope_exit` |
+  | [`handles_and_pools.cpp`](examples/handles_and_pools.cpp) | `object_pool`, `handle_pool` (a stale pointer against a stale handle) |
   | [`log_line.cpp`](examples/log_line.cpp) | `format`, `fixed_string` (diagnostics without stdio) |
   | [`wire_values.cpp`](examples/wire_values.cpp) | `parse` (telemetry fields, boundary refusal, fixed point) |
   | [`coroutine_task.cpp`](examples/coroutine_task.cpp) | `coro/protothread` |
@@ -356,11 +361,27 @@ ctest --test-dir build -j
 
 ## CMake integration
 
-After `cmake --install`, downstream projects can consume METL via
-`find_package`:
+METL is header-only: there is nothing to link. Three ways to get the
+`metl::metl` target:
 
 ```cmake
+# 1. A copy or git submodule in your tree
+add_subdirectory(third_party/metl)
+
+# 2. Fetched at configure time; pin a tag
+include(FetchContent)
+FetchContent_Declare(metl
+  GIT_REPOSITORY https://github.com/hawk90/metl.git
+  GIT_TAG        v1.15.0)   # the stable release; v2.0.0-alpha.4 for this page
+FetchContent_MakeAvailable(metl)
+
+# 3. Installed: cmake -B build && cmake --install build --prefix <dir>
 find_package(metl CONFIG REQUIRED)
+```
+
+Then, whichever you chose:
+
+```cmake
 
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE metl::metl)
@@ -588,8 +609,9 @@ and nightly on `main`. A failed nightly run opens an issue.
 | Sanitizers | Linux / clang — ASan+UBSan (Debug; again at `METL_HARDENING=0`; again optimized), TSan (Debug, `-Werror`) | build + `ctest` (incl. threaded tests) | `sanitizers` |
 | ARM Cortex-M (gcc) | Cortex-M0/M3/M4/M7, freestanding | cross-compile + code size | `arm-cross` |
 | **ARM Cortex-M (run)** | **Cortex-M3 / M4 / M7 under qemu-system-arm** (mps2-an385 / an386 / an500) | **cross-compile + RUN the test suite** — every test except the deny-list in [`tools/run_qemu_tests.py`](tools/run_qemu_tests.py), each entry with its reason (threads, exceptions, host runtime) | `qemu-conformance` |
-| ARM Cortex-M0 (run) | an **ARMv6-M build** executed on the AN385's ARMv7-M core — QEMU has no M0 board | runs the same suite, except that the test files of the three CAS-requiring types — `mpmc_queue`, `atomic_handle`, `intrusive_ptr` — must *fail to compile*. Proves the M0 **build** runs, **not** that an M0 **core** runs it: core-level differences (unaligned access, absent VTOR) are out of scope, which is why the interrupt tests skip themselves there | `qemu-conformance` |
+| ARM Cortex-M0 (run) | an **ARMv6-M build** executed on the AN385's ARMv7-M core — QEMU has no M0 board | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. Proves the M0 **build** runs, **not** that an M0 **core** runs it: core-level differences (unaligned access, absent VTOR) are out of scope, which is why the interrupt tests skip themselves there | `qemu-conformance` |
 | ARM Cortex-M (clang) | cortex-m4, `arm-none-eabi` target | second frontend, `-fsyntax-only` | `cross-syntax` (`arm-cross-clang / cortex-m4`) |
+| ARM Cortex-M0 (clang) | cortex-m0, `arm-none-eabi` target | builds the ISR-facing index operations at `-O2`; a call to any `__atomic_*` library function fails | `cross-syntax` (`arm-cross-clang / cortex-m0`) |
 | RISC-V | rv64 (linux-gnu g++) | freestanding `-fsyntax-only` | `cross-syntax` (`riscv-cross / rv64`) |
 | Xtensa (ESP32) | ESP-IDF component, `esp32` target | `idf.py build` (Docker) | `esp-idf` |
 | RISC-V (ESP32-C3) | ESP-IDF component, `esp32c3` target | `idf.py build` (Docker) | `esp-idf` |
@@ -609,7 +631,7 @@ and nightly on `main`. A failed nightly run opens an issue.
 | Install / consume | `find_package(metl)` downstream | install + build + **run** a consumer | `install-check` |
 | Conan package | `conan create` + `test_package/` | build + **run** a consumer against the *packaged* headers; a pre-C++17 profile must be refused | `conan` |
 | Single-header | generated amalgamation of every stable public header | redirect every `metl/*.hpp` at it and **run the whole test suite through it** (less the `metl/exp/` tests) | `amalgamation` |
-| Static analysis | clang-tidy, deduplicated | distinct-finding count against a ratchet that only goes down, except on a clang-tidy version bump, which is recorded with its reason in `ci.yml` | `clang-tidy` |
+| Static analysis | clang-tidy, deduplicated | every finding must be listed in `tools/clang_tidy_baseline.txt`, and a listed finding that is gone must be removed | `clang-tidy` |
 | Consumer warnings | clang and gcc × C++17 / C++20 | every host test, fuzz and example TU under a strict consumer warning set, as errors | `consumer-warnings` |
 | Fuzzing | libFuzzer + ASan/UBSan, every `fuzz/` harness | bounded run of each harness; fails on crash, leak or timeout | `fuzz-smoke` |
 | Mutation testing | host | deliberately broken library builds; every mutant must be caught by some gate (`tools/check_mutants.py`) | `mutants` |
@@ -710,7 +732,8 @@ METL is licensed under the [Apache License, Version 2.0](LICENSE).
 
 **2.0.0-alpha.4** — pre-release of 2.0. Every break planned for 2.0 is in, but
 the API and ABI may still change before 2.0.0
-([CHANGELOG.md](CHANGELOG.md)). For a stable release use **1.15.0**.
+([CHANGELOG.md](CHANGELOG.md)). For a stable release use
+[**1.15.0**](https://github.com/hawk90/metl/releases/tag/v1.15.0).
 METL follows [Semantic Versioning](https://semver.org/): the
 public API changes incompatibly only in a new major version. "Public" means every
 header under `include/metl/` except `detail/` and `exp/`, everything in namespace
