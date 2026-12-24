@@ -16,8 +16,10 @@
 #include <metl/detail/construct.hpp>
 #include <metl/optional.hpp>
 
-// After the METL headers on purpose: included first, it would define the
-// feature-test macro for construct.hpp and hide exactly the bug below.
+// After the METL headers on purpose: included first, <version> would define the
+// feature-test macro for construct.hpp and hide exactly the bug below. <utility>
+// may include it.
+#include <utility>
 #include <version>
 
 // Gate on what the library gates on (detail/construct.hpp), not __cplusplus:
@@ -46,6 +48,7 @@ static_assert(constexpr_roundtrip() == 42, "optional must be constant-evaluable 
 constexpr metl::optional<int> kGlobal{7};
 static_assert(kGlobal.has_value(), "constexpr optional variable must hold a value");
 static_assert(*kGlobal == 7, "constexpr optional operator* must be usable in constant evaluation");
+static_assert(*std::move(kGlobal) == 7, "and so must the const rvalue overload (#842)");
 
 // in_place construction is likewise constant-evaluable.
 constexpr metl::optional<int> kInPlace{metl::in_place, 9};
