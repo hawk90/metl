@@ -1,0 +1,1 @@
+- `static_unordered_map` and `static_unordered_set` use all bits of an enum key that is wider than `std::size_t`, as they do for an integer key. On a 32-bit target, enum keys that differed only in the high word shared one bucket (#838).

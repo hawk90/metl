@@ -117,8 +117,8 @@ METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
   return x;
 }
 
-/// @brief `hasher(key)`, except that a key wider than `std::size_t` hashed by
-///        `std::hash` keeps its high bits (#643).
+/// @brief `hasher(key)`, except that an integer or enum key wider than
+///        `std::size_t` hashed by `std::hash` keeps its high bits (#643, #838).
 ///
 /// libstdc++'s `std::hash<unsigned long long>` is `static_cast<size_t>(key)`.
 /// On a 32-bit `size_t` that drops the high word, so 64-bit keys that differ
@@ -129,7 +129,7 @@ METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
 template <typename Hash, typename K>
 METL_NODISCARD constexpr std::size_t hash_key(const Hash& hasher,
                                               const K& key) noexcept(noexcept(hasher(key))) {
-  if constexpr (std::is_same_v<Hash, std::hash<K>> && std::is_integral_v<K> &&
+  if constexpr (std::is_same_v<Hash, std::hash<K>> && (std::is_integral_v<K> || std::is_enum_v<K>) &&
                 (sizeof(K) > sizeof(std::size_t))) {
     using wide = std::make_unsigned_t<K>;
     wide value = static_cast<wide>(key);
