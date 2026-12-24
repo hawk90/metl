@@ -857,9 +857,9 @@ using expected_void_base = expected_layers<expected_void_core<E>,
 template <typename U, typename... Args>
 void replace_live(U* slot, expected_state& state, expected_state settled, Args&&... args) {
   if constexpr (!std::is_move_constructible_v<U>) {
-    // Nothing can be built aside or set aside for a rollback -- std::expected::
-    // emplace rejects such a U outright; METL keeps accepting it, without the
-    // aliasing support, and stops if its constructor throws.
+    // Nothing can be built aside or set aside for a rollback, so there is no
+    // aliasing support, and a constructor that throws stops the program.
+    // std::expected::emplace accepts only a constructor that cannot throw.
     state = expected_state::switching;
     slot->~U();
 #if !METL_NO_EXCEPTIONS
@@ -904,8 +904,8 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// @brief A fixed-storage value-or-error result type (in-place, no heap).
 ///
 /// Holds either a value `T` or an error `E` in an internal union; it never
-/// allocates. Copyable when both `T` and `E` are, and trivially copyable and
-/// trivially destructible when both are.
+/// allocates. Copyable when both `T` and `E` are, trivially destructible when
+/// both are, and trivially copyable when both are and both can be assigned.
 /// @par Constant initialization
 /// The default, value, error, `unexpected` and in-place constructors are
 /// constant-evaluable in every standard, C++17 included, whenever the
@@ -920,8 +920,9 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// `value_or`, `error_or`) is constant-evaluable from C++20, where an expected
 /// of any `T` and `E` is a literal type. The monadic operations (`and_then`,
 /// `transform`, `or_else`, `transform_error`) are constant-evaluable from C++20
-/// too, when their callable is. In every standard
-/// the copy and move constructors, assignment, `emplace` and `swap` are not.
+/// too, when their callable is. In every standard the copy and move constructors
+/// and assignments are when they are trivial, and `emplace`, `emplace_error` and
+/// `swap` are not.
 /// @par Reference invalidation
 /// A reference to the value or the error stays valid until that member ends:
 /// a switch between value and error (by assignment, `emplace`/`emplace_error`
@@ -931,14 +932,16 @@ void replace_live(U* slot, expected_state& state, expected_state settled, Args&&
 /// A switch between value and error, or an `emplace`, that throws leaves the
 /// expected as it was: the new member is built aside first, and the old one is
 /// set aside and moved back if moving the new one into place throws. When that
-/// move back throws too, or when the constructor of a member that cannot be
-/// moved throws after the old member was destroyed, nothing is left to restore,
-/// and the operation stops at METL_HARDEN instead of throwing. Only a type whose
-/// move or constructor can throw gets there. std::expected refuses these cases
-/// at compile time instead: it has no copy or move assignment when both `T` and
-/// `E` have a move that can throw, and `emplace` needs a constructor that
-/// cannot throw. METL accepts them, so code built with `-fno-exceptions`, where
-/// none of this can happen, keeps its assignment and `emplace`.
+/// move back throws too, or when an `emplace` replaces a value by a value or an
+/// error by an error of a type that cannot be moved and its constructor throws,
+/// nothing is left to restore, and the operation stops at METL_HARDEN instead of
+/// throwing. Only a type whose move or constructor can throw gets there.
+/// std::expected refuses these cases at compile time instead: it has no copy or
+/// move assignment when both `T` and `E` have a move that can throw, and
+/// `emplace` needs a constructor that cannot throw. METL accepts them, so code
+/// built with `-fno-exceptions`, where none of this can happen, keeps its
+/// assignment and `emplace`. With exceptions, a switch to a member that cannot
+/// be moved, by a constructor that can throw, needs an old member that can be.
 ///
 /// @tparam T The expected (success) value type.
 /// @tparam E The error type.
@@ -1016,7 +1019,7 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
  public:
   /// @brief Constructs a value-state expected from anything `T` can be built
   ///        from: `return "abc";` from a function returning
-  ///        `expected<fixed_string<8>, E>`.
+  ///        `expected<std::string_view, E>`.
   /// @note Explicit exactly when `U` does not implicitly convert to `T`, as for
   ///       `std::expected`.
   // Two overloads stand for C++20's `explicit(!std::is_convertible_v<U, T>)`
@@ -1279,7 +1282,7 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   /// @return Reference to the newly constructed value.
   /// @note `args` may refer into the current value or error (`e.emplace(e.value())`):
   ///       a movable new value is built before the old member is destroyed, at
-  ///       the cost of one move.
+  ///       the cost of one move, or two when its move can throw.
   template <typename... Args>
   T& emplace(Args&&... args) {
     require_settled();
@@ -1297,6 +1300,7 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   /// @tparam Args Constructor argument types forwarded to `E`.
   /// @param args Arguments forwarded to `E`'s constructor.
   /// @return Reference to the newly constructed error.
+  /// @note `args` may refer into the current value or error, as for `emplace`.
   template <typename... Args>
   E& emplace_error(Args&&... args) {
     require_settled();
@@ -1626,6 +1630,13 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 /// @brief Void specialization of expected: success carries no value.
 ///
 /// Holds either a valueless "success" state or an error `E` (in-place, no heap).
+/// @par Exceptions
+/// A switch to an error builds `E` in place: if that throws, the expected still
+/// holds success. `emplace_error` over an error is as in the primary template.
+/// @par Reference invalidation
+/// A reference to the error stays valid until a switch to success, an
+/// `emplace_error` or destruction.
+///
 /// @tparam E The error type.
 /// @note `value()` and `operator*` return void and ASSERT (abort by default) in
 /// the error state; `error()` asserts in the success state. Neither throws.
@@ -1671,9 +1682,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Constructs an error-state expected from an unexpected wrapper.
   /// @note Explicit exactly when the error does not implicitly convert to `E`,
-  ///       as for `std::expected`: `return unexpected(3);` into an
-  ///       `expected<T, long>` compiles, into an `expected<T, E>` whose `E(int)`
-  ///       is explicit it does not.
+  ///       as in the primary template.
   // Each pair stands for C++20's `explicit(!std::is_convertible_v<G, E>)`.
   template <
       typename G = E,
@@ -1826,6 +1835,7 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   /// @tparam Args Constructor argument types forwarded to `E`.
   /// @param args Arguments forwarded to `E`'s constructor.
   /// @return Reference to the newly constructed error.
+  /// @note `args` may refer into the current error, if `E` can be moved.
   template <typename... Args>
   E& emplace_error(Args&&... args) {
     require_settled();

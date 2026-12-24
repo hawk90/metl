@@ -20,7 +20,7 @@
 ///   the container's own one is user-provided and never uses the base's.
 ///
 /// Neither changes a container's layout (an empty base) or the code of an
-/// allowed operation (the same declaration as before).
+/// allowed operation (its parameter type is the usual one).
 ///
 /// Progress guarantee: wait-free, bounded (no code at run time).
 #include "metl/detail/abi.hpp"
