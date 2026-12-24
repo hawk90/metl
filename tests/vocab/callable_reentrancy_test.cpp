@@ -105,17 +105,15 @@ template <typename Wrapper, typename Assign>
 void refill_is_destroyed(Assign assign) {
   using target = refills_on_destroy<Wrapper>;
   g_live = 0;
-  {
-    Wrapper slot;
-    target::wrapper = &slot;
-    slot = target(1);
-    target::armed = true;
-    assign(slot);
-    CHECK(!target::armed);
-    CHECK_EQ(slot(), 2);
-    slot = nullptr;
-    CHECK_EQ(g_live, 0);
-  }
+  // Static, not automatic: the target reaches it through a global pointer.
+  static Wrapper slot;
+  target::wrapper = &slot;
+  slot = target(1);
+  target::armed = true;
+  assign(slot);
+  CHECK(!target::armed);
+  CHECK_EQ(slot(), 2);
+  slot = nullptr;
   CHECK_EQ(g_live, 0);
 }
 
