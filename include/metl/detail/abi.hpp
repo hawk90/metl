@@ -92,6 +92,13 @@
 #define METL_DETAIL_ABI_PRERELEASE alpha5_
 #endif
 
+// An on/off macro must be 0 or 1. The preprocessor reads an unknown word as 0, so
+// a plain #if would take =ON as off, without a diagnostic (#835).
+#define METL_DETAIL_ZERO_OR_ONE_0 1
+#define METL_DETAIL_ZERO_OR_ONE_1 1
+#define METL_DETAIL_ZERO_OR_ONE_PASTE(value) METL_DETAIL_ZERO_OR_ONE_##value
+#define METL_DETAIL_ZERO_OR_ONE(value) METL_DETAIL_ZERO_OR_ONE_PASTE(value)
+
 // ── Exceptions ─────────────────────────────────────────────────────────────
 #ifndef METL_NO_EXCEPTIONS
 #if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
@@ -100,7 +107,7 @@
 #define METL_NO_EXCEPTIONS 1
 #endif
 #endif
-#if METL_NO_EXCEPTIONS != 0 && METL_NO_EXCEPTIONS != 1
+#if METL_DETAIL_ZERO_OR_ONE(METL_NO_EXCEPTIONS) != 1
 #error "METL_NO_EXCEPTIONS must be 0 or 1"
 #endif
 
@@ -149,6 +156,9 @@
 // in effect, which needs the compiler to honour the attribute.
 #ifndef METL_INTRUSIVE_PTR_TRIVIAL_ABI
 #define METL_INTRUSIVE_PTR_TRIVIAL_ABI 0
+#endif
+#if METL_DETAIL_ZERO_OR_ONE(METL_INTRUSIVE_PTR_TRIVIAL_ABI) != 1
+#error "METL_INTRUSIVE_PTR_TRIVIAL_ABI must be 0 or 1"
 #endif
 #if METL_INTRUSIVE_PTR_TRIVIAL_ABI && \
     (METL_HAS_CPP_ATTRIBUTE(clang::trivial_abi) || METL_HAS_ATTRIBUTE(trivial_abi))

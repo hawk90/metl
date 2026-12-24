@@ -80,6 +80,10 @@
 #define METL_CRC_TABLE 1
 #endif
 
+#if METL_DETAIL_ZERO_OR_ONE(METL_CRC_TABLE) != 1
+#error "METL_CRC_TABLE must be 0 or 1"
+#endif
+
 // METL_ASSERT_STRINGS — whether a failed check carries its text.
 //
 // 1 (default): METL_ASSERT and METL_HARDEN pass the handler the expression and
@@ -92,6 +96,9 @@
 // be uniform across every TU in a program.
 #ifndef METL_ASSERT_STRINGS
 #define METL_ASSERT_STRINGS 1
+#endif
+#if METL_DETAIL_ZERO_OR_ONE(METL_ASSERT_STRINGS) != 1
+#error "METL_ASSERT_STRINGS must be 0 or 1"
 #endif
 
 #if METL_ASSERT_STRINGS

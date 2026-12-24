@@ -5,8 +5,8 @@
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | one byte, table build (`METL_CRC_TABLE` on) | wait-free, bounded |
-///   | one byte, bitwise (`METL_CRC_TABLE` off) | wait-free, 8 iterations |
+///   | one byte, table build (`METL_CRC_TABLE=1`) | wait-free, bounded |
+///   | one byte, bitwise (`METL_CRC_TABLE=0`) | wait-free, 8 iterations |
 ///   | a buffer | wait-free, bounded by the length you pass |
 ///   | a `char[N]` | wait-free, bounded by N |
 ///
