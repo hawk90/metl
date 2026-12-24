@@ -11,11 +11,10 @@
 /// (`try_emplace_back`/`emplace_back`/`try_push_back`/`push_back`), front
 /// removal (`pop_front`), `clear`, `capacity`, and value-semantic copy/move.
 ///
-/// `ring_buffer` uses the core as-is (adding `push_overwrite`), while
-/// `fixed_deque` additionally builds front insertion / back removal
-/// (`emplace_front`/`pop_back`) on the protected `retreat`/`physical_index`
-/// primitives. This is an internal implementation detail; there is no public
-/// `metl::detail::ring_core` API contract.
+/// `ring_buffer` adds `push_overwrite`, and `fixed_deque` makes the protected
+/// front insertion and back removal (`emplace_front`, `pop_back`) public. The
+/// indices are private: only this class changes them. This is an internal implementation detail; there is no
+/// public `metl::detail::ring_core` API contract.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -285,6 +284,13 @@ class ring_core
   /// Accesses the element at logical `index`. @pre `index < size()`; asserts otherwise.
   METL_NODISCARD const_reference operator[](size_type index) const noexcept { return at(index); }
 
+  /// Returns true if the container holds no elements.
+  METL_NODISCARD constexpr bool empty() const noexcept { return size_ == 0; }
+  /// Returns true if the container has reached its fixed capacity.
+  METL_NODISCARD constexpr bool full() const noexcept { return size_ == Capacity; }
+  /// Returns the number of elements currently stored.
+  METL_NODISCARD constexpr size_type size() const noexcept { return size_; }
+
   // --- iteration -------------------------------------------------------------
   // In LOGICAL order: begin() is the front (oldest), so a range-for walks the
   // ring the same way front()/pop_front() do, so the ordinary embedded job --
@@ -408,6 +414,56 @@ class ring_core
   }
 
  protected:
+  // Front insertion and back removal, which fixed_deque makes public. They live
+  // here so that one class keeps head_ and size_ consistent.
+  template <typename... Args>
+  METL_NODISCARD bool try_emplace_front(Args&&... args) {
+    if (size_ == Capacity) {
+      return false;
+    }
+    // Claim the slot before T's constructor runs, so a constructor that pushes
+    // into this ring gets another one. If the constructor throws the claim is
+    // undone, so head_ never stays on an unconstructed slot.
+    // A constructor that pushed and then threw left a live element beside the
+    // unconstructed slot, which cannot be undone without moving it (#638).
+    const size_type previous_head = head_;
+    const size_type slot = retreat(head_);
+    head_ = slot;
+    const size_type claimed = ++size_;
+    auto undo = make_scope_exit([this, previous_head, slot, claimed]() noexcept {
+      METL_HARDEN(head_ == slot && size_ == claimed);
+      head_ = previous_head;
+      --size_;
+    });
+    ::new (slot_address(slot)) T(std::forward<Args>(args)...);
+    undo.release();
+    return true;
+  }
+
+  template <typename... Args>
+  reference emplace_front(Args&&... args) {
+    // Where the element will be built, taken before T's constructor runs: if
+    // that constructor pushes to the front, front() is the inner element.
+    const size_type slot = retreat(head_);
+    const bool inserted = try_emplace_front(std::forward<Args>(args)...);
+    METL_ASSERT(inserted);
+    if (!inserted) {
+      // With METL_ASSERT stripped, a full ring returns its front element -- an
+      // object, unless Capacity is 0 and there is none to return.
+      METL_HARDEN(size_ > 0);
+      return front();
+    }
+    // Through the address it was built at, as in emplace_back.
+    return *std::launder(static_cast<T*>(slot_address(slot)));
+  }
+
+  void pop_back() noexcept {
+    // Hard, for the reason pop_front gives.
+    METL_HARDEN(size_ > 0);
+    --size_;  // shrink first, then destroy, as in pop_front
+    storage_at(physical_index(size_)).~T();
+  }
+
   static constexpr bool swap_cannot_throw =
       std::is_nothrow_move_constructible_v<T> && std::is_nothrow_swappable_v<T>;
 
@@ -440,6 +496,7 @@ class ring_core
     }
   }
 
+ private:
   // Both index helpers wrap with a compare, not `%`: ARMv6-M has no divide
   // instruction, so `% Capacity` for a capacity that is not a power of two is
   // a call to __aeabi_uidivmod on every access (#644). A power of two keeps
@@ -489,7 +546,7 @@ class ring_core
     return size_ < room ? size_ : room;
   }
 
-  // The raw slot, for placement new; fixed_deque's push_front uses it too.
+  // The raw slot, for placement new.
   // A zero-capacity ring stores no element, so no slot is ever reached
   // (METL_DETAIL_NO_SLOT_IS_REACHED says why it is said).
   void* slot_address(size_type index) noexcept {
