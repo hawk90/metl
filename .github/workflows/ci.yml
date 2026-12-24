@@ -1879,6 +1879,21 @@ jobs:
         run: |
           conan profile detect --force
           conan create . --build=missing -s compiler.cppstd=17
+          conan create . --build=missing -s compiler.cppstd=17 -o "&:hardening_level=2"
+
+      # The level reached the consumer only if asking for another one stops it.
+      - name: A consumer must not change the package's hardening level
+        run: |
+          if conan create . --build=missing -s compiler.cppstd=17 -o "&:hardening_level=2" \
+              -c tools.build:cxxflags="['-DMETL_HARDENING=0']" > level.log 2>&1; then
+            echo "Expected METL_HARDENING=0 to be refused, but it built." >&2
+            exit 1
+          fi
+          grep -q "METL_HARDENING differs from" level.log || {
+            echo "It failed, but not with the hardening level error:" >&2
+            tail -20 level.log >&2
+            exit 1
+          }
 
       - name: A C++14 consumer must be refused
         run: |
@@ -2343,6 +2358,11 @@ jobs:
           cmake --build build-includedir-app
           ./build-includedir-app/test_package
 
+      - name: One hardening level per project
+        run: |
+          python3 tools/check_project_level.py --self-test --cxx g++
+          python3 tools/check_project_level.py --cxx g++
+
   # ---------------------------------------------------------------------------
   # Zephyr module — consume metl as a Zephyr module and build+run a sample.
   #
@@ -2599,7 +2619,9 @@ jobs:
           west build -b qemu_cortex_m3 \
             -d build-metl \
             "$GITHUB_WORKSPACE/metl/samples/zephyr/metl_hello" \
-            -- -DEXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/metl"
+            -- -DEXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/metl" -DCONFIG_METL_HARDENING_DEBUG=y
+          # The level chosen in Kconfig reaches the application's compiler.
+          grep -E "metl_hello/src/main.cpp" build-metl/compile_commands.json | grep -q -- "-DMETL_PROJECT_HARDENING=2"
 
       - name: Build + run on QEMU via twister (assert sentinel)
         working-directory: zephyrproject
@@ -2724,6 +2746,12 @@ jobs:
           esp_idf_version: ${{ env.ESP_IDF_VERSION }}
           target: ${{ matrix.target }}
           path: samples/esp-idf/metl_hello
+
+      # sdkconfig.defaults chooses DEBUG; `main` gets it by requiring metl.
+      - name: The Kconfig hardening level reaches the sample
+        run: >-
+          grep -E "main/main.cpp" samples/esp-idf/metl_hello/build/compile_commands.json |
+          grep -q -- "-DMETL_PROJECT_HARDENING=2"
 
   # ---------------------------------------------------------------------------
   # The README's minimum compilers. Every other job uses the compilers on its

@@ -366,6 +366,29 @@ add_executable(app main.cpp)
 target_link_libraries(app PRIVATE metl::metl)
 ```
 
+## Hardening level
+
+Which precondition checks METL compiles in is one decision for the whole
+program: `0` (none but the always-on ones), `1` (fast, the default) or `2`
+(debug). Set it where the build is configured, not per target:
+
+| Build | Setting |
+| --- | --- |
+| CMake | `set(METL_HARDENING_LEVEL 2)` before `find_package(metl)` or `add_subdirectory`, or `-DMETL_HARDENING_LEVEL=2` |
+| Zephyr | `CONFIG_METL_HARDENING_DEBUG=y` in `prj.conf` (or `_FAST`, `_NONE`) |
+| ESP-IDF | `idf.py menuconfig`, "METL"; or `CONFIG_METL_HARDENING_DEBUG=y` in `sdkconfig.defaults` |
+| Conan | `-o "metl/*:hardening_level=2"` |
+| Anything else | `-DMETL_PROJECT_HARDENING=2` for every file |
+
+Everything that uses METL then gets that level, and a target that defines
+`METL_HARDENING` to another value does not compile. Installing METL with
+`-DMETL_HARDENING_LEVEL=2` records the level in the package, for an SDK whose
+libraries were built with it.
+
+Without this setting each target may define `METL_HARDENING` itself. The linker
+then catches a disagreement only where a function takes a METL type, not where
+it only returns one.
+
 ## Conan
 
 ```bash

@@ -17,6 +17,7 @@
 // without fork() it checked nothing and still passed.
 
 #undef METL_HARDENING  // this test pins its own level, whatever the build passes
+#undef METL_PROJECT_HARDENING
 #define METL_HARDENING 0
 #include "metl_check.hpp"
 

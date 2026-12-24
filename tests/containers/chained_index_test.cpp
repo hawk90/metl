@@ -4,6 +4,7 @@
 // Every state is compared with a plain model after each step.
 
 #undef METL_HARDENING  // this test pins its own level, whatever the build passes
+#undef METL_PROJECT_HARDENING
 #define METL_HARDENING 0
 #include "metl_check.hpp"
 

@@ -16,3 +16,13 @@
 # (INTERFACE-style) IDF component. See:
 #   https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/build-system.html
 idf_component_register(INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../include")
+
+# One hardening level (Kconfig, "METL") for every component that requires metl;
+# <metl/detail/abi.hpp> refuses a source file that asks for another.
+if(CONFIG_METL_HARDENING_NONE)
+  target_compile_definitions(${COMPONENT_LIB} INTERFACE METL_PROJECT_HARDENING=0)
+elseif(CONFIG_METL_HARDENING_FAST)
+  target_compile_definitions(${COMPONENT_LIB} INTERFACE METL_PROJECT_HARDENING=1)
+elseif(CONFIG_METL_HARDENING_DEBUG)
+  target_compile_definitions(${COMPONENT_LIB} INTERFACE METL_PROJECT_HARDENING=2)
+endif()

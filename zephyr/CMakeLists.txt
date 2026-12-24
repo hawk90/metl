@@ -11,4 +11,14 @@
 
 if(CONFIG_METL)
   zephyr_include_directories(${ZEPHYR_CURRENT_MODULE_DIR}/include)
+
+  # One hardening level for the whole image; <metl/detail/abi.hpp> refuses a
+  # source file that asks for another.
+  if(CONFIG_METL_HARDENING_NONE)
+    zephyr_compile_definitions(METL_PROJECT_HARDENING=0)
+  elseif(CONFIG_METL_HARDENING_FAST)
+    zephyr_compile_definitions(METL_PROJECT_HARDENING=1)
+  elseif(CONFIG_METL_HARDENING_DEBUG)
+    zephyr_compile_definitions(METL_PROJECT_HARDENING=2)
+  endif()
 endif()

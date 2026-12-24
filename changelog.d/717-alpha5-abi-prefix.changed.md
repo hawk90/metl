@@ -1,0 +1,1 @@
+- **Breaking (ABI):** the 2.0.0-alpha.5 tree opens `metl::v2::alpha5_h<level>_noexc<0|1>_tabi<0|1>` (#717). An object built against 2.0.0-alpha.4 no longer links with one built against this tree, so rebuild everything.

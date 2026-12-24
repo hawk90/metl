@@ -28,7 +28,11 @@
 //   METL_HARDENING_DEBUG (2) — everything on, including METL_DASSERT. Opt in
 //        with -DMETL_HARDENING=2 for development builds.
 //
-// Consumer-controllable via -DMETL_HARDENING=<0|1|2>. If unset it is FAST,
+// Set it once for the project, in the build system: METL_HARDENING_LEVEL in
+// CMake, Kconfig (Zephyr, ESP-IDF) or Conan (README, "Hardening level"). A
+// translation unit that then asks for another level does not compile. Without
+// it, -DMETL_HARDENING=<0|1|2> sets the level of one translation unit, and
+// nothing compares them before the linker. If neither is set it is FAST,
 // whatever NDEBUG says, as libc++'s hardening mode ignores NDEBUG: a level
 // that followed NDEBUG would differ between a Debug application and a Release
 // SDK built from the same headers, which is the ODR violation described below.
