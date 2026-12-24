@@ -25,7 +25,7 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 namespace detail {
 
-/// @tparam KeyOf Gives the key of a `Value`: a stateless `const Key& (const Value&) noexcept`.
+/// @tparam KeyOf Gives the key of a `Value`: a stateless `const Key& (const Value*) noexcept`.
 ///
 /// Its destructor destroys no element: the owner's calls `clear()`.
 template <typename Value,
@@ -144,7 +144,7 @@ class chained_table {
     const K* key;
 
     METL_NODISCARD bool operator()(size_type slot) const noexcept(lookup_cannot_throw<K>) {
-      return table->key_equal_size.functor()(KeyOf{}(*table->slot_value(slot)), *key);
+      return table->key_equal_size.functor()(KeyOf{}(table->slot_value(slot)), *key);
     }
   };
 
@@ -169,14 +169,14 @@ class chained_table {
 #if !METL_NO_EXCEPTIONS
     if constexpr (!hash_cannot_throw) {
       try {
-        return index().link_to(slot, mixed_hash(KeyOf{}(*slot_value(slot))));
+        return index().link_to(slot, mixed_hash(KeyOf{}(slot_value(slot))));
       } catch (...) {
         return index().link_to(slot);
       }
     } else
 #endif
     {
-      return index().link_to(slot, mixed_hash(KeyOf{}(*slot_value(slot))));
+      return index().link_to(slot, mixed_hash(KeyOf{}(slot_value(slot))));
     }
   }
 

@@ -131,7 +131,7 @@ class static_unordered_set
 
  private:
   struct key_of {
-    const Key& operator()(const value_type& item) const noexcept { return item; }
+    const Key& operator()(const value_type* item) const noexcept { return *item; }
   };
   using table = detail::chained_table<value_type, Key, Capacity, Hash, KeyEqual, key_of>;
   using chains = typename table::chains;
