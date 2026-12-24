@@ -136,10 +136,6 @@ Containers
 Worked example: [`examples/containers.cpp`](examples/containers.cpp)
 (`fixed_vector` + `flat_map` + `ring_buffer`).
 
-> **Contract notes.** `at()` **asserts** on out-of-range (it does not throw).
-> `flat_map` has no `operator[]` or `at()`: look up by key with
-> `find` / `contains` / `try_emplace`, and by position with `nth(i)`.
-
 **Every operation that can run out of capacity comes in two forms.** `X(...)`
 treats "full" as a programming error and asserts; `try_X(...)` treats it as a
 normal outcome, reports it by return value, and leaves the container **exactly as
@@ -359,6 +355,8 @@ cmake --build build -j
 ctest --test-dir build -j
 ```
 
+With CMake older than 3.20, run `ctest` inside the build directory.
+
 ## CMake integration
 
 METL is header-only: there is nothing to link. Three ways to get the
@@ -427,7 +425,7 @@ against the packaged headers on every CI run.
 ## Single-header build
 
 `tools/amalgamate.py` flattens the stable public headers (the umbrella
-`metl/metl.hpp`, so not the experimental `metl/exp/` ones) into one file:
+`metl/metl.hpp`) into one file:
 
 ```bash
 python3 tools/amalgamate.py -o metl-single.hpp
@@ -440,8 +438,8 @@ python3 tools/amalgamate.py -o metl-single.hpp
 It is generated from the real headers rather than maintained alongside them, so
 it cannot drift — and it is not a reduced subset: CI redirects every
 `metl/*.hpp` at the amalgamated file and runs the **whole test suite** through
-it, except the tests of `metl/exp/` types, which the tool lists as left out. That file is attached to each GitHub Release; the `amalgamation` job builds
-it on every pull request.
+it. That file is attached to each GitHub Release; the `amalgamation` job builds
+it for every pull request that changes more than Markdown.
 
 ## Zephyr
 
@@ -519,8 +517,8 @@ idf.py set-target esp32       # or esp32c3 (RISC-V), esp32s3, ...
 idf.py build
 ```
 
-Application code just includes the headers; ESP-IDF compiles `.cpp` as C++17 by
-default and calls `app_main()` (which needs C linkage):
+Application code just includes the headers; ESP-IDF compiles `.cpp` as C++17
+or later by default and calls `app_main()` (which needs C linkage):
 
 ```cpp
 #include <cstdio>
@@ -539,8 +537,7 @@ To consume METL from your own IDF project without vendoring it, point
 `path:` dependency on `components/metl` in your `main/idf_component.yml`.
 
 > The `esp-idf` CI job builds the sample for `esp32` and `esp32c3` in the
-> official Espressif Docker image, and is **blocking** as of 2026-08-21 — it was
-> non-blocking until CI had validated the wiring 24 times out of 24.
+> official Espressif Docker image, and is **blocking**.
 
 ## Compatibility matrix
 
@@ -556,13 +553,12 @@ its tests with GCC 9, Clang 11 and MSVC 19.29, and builds the embedded smoke
 test for Cortex-M0 and Cortex-M4 with arm-none-eabi-gcc 10. GCC 9, Clang 11 and
 arm-none-eabi-gcc 10 come from the Ubuntu 20.04 or 22.04 packages, and the GCC 9
 and Clang 11 builds configure with CMake 3.16, the minimum `CMakeLists.txt`
-declares. Clang 11 skips the two stack-frame checks, which need `-fstack-usage`
+declares. Clang 11 skips the stack-frame check, which needs `-fstack-usage`
 (Clang 13). MSVC 19.29 is the v142 toolset of the Windows runner's Visual
 Studio, and VS 2019 16.11 is the one VS 2019 release Microsoft still services.
-Older MSVC is not supported. In a Debug build, 19.20 to 19.24 run a global
-`std::atomic`'s constructor again at startup, so a global queue is not
-constant-initialized there.
-Every other job uses the compilers on the pinned runner images
+Older MSVC is not supported.
+
+Most other jobs use the compilers of the pinned runner images
 (`ubuntu-26.04`, `macos-26`, `windows-2025`; see
 [`ci.yml`](.github/workflows/ci.yml)).
 
@@ -578,12 +574,12 @@ deliberately. Requiring it would raise the GCC
 floor and drop IAR EWARM (listed below) and older vendor SDKs, and there is
 currently no METL feature that needs it. What C++20 adds is detected at compile
 time and leaves the C++17 build as it is:
-- constant evaluation of `optional`, `expected` and the `parse` functions,
-  keyed on the standard library's feature-test macro rather than on the
-  language version;
+- constant evaluation of `optional` and `expected` (construction and const
+  access) and of the `parse` functions, keyed on the standard library's
+  feature-test macro rather than on the language version;
 - `operator<=>` on `fixed_vector`, `fixed_string` and `optional`;
 - `std::ranges` interop: `span` is a borrowed range and a view, and
-  `fixed_vector` builds from a C++20 view's iterators.
+  `fixed_vector`'s `assign` and `insert` take a C++20 view's iterators.
 
 Tested targets:
 
@@ -599,8 +595,8 @@ Cortex-A is not exercised by any CI job.
 
 What CI actually exercises versus what is supported-but-not-automatically-verified.
 "CI-verified" means a job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
-builds (and, where noted, runs) METL on that platform on every pull request,
-and nightly on `main`. A failed nightly run opens an issue.
+builds (and, where noted, runs) METL on that platform on every pull request that
+changes more than Markdown, and nightly on `main`. A failed nightly run opens an issue.
 
 ### CI-verified
 
@@ -633,7 +629,7 @@ and nightly on `main`. A failed nightly run opens an issue.
 | API contract | every public header | every `try_*` is `[[nodiscard]]` and `try_` is reserved for recoverable forms; a self-test canary must still fail; a single-pass iterator must **not** compile | `api-contract` |
 | Install / consume | `find_package(metl)` downstream | install + build + **run** a consumer | `install-check` |
 | Conan package | `conan create` + `test_package/` | build + **run** a consumer against the *packaged* headers; a pre-C++17 profile must be refused | `conan` |
-| Single-header | generated amalgamation of every stable public header | redirect every `metl/*.hpp` at it and **run the whole test suite through it** (less the `metl/exp/` tests) | `amalgamation` |
+| Single-header | generated amalgamation of every stable public header | redirect every `metl/*.hpp` at it and **run the whole test suite through it** | `amalgamation` |
 | Static analysis | clang-tidy, deduplicated | every finding must be listed in `tools/clang_tidy_baseline.txt`, and a listed finding that is gone must be removed | `clang-tidy` |
 | Consumer warnings | clang and gcc × C++17 / C++20 | every host test, fuzz and example TU under a strict consumer warning set, as errors | `consumer-warnings` |
 | Fuzzing | libFuzzer + ASan/UBSan, every `fuzz/` harness | bounded run of each harness; fails on crash, leak or timeout | `fuzz-smoke` |
@@ -748,5 +744,5 @@ removed in a minor release ([docs/SCOPE.md](docs/SCOPE.md) section 3); hash
 *values* (they may change in a minor release -- do not persist them); exact code
 size; and the wording of assert messages.
 
-Coming from 1.15.0? [CHANGELOG.md](CHANGELOG.md) has an "Upgrading"
-list, loud changes (compile errors, asserts) first and silent ones after.
+Coming from 1.15.0? Read the "Upgrading" list of every 2.0.0 pre-release in
+[CHANGELOG.md](CHANGELOG.md), from alpha.1 up. Each covers only its own changes.

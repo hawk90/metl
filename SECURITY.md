@@ -113,13 +113,13 @@ that is what everything else in this document and in CI is for.
   like every major — wait for approval on the dependency dashboard. Security
   alerts arrive whenever they are published. `renovate.json` is the source of
   truth.
-- **CodeQL** runs on every push and PR, and weekly so a newly published query
-  finds the code without waiting for a commit. A release tag is refused while
-  CodeQL reports an open alert on the tagged commit (`tools/release_gate.py`).
+- **CodeQL** runs on every push to `main`, on every PR that changes more than
+  Markdown, and weekly so a newly published query finds the code without
+  waiting for a commit. A release tag is refused while CodeQL reports an open
+  alert on the tagged commit (`tools/release_gate.py`).
 - **OpenSSF Scorecard** runs weekly against this repository. Its results go to
   the Security tab and are **not published** to the public OpenSSF API; the
-  `scorecard.yml` header explains what the score is and is not good for, and
-  which of its checks are wrong for a header-only library.
+  `scorecard.yml` header explains what the score is and is not good for.
 
 ## Continuous fuzzing
 
@@ -127,14 +127,14 @@ metl is continuously exercised for memory safety:
 
 - **In-repo fuzz smoke** — the `fuzz-smoke` CI job builds the libFuzzer
   harnesses under `fuzz/` with `-fsanitize=fuzzer,address,undefined` and runs
-  each on every pull request and nightly. The harnesses drive the containers with **contract-
-  valid operation streams only**, so any ASan/UBSan finding is a real defect.
+  each nightly and on every pull request that changes more than Markdown. The
+  harnesses drive the containers with **contract-valid operation streams only**,
+  so any ASan/UBSan finding is a real defect.
 - **ClusterFuzzLite** — `.clusterfuzzlite/` plus the `cflite-*` workflows run
   the OSS-Fuzz toolchain directly in GitHub Actions: per-PR fuzzing of the code
   a change touches, a nightly batch run that grows a corpus so the PR runs start
   warm, and a daily cron that prunes that corpus and measures what the harnesses
-  actually reach. All of them **block**; none did until 2026-08-22, and the
-  nightly run had been discarding its corpus for its entire history.
+  actually reach. All of them **block**.
 - **OSS-Fuzz — not submitted, and not "pending".** OSS-Fuzz's stated bar is
   that a project "must have a significant user base and/or be critical to the
   global IT infrastructure". METL has no known dependents, so it does not meet

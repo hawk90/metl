@@ -390,7 +390,7 @@ disagreeing about return types.
   a class with `operator T*`) still reach the count form.
 - The four `expected<void, E>::transform` overloads are `constexpr`, as the other monadic
   operations already were, so they can run in a constant expression from C++20 (#754).
-- `mmio_reg` / `mmio_ptr` bit operations on a floating-point or pointer register now fail with
+- `mmio_register` / `mmio_ptr` bit operations on a floating-point or pointer register now fail with
   the same static_assert as a `bool` register, naming the problem, instead of a raw operator error
   deep inside the header. Signed integer registers keep working (#754).
 - `fixed_vector`'s `operator<=>` is no longer marked `constexpr`: it could never be evaluated in a
@@ -404,8 +404,8 @@ disagreeing about return types.
 ## [2.0.0-alpha.2] - 2026-11-23
 
 **Highlights.** The second 2.0 pre-release: triviality and layout. `optional`
-and `expected` are trivially copyable when what they hold is, so they return in
-registers on AAPCS. Empty comparators, hashers and key equalities take no room,
+and `expected` are trivially copyable when what they hold is, so those of at most
+4 bytes return in a register on AAPCS. Empty comparators, hashers and key equalities take no room,
 zero-capacity containers and pools keep no element, and `fsm` and `lookup_table`
 drop libc++'s one-element padding of an empty table. A moved-from container is
 now documented as valid but unspecified. Containers do not become trivially
@@ -426,8 +426,8 @@ except:
 
 ### Changed
 
-- **Breaking (ABI):** `expected<T, E>` and `expected<void, E>` now have trivial copy and move constructors, copy and move assignments and destructors whenever `T`'s and `E`'s are (#163). `expected<int, int>` is trivially copyable, so it returns in registers on AAPCS instead of through a hidden pointer, can be `memcpy`'d, and copying it is a constant expression in C++17. On Cortex-M (local clang, `-Os`), a probe of eight functions dropped from 512 to 372 B on M0 and from 542 to 372 B on M4. Most of that is the copy assignment of `expected<std::uint32_t, std::uint8_t>`, which used to call two out-of-line helpers. A function that returns one by value grows by 8 to 14 B, because it packs the state and the value into `r0`. For a `T` or `E` with a user-provided copy, move or destructor the instructions are the same as before. When the members are trivially copyable, a copy no longer checks that the source is settled: that state is visible only to a member destructor, and trivial members have none. Rebuild everything that shares an `expected` with code built against alpha.1. Its copy and move operations are now ordinary `= default` members, and clang-tidy no longer needs a suppression for them (#621).
-- **Breaking (ABI):** `optional<T>`'s copy and move constructors, copy and move assignments and destructor are each trivial when `T`'s are, as for `std::optional` (#163). `optional<int>` is now trivially copyable, so it returns in `r0` on AAPCS instead of through a hidden pointer, can be `memcpy`'d, and a trivial copy is a constant expression. On Cortex-M (local clang, `-Os`) a caller of a function returning `optional<std::uint16_t>` shrinks from 32 to 20 B and copying eight `optional<std::uint32_t>` from 50 to 24 B on M0. For a `T` with a user-provided copy, move or destructor the instructions are the same. Code built against alpha.1 passes `optional<int>` the other way, so rebuild everything that shares one. `optional`'s copy and move operations are now ordinary `= default` members, and clang-tidy no longer needs a suppression for them (#621).
+- **Breaking (ABI):** `expected<T, E>` and `expected<void, E>` now have trivial copy and move constructors, copy and move assignments and destructors whenever `T`'s and `E`'s are (#163). `expected<int, int>` is trivially copyable, so it can be `memcpy`'d, and copying it is a constant expression in C++17. On AAPCS, one of at most 4 bytes, such as `expected<std::uint8_t, std::uint8_t>`, returns in `r0` instead of through a hidden pointer; a larger one, such as `expected<int, int>`, still uses the pointer. On Cortex-M (local clang, `-Os`), a probe of eight functions dropped from 512 to 372 B on M0 and from 542 to 372 B on M4. Most of that is the copy assignment of `expected<std::uint32_t, std::uint8_t>`, which used to call two out-of-line helpers. A function that returns one by value grows by 8 to 14 B, because it packs the state and the value into `r0`. For a `T` or `E` with a user-provided copy, move or destructor the instructions are the same as before. When the members are trivially copyable, a copy no longer checks that the source is settled: that state is visible only to a member destructor, and trivial members have none. Rebuild everything that shares an `expected` with code built against alpha.1. Its copy and move operations are now ordinary `= default` members, and clang-tidy no longer needs a suppression for them (#621).
+- **Breaking (ABI):** `optional<T>`'s copy and move constructors, copy and move assignments and destructor are each trivial when `T`'s are, as for `std::optional` (#163). `optional<int>` is now trivially copyable, so it can be `memcpy`'d, and a trivial copy is a constant expression. On AAPCS, one of at most 4 bytes, such as `optional<std::uint16_t>`, returns in `r0` instead of through a hidden pointer; a larger one, such as `optional<int>`, still uses the pointer. On Cortex-M (local clang, `-Os`) a caller of a function returning `optional<std::uint16_t>` shrinks from 32 to 20 B and copying eight `optional<std::uint32_t>` from 50 to 24 B on M0. For a `T` with a user-provided copy, move or destructor the instructions are the same. Code built against alpha.1 passes `optional<int>` the other way, so rebuild everything that shares one. `optional`'s copy and move operations are now ordinary `= default` members, and clang-tidy no longer needs a suppression for them (#621).
 - `object_pool<T, N>` and `handle_pool<T, N, G>` are trivially destructible when `T` is (#271). A namespace-scope pool of such a `T` no longer registers a destructor through `__cxa_atexit`, and the image no longer carries `~object_pool()` or `~handle_pool()`: on Cortex-M (local clang, `-Os`), a file with one global of each dropped from 1502 to 1422 B of `.text` on M0 and from 1630 to 1538 B on M4. The code of every pool operation is the same instructions as before, and `sizeof` and `alignof` are unchanged. Both pools are neither copyable nor movable, so how they are passed does not change. For any other `T` the destructor still destroys every live object. `arena_allocator` stays non-trivial: its type does not say what it holds.
 - A moved-from container is now documented as valid but unspecified, as std's containers are (#317). Before, the contract was "empty and usable". It covers `fixed_vector`, `fixed_deque`, `ring_buffer`, `fixed_queue`, `fixed_stack`, `fixed_priority_queue`, `flat_map`, `flat_set`, `static_unordered_map` and `static_unordered_set`. Call `clear()` or assign to the source before relying on what it holds.
   - The behaviour is unchanged: the source is still left empty, and its comparator, hasher and key equality still work (#691). Code that relies on the empty source should still clear it, because a later release may stop emptying it.
@@ -558,7 +558,7 @@ Silent changes, which compile and run differently:
 - **Breaking:** `static_message_queue` is removed (#662, #166). It was a single-threaded FIFO whose name promised RTOS IPC. Use `fixed_queue<T, N>`, or `guarded<fixed_queue<T, N>, irq_lock>` where an ISR shares it; that pair is constant-initialized in C++20. `try_pop(T& out)` becomes `if (!q.empty()) { out = std::move(q.front()); q.pop(); }`.
 - **Breaking:** removed the names 1.15.0 deprecated (#662), each of which now fails to compile:
   - `fixed_string::try_pop_back`: write `if (!s.empty()) s.pop_back();`.
-  - `static_unordered_map::find_iter` and `static_unordered_set::find_iter`: use `find_iterator`.
+  - `static_unordered_map::find_iter` and `static_unordered_set::find_iter`: use `find_iterator` (since 2.0.0-alpha.3, `find`).
   - The positional `operator[]` and `at` of `flat_map`, `flat_set` and `lookup_table`: use `nth(i)`. `m[k]` on a `flat_map` no longer compiles, so it can no longer be read as a key lookup.
   - `scheduler::task_count` and `deadline_scheduler::task_count`: use `size()`.
 
@@ -588,7 +588,7 @@ Each name below is removed or changed in 2.0. Its replacement is already in 1.15
 | `metl::variant` and its free functions | `std::variant` | #635 |
 | `static_message_queue<T, N>` | `guarded<fixed_queue<T, N>, irq_lock>` | #166 |
 | `fixed_string::try_pop_back()` | `if (!s.empty()) s.pop_back();` | #161 |
-| `static_unordered_map/set::find_iter` | `find_iterator` | #162 |
+| `static_unordered_map/set::find_iter` | `find_iterator` (since 2.0.0-alpha.3, `find`) | #162 |
 | Positional `operator[]`/`at` on `flat_map`, `flat_set`, `lookup_table` | `nth(index)` | #162 |
 | `coro::scheduler::task_count()`, `coro::deadline_scheduler::task_count()` | `size()` | #164 |
 | `metl::exp::bitset`, `exp::intrusive_list`, `exp::list_hook`, `exp::intrusive_forward_list`, `exp::forward_list_hook`, `exp::once_flag`, and their `<metl/exp/...>` headers | the `metl::` name and its own header | #520, #524, #527 |

@@ -10,9 +10,7 @@ counts them; run it for the current figure.)
 
 A `static_assert` whose condition is accidentally always true is invisible. It
 compiles, it never complains, and the contract it claims to enforce quietly
-stops being enforced -- the same shape as a CI step that can only pass, which
-this repository has spent a long time removing everywhere else. `--self-test`
-canaries prove the *checkers* still bite; these cases prove the *contracts* do.
+stops being enforced.
 
 ## How a case works
 
@@ -51,7 +49,7 @@ counts errors would not notice.
 no list to keep in step. It also counts every user-facing `static_assert`
 message in `include/` and ratchets the number no case pins (`MAX_UNCOVERED`;
 the comment there explains its floor). So the EXPECT-ERROR text must match a
-`static_assert` message, not just any diagnostic, and a case that pins a
+`static_assert` or `#error` message, not just any diagnostic, and a case that pins a
 previously uncovered message lowers `MAX_UNCOVERED` in the same change.
 
 For a contract that is a warning, such as `[[nodiscard]]`, write

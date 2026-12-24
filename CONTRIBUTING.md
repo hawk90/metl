@@ -37,6 +37,8 @@ cmake --build build -j
 ctest --test-dir build -j
 ```
 
+With CMake older than 3.20, run `ctest` inside the build directory.
+
 A release build is configured with `-DCMAKE_BUILD_TYPE=Release`. To enable
 warnings-as-errors during development, add `-DMETL_WARNINGS_AS_ERRORS=ON`.
 

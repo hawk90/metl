@@ -12,12 +12,9 @@ CI-run example behind each one.
 **The one rule that applies almost everywhere:** an operation that can run out
 of capacity comes in two forms. `X(...)` treats "full" as a programming error and
 asserts; `try_X(...)` reports it by return value and leaves the container exactly
-as it was. Every `try_X` is `[[nodiscard]]`. `event_dispatcher::subscribe`,
-`arena_allocator::allocate` and `monotonic_buffer::allocate` predate the rule
-and follow it since 2.0: they assert, and their `try_` forms report. With
-exceptions enabled and a throwing constructor, `mpmc_queue::try_emplace`
-consumes its arguments even when full.
-Full statement:
+as it was. Every `try_X` is `[[nodiscard]]`. With exceptions enabled and a
+throwing constructor, `mpmc_queue::try_emplace` consumes its arguments even when
+full. Full statement:
 [SCOPE.md §9](SCOPE.md#9-the-recoverable-api-contract).
 
 ---
@@ -50,8 +47,6 @@ contiguous** — a ring wraps, so one pointer and length cannot cover them. Two 
 
 > **`flat_map` has no `operator[]` or `at()`.** Look up by key with `find` /
 > `contains` / `try_emplace`; reach the i-th entry in key order with `nth(i)`.
-> Until 2.0 they took a position, not a key, which was the most common surprise
-> in the library.
 
 ### …and on an MCU, the deciding factor is usually RAM
 
@@ -105,7 +100,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 | `fixed_vector`, `fixed_string` | `push_back` / `emplace_back` / `append`: everything except `end()` | `insert` / `emplace` / `erase` at `pos`: iterators, pointers and references **at and after `pos`** (those elements shift). `pop_back`: the last element and `end()`. `clear` / `assign`: all. |
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
 | `static_unordered_map`, `static_unordered_set` | lookups; inserting; assigning to an existing key; `erase` (only the erased element) | `clear`, assignment and `swap`: all. |
-| `ring_buffer`, `fixed_deque` | pointers and references to an element, and its place in an `as_spans()` span, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. |
+| `ring_buffer`, `fixed_deque` | pointers and references to an element, and its place in an `as_spans()` span, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. `pop_back` on `fixed_deque`: the last element and `end()`. `clear`: all. |
 | `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a throw while `fixed_priority_queue` reorders its heap, or from an `erase_if` predicate, clears it: all. |
 
 Copy, move and swap work element by element, because each container holds its
