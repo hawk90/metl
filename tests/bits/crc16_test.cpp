@@ -13,6 +13,11 @@ constexpr bool constexpr_checks() {
 }
 
 static_assert(constexpr_checks(), "crc16 constexpr checks failed");
+// A catalogue variant that differs from the default only in its final XOR, with
+// the catalogue's check value.
+static_assert(metl::crc16("123456789", metl::crc16_params{0xFFFFu, 0xFFFFu}) == 0xD64Eu, "CRC-16/GENIBUS");
+static_assert(metl::crc16("123456789", 9, metl::crc16_params{0xFFFFu, 0xFFFFu}) == 0xD64Eu,
+              "CRC-16/GENIBUS, by length");
 
 // Which arguments the one-argument form takes: a char array, and not a
 // volatile one, which it cannot read as plain char.

@@ -56,7 +56,9 @@ struct fsm_state_hook {
 /// Dispatch looks up a matching transition for the current state and event in a
 /// linear table. On a match it runs the exit hook, commits the new state, runs
 /// the transition action, then runs the entry hook. See `dispatch` for the
-/// important commit-before-action ordering.
+/// important commit-before-action ordering. A transition to the same state runs
+/// all of these too. Of two rules for the same state and event, or two hooks for
+/// the same state, the first in the table is used and the other never is.
 /// @tparam State The state type (comparable with `==`).
 /// @tparam Event The event type (comparable with `==`).
 /// @tparam TransitionCount Number of transition rules in the table.

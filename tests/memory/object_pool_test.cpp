@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <cstdint>
 
 #include <metl/object_pool.hpp>
@@ -63,13 +64,15 @@ int link_after_destructor() {
   return 0;
 }
 
-// A one-byte T with more slots than a byte can count: each slot widens to
-// hold a 16-bit link, and every slot is still reachable and distinct.
+// A one-byte T: past 255 slots each one widens to hold a 16-bit link. Every
+// slot is reachable and distinct on both sides of that boundary.
+static_assert(sizeof(metl::object_pool<std::uint8_t, 255>) < 2 * 255, "255 slots still link in one byte");
+template <std::size_t Count>
 int byte_sized_wide_links() {
-  static metl::object_pool<std::uint8_t, 300> pool;
-  std::uint8_t* slots[300] = {};
+  static metl::object_pool<std::uint8_t, Count> pool;
+  std::uint8_t* slots[Count] = {};
   for (int round = 0; round < 2; ++round) {
-    for (int i = 0; i < 300; ++i) {
+    for (std::size_t i = 0; i < Count; ++i) {
       slots[i] = pool.try_emplace(static_cast<std::uint8_t>(i));
       if (slots[i] == nullptr) {
         return 17;
@@ -78,17 +81,17 @@ int byte_sized_wide_links() {
     if (!pool.full() || pool.try_emplace(std::uint8_t{0}) != nullptr) {
       return 18;
     }
-    for (int i = 0; i < 300; ++i) {
+    for (std::size_t i = 0; i < Count; ++i) {
       if (*slots[i] != static_cast<std::uint8_t>(i)) {
         return 19;
       }
     }
-    for (int i = 0; i < 300; i += 2) {  // free in two interleaved passes
+    for (std::size_t i = 0; i < Count; i += 2) {  // free in two interleaved passes
       if (!pool.destroy(slots[i])) {
         return 20;
       }
     }
-    for (int i = 1; i < 300; i += 2) {
+    for (std::size_t i = 1; i < Count; i += 2) {
       if (!pool.destroy(slots[i])) {
         return 20;
       }
@@ -155,5 +158,12 @@ int main() {
   if (const int failed = link_after_destructor()) {
     return failed;
   }
-  return byte_sized_wide_links();
+  // 255 is the last capacity whose links are one byte, 256 the first with two.
+  if (const int failed = byte_sized_wide_links<255>()) {
+    return failed;
+  }
+  if (const int failed = byte_sized_wide_links<256>()) {
+    return failed;
+  }
+  return byte_sized_wide_links<300>();
 }

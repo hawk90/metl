@@ -101,6 +101,22 @@ struct throwing_chain {
 
 // An action that dispatches once more, through a transition that ends in the
 // state the outer transition is entering.
+struct step_log {
+  hook_log hooks;
+  metl::fsm<st, ev, 2, 3, 3>* machine = nullptr;
+  bool dispatch_on_enter = false;
+
+  void enter(st state) {
+    hooks.enter(state);
+    if (dispatch_on_enter && state == st::b) {
+      CHECK(machine->dispatch(ev::go));
+    }
+  }
+  void exit(st state) { hooks.exit(state); }
+  void act(st /*from*/, ev /*e*/, st to) { hooks.push('a', to); }
+  void wrong(st /*from*/, ev /*e*/, st to) { hooks.push('?', to); }
+};
+
 struct redispatcher {
   metl::fsm<st, ev, 2, 3, 3>* machine = nullptr;
   bool fired = false;
@@ -304,6 +320,40 @@ int main() {
     looping.machine = &looping_machine;
     CHECK(metl_test::trips([] { (void)looping_machine.dispatch(ev::go); }));
     CHECK_EQ(looping.exits, 1);
+  }
+
+  // Hook order, with every step logged: exit, action, enter.
+  {
+    using rule = metl::fsm_transition<st, ev>;
+    using action = metl::delegate<void(st, ev, st)>;
+    using on_state = metl::delegate<void(st)>;
+    step_log steps;
+    const auto act = action::bind<step_log, &step_log::act>(steps);
+    const auto enter = on_state::bind<step_log, &step_log::enter>(steps);
+    const auto leave = on_state::bind<step_log, &step_log::exit>(steps);
+    const std::array<metl::fsm_state_hook<st>, 3> entries{{{st::a, enter}, {st::b, enter}, {st::c, enter}}};
+    const std::array<metl::fsm_state_hook<st>, 3> exits{{{st::a, leave}, {st::b, leave}, {st::c, leave}}};
+
+    // A transition to the same state leaves it and enters it again. Of two
+    // rules for one state and event, the first is used.
+    const std::array<rule, 2> self_table{{
+        {st::a, ev::go, st::a, act},
+        {st::a, ev::go, st::c, action::bind<step_log, &step_log::wrong>(steps)},
+    }};
+    hooked_fsm_t self(st::a, self_table, entries, exits);
+    CHECK(self.dispatch(ev::go));
+    CHECK(self.current_state() == st::a);
+    CHECK(steps.hooks.equals("xAaAeA"));
+
+    // An entry hook that dispatches: its state was entered, so it is left.
+    steps.hooks = hook_log{};
+    steps.dispatch_on_enter = true;
+    const std::array<rule, 2> chain_table{{{st::a, ev::go, st::b, act}, {st::b, ev::go, st::c, act}}};
+    hooked_fsm_t chain(st::a, chain_table, entries, exits);
+    steps.machine = &chain;
+    CHECK(chain.dispatch(ev::go));
+    CHECK(chain.current_state() == st::c);
+    CHECK(steps.hooks.equals("xAaBeBxBaCeC"));
   }
 
   return metl_test::exit_code();

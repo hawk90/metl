@@ -47,6 +47,9 @@ METL_DETAIL_PADDING_OK_END
 /// often constexpr, tables. Entries are fixed at construction. Not thread-safe
 /// for concurrent mutation, but const lookups are safe to share.
 ///
+/// Keys are not checked for duplicates: `nth` reaches every entry, and a lookup
+/// finds the first one with the key.
+///
 /// @tparam Key Key type (compared with operator==).
 /// @tparam Value Mapped value type.
 /// @tparam Size Number of entries (fixed at compile time).
@@ -71,7 +74,8 @@ class lookup_table {
   static constexpr bool nothrow_copy_value = std::is_nothrow_copy_constructible_v<Value>;
 
  public:
-  /// Constructs a table with value-initialized entries.
+  /// Constructs a table with value-initialized entries. They are entries like
+  /// any other, so unless `Size` is 0, `contains(Key{})` is true.
   constexpr lookup_table() noexcept(std::is_nothrow_default_constructible_v<value_type>) : entries_{} {}
 
   /// Constructs a table from an array of `Size` entries.

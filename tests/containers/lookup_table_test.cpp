@@ -75,5 +75,23 @@ int main() {
     CHECK(!none.contains(base));
   }
 
+  // A default-constructed table holds value-initialized entries, not none.
+  {
+    const metl::lookup_table<int, int, 2> defaulted;
+    CHECK(!defaulted.empty());
+    CHECK(defaulted.contains(0));
+    CHECK(!defaulted.contains(1));
+    CHECK_EQ(defaulted.value_or(0, -1), 0);
+  }
+
+  // Two entries with one key: a lookup finds the first, nth reaches both.
+  {
+    const metl::lookup_table<int, int, 3> repeated(
+        std::array<metl::lookup_entry<int, int>, 3>{{{5, 50}, {7, 70}, {7, 71}}});
+    CHECK_DEREF_EQ(repeated.find_value(7), 70);
+    CHECK_EQ(repeated.value_or(7, -1), 70);
+    CHECK_EQ(repeated.nth(2).value, 71);
+  }
+
   return metl_test::exit_code();
 }

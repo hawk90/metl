@@ -234,5 +234,23 @@ int main() {
     }
   }
 
+  // A NUL inside the string is a character of it. C text ends at its first
+  // NUL, so it never equals such a string, not even the literal it was built from.
+  {
+    const char raw[3] = {'a', '\0', 'b'};
+    metl::fixed_string<8> with_nul;
+    with_nul.append(metl::span<const char>(raw, 3));
+    const char* c_text = with_nul.c_str();
+    if (with_nul.size() != 3 || with_nul == c_text || !(with_nul != "a\0b") || with_nul == "a" ||
+        !(with_nul > "a") || !(c_text < with_nul)) {
+      return 33;
+    }
+    metl::fixed_string<4> smaller;
+    smaller.append(metl::span<const char>(raw, 3));
+    if (with_nul != smaller) {
+      return 34;
+    }
+  }
+
   return 0;
 }
