@@ -44,7 +44,7 @@ option(METL_BUILD_EMBEDDED_SMOKE
 option(METL_ENABLE_ASAN "Enable AddressSanitizer for tests" OFF)
 option(METL_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer for tests" OFF)
 option(METL_ENABLE_TSAN "Enable ThreadSanitizer for tests" OFF)
-option(METL_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
+option(METL_WARNINGS_AS_ERRORS "Treat warnings as errors in the tests" OFF)
 option(METL_INSTALL "Generate install targets" ON)
 # One level for every target that links metl::metl (README, "Hardening level").
 # Empty: nothing is exported, and each target may define METL_HARDENING itself.
@@ -347,10 +347,9 @@ if(METL_BUILD_TESTS)
   #
   # The harnesses under fuzz/ hold the only reference models in the tree -- #82
   # put a std::map oracle behind flat_map and static_unordered_map, and the set
-  # harnesses carry hand-rolled ones. Until now those oracles ran in exactly two
-  # places: the `fuzz-smoke` job (Ubuntu, clang, libFuzzer) and ClusterFuzzLite.
-  # They did not run on macOS, on gcc, on any cross target, or under QEMU,
-  # because libFuzzer was needed to invoke them at all.
+  # harnesses carry hand-rolled ones. Without this replay those oracles run only in
+  # the `fuzz-smoke` job (Ubuntu, clang, libFuzzer) and ClusterFuzzLite: not on
+  # macOS, on gcc, on any cross target, or under QEMU.
   #
   # Nothing about a harness needs libFuzzer: LLVMFuzzerTestOneInput takes bytes.
   # fuzz/replay_main.cpp supplies them from a fixed seed, which gives up the
@@ -534,12 +533,12 @@ endif()
 # ---------------------------------------------------------------------------
 # Embedded smoke (freestanding compile check)
 # ---------------------------------------------------------------------------
-# Builds tests/embedded/embedded_smoke.cpp as a STATIC library so the cross toolchain
-# only verifies that every public header instantiates cleanly under freestanding
-# ARM (Cortex-M). Intentionally not registered with ctest -- this is a
-# compile-only check, never executed. Gated by its own option so it activates
-# only with the ARM toolchain (or any other freestanding build the user opts
-# into).
+# Builds tests/embedded/embedded_smoke.cpp as a STATIC library so the cross
+# toolchain only verifies that every public header compiles, and that the types
+# used in that file instantiate, under freestanding ARM (Cortex-M).
+# Intentionally not registered with ctest -- this is a compile-only check, never
+# executed. Gated by its own option so it activates only with the ARM toolchain
+# (or any other freestanding build the user opts into).
 if(METL_BUILD_EMBEDDED_SMOKE)
   add_library(metl_embedded_smoke STATIC tests/embedded/embedded_smoke.cpp)
   target_link_libraries(metl_embedded_smoke PRIVATE metl::metl)
@@ -547,13 +546,6 @@ if(METL_BUILD_EMBEDDED_SMOKE)
   set_target_properties(metl_embedded_smoke PROPERTIES METL_KIND embedded_smoke)
 endif()
 
-# ---------------------------------------------------------------------------
-# Fuzzers (libFuzzer harnesses — Clang only, opt-in)
-# ---------------------------------------------------------------------------
-# libFuzzer + -fsanitize=fuzzer is a Clang feature; GCC has no equivalent, so
-# the harnesses are only wired up under Clang. A non-clang configure (or the
-# default option-off configure) never sees these targets, keeping the default
-# host/arm/sanitizer builds untouched.
 # ---------------------------------------------------------------------------
 # Benchmarks (host only, opt-in)
 # ---------------------------------------------------------------------------
@@ -571,6 +563,13 @@ if(METL_BUILD_BENCHMARKS)
   endif()
 endif()
 
+# ---------------------------------------------------------------------------
+# Fuzzers (libFuzzer harnesses — Clang only, opt-in)
+# ---------------------------------------------------------------------------
+# libFuzzer + -fsanitize=fuzzer is a Clang feature; GCC has no equivalent, so
+# the harnesses are only wired up under Clang. A non-clang configure (or the
+# default option-off configure) never sees these targets, keeping the default
+# host/arm/sanitizer builds untouched.
 if(METL_BUILD_FUZZERS)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_subdirectory(fuzz)

@@ -6,11 +6,6 @@
 // detection macros in <metl/compiler.hpp>) and degrades to an empty expansion
 // on compilers that do not support it. Applying any of these macros is
 // therefore always safe: it is either honored or a no-op, never an error.
-//
-// This header consolidates METL_NODISCARD (historically defined in
-// compiler.hpp) together with the rest of the attribute macros. compiler.hpp
-// includes this header at its end so any translation unit that includes
-// <metl/compiler.hpp> continues to see METL_NODISCARD unchanged.
 
 #include "metl/compiler.hpp"
 

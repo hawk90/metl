@@ -7,29 +7,18 @@
 ///   |-----------|-----------|
 ///   | every function in this header | wait-free, bounded by the input span |
 ///
-/// A parse reads at most one character per iteration and stops at the first
-/// character that cannot extend the number, so the worst case is the length of
-/// the span you pass -- and a 64-bit value runs out of digits long before a
-/// realistic buffer runs out of characters.
+/// A parse reads one character per iteration and stops at the first one that is
+/// not a digit. The digits of a number too large for `T` are read to their end,
+/// so the worst case is the length of the span: cap the span if you have a
+/// deadline.
 ///
-/// The input is a `metl::span<const char>` and never a `const char*`, which is
-/// the one design decision in this header worth stating as a guarantee. The
-/// `const char*` overloads on `metl::hash`, `metl::fixed_string` and the CRC
-/// headers are bounded only by the caller's NUL terminator; METL cannot bound
-/// them, and a buffer without a terminator reads past its end. Text coming off a
-/// wire is exactly the input that has no terminator, so the parsers refuse to
-/// take one.
+/// The input is a `metl::span<const char>`, never a `const char*`: a pointer has
+/// no bound, and text off a wire is exactly the input that has no terminator.
+///
+/// The asserting forms check at every hardening level.
 
-// Bounded text-to-integer conversion: the mirror of metl/format.hpp.
-//
-// The gap this fills is the same one, read backwards. `metl/format.hpp` turns a
-// number into characters for a log line or a protocol field; nothing in
-// `include/metl` turned characters back into a number, so a caller receiving
-// `TEMP=21` over a UART had `<cstdlib>`'s `strtol` (locale-aware, sets `errno`,
-// and takes a NUL-terminated string it will happily run off the end of),
-// `<charconv>` (which METL does not include and will not start including), or a
-// hand-rolled loop in every project. `examples/uart_byte_ring.cpp` already
-// assembles such a line and had no way to read the number out of it.
+// Bounded text-to-integer conversion: the mirror of metl/format.hpp. No locale,
+// no `errno`, no NUL terminator needed and no `<charconv>`.
 //
 // DELIBERATELY NOT A SCANF. There is no format string here, no `%d`, and no
 // whitespace skipping. A protocol field with a space in front of it is a
@@ -460,8 +449,8 @@ METL_NODISCARD constexpr parsed<T> parse_int(span<const char> text) noexcept {
 /// @param text Characters to read.
 /// @return The value and the characters after it, or a `parse_error`.
 /// @note **No `0x` prefix is accepted**, exactly as `metl::format_hex` writes
-///       none. A caller framing a protocol field must not have one appear, and a
-///       caller that wants one strips it: `text.subspan(2)`.
+///       none. `0x1F` is not an error: it reads as 0 with the tail `x1F`. Strip
+///       the prefix first (`text.subspan(2)`), or check `tail`.
 /// @note Both letter cases are accepted, because `format_hex` can emit either.
 /// @note No sign is accepted; hex fields are bit patterns.
 template <typename T>

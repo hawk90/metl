@@ -2,14 +2,14 @@
 
 /// @file
 /// @brief Shared CRC machinery for the CRC-8/16/32 headers: nibble tables,
-///        per-byte update steps and the span / C-string fold adapters.
+///        per-byte update steps and the span / character fold adapters.
 ///
 /// The three public CRC widths (crc8/crc16/crc32) differ only in polynomial,
 /// shift direction and register width. This file holds everything they share,
 /// parameterized on those: the compile-time nibble lookup table
 /// (`crc_nibble_table`), the reflected and forward per-byte update steps built
-/// on it, the NUL scan, and the adapters that fold a byte span or a
-/// NUL-terminated string through an update step. A width header supplies only
+/// on it, the bounded NUL scan of a `char[N]`, and the adapters that fold a byte
+/// span or `length` characters through an update step. A width header supplies only
 /// its parameters.
 
 #include "metl/config.hpp"

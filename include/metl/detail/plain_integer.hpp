@@ -1,18 +1,18 @@
 #pragma once
 
 /// @file
-/// @brief The integer-type constraint shared by `metl/format.hpp` and `metl/parse.hpp`.
+/// @brief The integer-type constraint shared by `metl/bit.hpp`, `metl/endian.hpp`, `metl/format.hpp` and
+///        `metl/parse.hpp`.
 ///
-/// Both headers convert between numbers and text, and both refuse the same
-/// types for the same reason: `bool` and the plain character types (`char`,
-/// `wchar_t`, `char16_t`, `char32_t`) are integers to the language but almost
-/// never integers to the caller. `format_uint(out, 'A')` writing `65`, or
-/// `parse_uint<char>` yielding a `char`, is a silent surprise of exactly the
-/// kind docs/SCOPE.md forbids. `signed char` and `unsigned char` are accepted:
-/// they are how `std::int8_t` and `std::uint8_t` are spelled.
+/// All four refuse the same types for the same reason: `bool` and the plain
+/// character types (`char`, `wchar_t`, `char16_t`, `char32_t`) are integers to
+/// the language but almost never integers to the caller.
+/// `format_uint(out, 'A')` writing `65` would be a silent surprise of exactly the
+/// kind docs/SCOPE.md forbids. `signed char` and `unsigned char` are accepted: they
+/// are how `std::int8_t` and `std::uint8_t` are spelled.
 ///
-/// The trait lives in one header shared by both, so that they cannot drift into
-/// disagreeing about what an integer is.
+/// The trait lives in one header, so that they cannot drift into disagreeing
+/// about what an integer is.
 
 #include "metl/config.hpp"
 

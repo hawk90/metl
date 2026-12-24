@@ -5,29 +5,24 @@
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | every function in this header | wait-free, bounded by the output span |
+///   | every function in this header | wait-free, bounded by the digits produced |
 ///
-/// Formatting an integer costs one iteration per digit produced. The digits a value
-/// needs are bounded by its type (20 for a 64-bit value in decimal, 16 in hex);
-/// `try_format_hex` pads further when asked for more `digits`. Either way the
-/// output is bounded by the size of the span you pass. Nothing here scans an input
-/// string, allocates, or consults a locale, so there is no path whose cost depends
-/// on anything but the value and the buffer.
+/// An integer costs one iteration to count and one to write each digit. The digits
+/// a value needs are bounded by its type (20 for a 64-bit value in decimal, 16 in
+/// hex), and are counted even when the span is too small; `try_format_hex` pads
+/// further when asked for more `digits`, up to the size of the span. Nothing here
+/// scans an input string, allocates, or consults a locale, so there is no path
+/// whose cost depends on anything but the value and the buffer.
 ///
 /// Integers up to 64 bits. A wider one (`__int128`) is a compile error rather
 /// than a silent truncation; `parse.hpp` does read 128-bit values.
 ///
 /// A buffer too small to hold the result is a capacity failure like any other: the
-/// `try_` form returns an empty span and the asserting form aborts. Neither writes past
-/// the span.
+/// `try_` form returns an empty span and the asserting form aborts, or at
+/// METL_HARDENING_NONE returns the empty span too. Neither writes past the span.
 
-// Bounded integer-to-text conversion for logs, diagnostics and protocol framing.
-//
-// The gap this fills: `fixed_string` can hold text but has no way to put a NUMBER
-// into it, so the options today are `snprintf` (drags in stdio, allocates on some
-// libcs, and its return value lies about truncation in ways people get wrong) or a
-// hand-rolled loop in every project. Nothing in `include/metl` uses `<charconv>` or
-// `<cstdio>`, and this keeps it that way.
+// Bounded integer-to-text conversion for logs, diagnostics and protocol framing,
+// without `<cstdio>` or `<charconv>`.
 //
 // DELIBERATELY NOT A FORMAT-STRING LIBRARY. There is no `format("{}: {}", ...)`
 // here and there is not going to be one: a format-string parser is code and tables
@@ -167,9 +162,8 @@ METL_NODISCARD constexpr span<char> try_format_uint(span<char> out, T value) noe
 /// @return The text written.
 /// @pre It fits; too small a buffer asserts and aborts. Use `try_format_uint` where
 ///      the buffer size is not known to be sufficient.
-/// @note 20 characters hold any 64-bit unsigned value, so a `char[20]` makes this
-///       the right form: the precondition is then a compile-time-obvious fact
-///       rather than a runtime check on every call.
+/// @note 20 characters hold any 64-bit unsigned value, so with a `char[20]` the
+///       check cannot fail.
 template <typename T>
 METL_NODISCARD constexpr span<char> format_uint(span<char> out, T value) noexcept {
   const span<char> text = try_format_uint(out, value);

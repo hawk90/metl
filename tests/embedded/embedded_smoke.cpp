@@ -1,10 +1,10 @@
 // Embedded freestanding compile check.
 //
-// Includes every public METL header and forces instantiation of at least
-// one representative type per header. No main(): this translation unit is
+// Includes every public METL header and instantiates the types used below,
+// which do not cover every header. No main(): this translation unit is
 // archived into a static library so the toolchain only validates that the
-// library compiles cleanly under freestanding ARM (Cortex-M) -- no linker
-// is involved beyond the archiver.
+// library compiles cleanly under freestanding ARM (Cortex-M) -- no linker is
+// involved beyond the archiver.
 
 // ---- Every public header ---------------------------------------------------
 #include "metl/arena_allocator.hpp"
