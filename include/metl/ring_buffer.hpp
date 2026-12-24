@@ -76,13 +76,6 @@ class ring_buffer : public detail::ring_core<T, Capacity> {
   /// Constructs an empty ring buffer.
   constexpr ring_buffer() noexcept = default;
 
-  /// Returns true if the buffer holds no elements.
-  METL_NODISCARD constexpr bool empty() const noexcept { return this->size_ == 0; }
-  /// Returns true if the buffer has reached its fixed capacity.
-  METL_NODISCARD constexpr bool full() const noexcept { return this->size_ == Capacity; }
-  /// Returns the number of elements currently stored.
-  METL_NODISCARD constexpr size_type size() const noexcept { return this->size_; }
-
   /// Constructs an element at the back, evicting the oldest element if full.
   /// @return Reference to the newly constructed element. Never asserts on a full
   /// buffer (contrast emplace_back).
@@ -97,7 +90,7 @@ class ring_buffer : public detail::ring_core<T, Capacity> {
     static_assert(Capacity > 0,
                   "metl::ring_buffer::push_overwrite needs Capacity > 0: a zero-capacity buffer has no slot "
                   "to overwrite and no element to return");
-    if (full()) {
+    if (this->full()) {
       if constexpr (std::is_move_constructible_v<T>) {
         // Build the value before evicting: `args` may refer to the element
         // being evicted (`rb.push_overwrite(rb.front())`).

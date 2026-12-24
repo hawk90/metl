@@ -20,10 +20,8 @@
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
 #include "metl/detail/ring_core.hpp"
-#include "metl/scope_exit.hpp"
 
 #include <cstddef>
-#include <new>
 #include <type_traits>
 #include <utility>
 
@@ -76,84 +74,32 @@ class fixed_deque : public detail::ring_core<T, Capacity> {
   /// Constructs an empty deque.
   constexpr fixed_deque() noexcept = default;
 
-  /// Returns true if the deque holds no elements.
-  METL_NODISCARD constexpr bool empty() const noexcept { return this->size_ == 0; }
-  /// Returns true if the deque has reached its fixed capacity.
-  METL_NODISCARD constexpr bool full() const noexcept { return this->size_ == Capacity; }
-  /// Returns the number of elements currently stored.
-  METL_NODISCARD constexpr size_type size() const noexcept { return this->size_; }
-
   /// Constructs an element in place at the front if there is room.
   /// @return true on success; false if the deque is full (no assert).
   /// @note An element constructor may insert into this container, or throw,
   ///       but not both: inserting and then throwing stops at `METL_HARDEN` (#638).
-  template <typename... Args>
-  METL_NODISCARD bool try_emplace_front(Args&&... args) {
-    if (full()) {
-      return false;
-    }
-    // Claim the slot before T's constructor runs, so a constructor that pushes
-    // into this deque gets another one. If the constructor throws the claim is
-    // undone, so head_ never stays on an unconstructed slot.
-    // A constructor that pushed and then threw left a live element beside the
-    // unconstructed slot, which cannot be undone without moving it (#638).
-    const auto previous_head = this->head_;
-    const auto slot = this->retreat(this->head_);
-    this->head_ = slot;
-    const auto claimed = ++this->size_;
-    auto undo = make_scope_exit([this, previous_head, slot, claimed]() noexcept {
-      METL_HARDEN(this->head_ == slot && this->size_ == claimed);
-      this->head_ = previous_head;
-      --this->size_;
-    });
-    ::new (this->slot_address(slot)) T(std::forward<Args>(args)...);
-    undo.release();
-    return true;
-  }
+  using base::try_emplace_front;
 
   /// Constructs an element in place at the front and returns a reference to it.
   /// @pre Deque is not full; overflow asserts and aborts. Use try_emplace_front instead.
-  template <typename... Args>
-  reference emplace_front(Args&&... args) {
-    // Where the element will be built, taken before T's constructor runs: if
-    // that constructor pushes to the front, front() is the inner element.
-    const auto slot = this->retreat(this->head_);
-    const bool inserted = try_emplace_front(std::forward<Args>(args)...);
-    METL_ASSERT(inserted);
-    if (!inserted) {
-      // With METL_ASSERT stripped, a full deque returns its front element -- an
-      // object, unless Capacity is 0 and there is none to return.
-      METL_HARDEN(this->size_ > 0);
-      return this->front();
-    }
-    // Through the address it was built at, as emplace_back does.
-    return *std::launder(static_cast<T*>(this->slot_address(slot)));
-  }
+  using base::emplace_front;
 
   /// Prepends a copy of `value` at the front if there is room; false when full.
-  METL_NODISCARD bool try_push_front(const T& value) { return try_emplace_front(value); }
+  METL_NODISCARD bool try_push_front(const T& value) { return this->try_emplace_front(value); }
   /// Prepends `value` by move at the front if there is room; false when full.
-  METL_NODISCARD bool try_push_front(T&& value) { return try_emplace_front(static_cast<T&&>(value)); }
+  METL_NODISCARD bool try_push_front(T&& value) { return this->try_emplace_front(static_cast<T&&>(value)); }
 
   /// Prepends a copy of `value` at the front. @pre Not full; overflow asserts.
-  reference push_front(const T& value) { return emplace_front(value); }
+  reference push_front(const T& value) { return this->emplace_front(value); }
   /// Prepends `value` by move at the front. @pre Not full; overflow asserts.
-  reference push_front(T&& value) { return emplace_front(static_cast<T&&>(value)); }
+  reference push_front(T&& value) { return this->emplace_front(static_cast<T&&>(value)); }
 
   /// Removes the back element.
   /// @note The element leaves the container before its destructor runs, so a
   ///       destructor that calls back to remove elements sees it gone. It must
   ///       not insert: the slot being destroyed may be the next one handed out.
   /// @pre Deque is non-empty; asserts and aborts otherwise.
-  void pop_back() noexcept {
-    // Hard, not METL_ASSERT: an empty pop at METL_HARDENING_NONE destroyed a
-    // dead slot and wrapped size_ to SIZE_MAX -- the next push leaked, and a
-    // destructor then looped ~2^64 times (fixed_vector's
-    // pop_back has the same guard).
-    METL_HARDEN(this->size_ > 0);
-    --this->size_;  // shrink first, then destroy, as in pop_front
-    this->storage_at(this->physical_index(this->size_)).~T();
-  }
+  using base::pop_back;
 
   /// Swaps contents with `other` element by element: the elements both hold
   /// are swapped in place, and the longer one's remaining elements are moved

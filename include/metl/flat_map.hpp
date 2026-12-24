@@ -44,6 +44,7 @@
 #include "metl/detail/destroy_except.hpp"
 #include "metl/detail/direct_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
+#include "metl/detail/erase_relocating.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/nothrow_call.hpp"
 #include "metl/detail/transparent.hpp"
@@ -866,24 +867,11 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 #endif
   }
 
-  // Closes the gap at `index` by move-constructing each later element one slot
-  // down. If such a move can throw, a throw at slot i leaves [0, i) live, slot i
-  // dead and (i, size()) live; the handler destroys exactly those and empties the
-  // container -- the same outcome as a throwing insert. The noexcept is
-  // conditional so that throw propagates instead of terminating.
-  //
-  // The element leaves the container before its destructor runs: it is moved
-  // into a local, the gap is closed and size() updated, and only then does the
-  // local die. An element whose destructor erases itself from this container
-  // (a self-unregistering handle) then finds it gone instead of erasing a
-  // second time. Its moved-from shell is destroyed during the shift, as every
-  // relocated source is.
-  // clear() does not relocate first, so there a destructor may erase but not
-  // insert; its doc says so.
   // The index of a dereferenceable iterator, checked: an iterator from another
   // container, or end(), would make erase_at move and destroy outside the
   // elements. Compared as addresses, as object_pool::index_of does, since
   // comparing unrelated pointers is unspecified.
+  // A throwing move empties the container, as in insert_shifting.
   iterator erase_position(const value_type* pos) noexcept(relocate_cannot_throw) {
     const size_type index = position_index(pos);
     erase_at(index);
@@ -901,33 +889,10 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return static_cast<size_type>(offset / sizeof(value_type));
   }
 
+  // clear() does not relocate first, as this does, so there a destructor may
+  // erase but not insert; its doc says so.
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
-    value_type leaving(static_cast<value_type&&>(data()[index]));
-    data()[index].~value_type();
-    if constexpr (relocate_cannot_throw) {
-      for (size_type i = index; i + 1 < comp_size_.value; ++i) {
-        ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
-        data()[i + 1].~value_type();
-      }
-    } else {
-      size_type i = index;
-#if !METL_NO_EXCEPTIONS
-      try {
-#endif
-        for (; i + 1 < comp_size_.value; ++i) {
-          ::new (slot_address(i)) value_type(static_cast<value_type&&>(data()[i + 1]));
-          data()[i + 1].~value_type();
-        }
-#if !METL_NO_EXCEPTIONS
-      } catch (...) {
-        discard(comp_size_.value, i);
-        throw;
-      }
-#endif
-    }
-    --comp_size_.value;
-    // `leaving` is destroyed here, with the container already consistent.
-    static_cast<void>(leaving);
+    detail::erase_relocating<value_type>(storage_, comp_size_.value, index);
   }
 
   // Entries live in one aligned byte buffer reached as a single

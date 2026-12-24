@@ -1,0 +1,1 @@
+- `fixed_deque`'s front insertion and back removal move into `detail::ring_core`, so one class changes the ring's indices (#756). No behaviour change.
