@@ -10,7 +10,7 @@
 
 int main() {
   // ---------------------------------------------------------------------
-  // guarded::with must not let a reference to the guarded value escape.
+  // guarded::with returns what the callable returns.
   // ---------------------------------------------------------------------
   {
     using guard_type = metl::guarded<int, metl::null_lock>;
@@ -27,8 +27,7 @@ int main() {
     shared.with([](int& v) noexcept { v += 1; });
     CHECK_EQ(shared.with([](int& v) { return v; }), 22);
 
-    // Returning a reference to something that is NOT the guarded value is still
-    // allowed -- the check rejects the escape it can see, not every one.
+    // Returning a reference to something else is allowed.
     static int elsewhere = 5;
     int& other = shared.with([](int&) -> int& { return elsewhere; });
     CHECK_EQ(other, 5);
@@ -41,12 +40,15 @@ int main() {
   }
 
   // ---------------------------------------------------------------------
-  // the variadic constructor must not out-compete the deleted copy ctor.
-  // `guarded` must still be non-copyable, and the error must say so.
+  // guarded is neither copyable nor movable, and the variadic constructor does
+  // not take a `guarded&` in place of the deleted copy constructor.
   // ---------------------------------------------------------------------
   {
     static_assert(!std::is_copy_constructible_v<metl::guarded<int, metl::null_lock>>,
                   "guarded must not be copy-constructible");
+    static_assert(
+        !std::is_constructible_v<metl::guarded<int, metl::null_lock>, metl::guarded<int, metl::null_lock>&>,
+        "guarded must not be constructible from a non-const guarded lvalue");
     static_assert(!std::is_move_constructible_v<metl::guarded<int, metl::null_lock>>,
                   "guarded must not be move-constructible");
     // In-place construction still works, which is what the variadic is for.
