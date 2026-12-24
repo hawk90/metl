@@ -40,6 +40,7 @@
 #include "metl/detail/dlist_link.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/enable_copy_move.hpp"
+#include "metl/detail/erase_relocating.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/index_distance.hpp"
 #include "metl/detail/invocable.hpp"
