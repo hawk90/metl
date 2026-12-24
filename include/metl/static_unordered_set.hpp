@@ -79,6 +79,7 @@
 #include "metl/config.hpp"
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/at_slot.hpp"
+#include "metl/detail/bucket_hash.hpp"
 #include "metl/detail/chained_index.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
