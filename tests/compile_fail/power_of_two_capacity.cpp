@@ -2,8 +2,7 @@
 //
 // spsc_queue masks instead of dividing, which is why the capacity has to be a
 // power of two -- on a Cortex-M0 there is no divider at all, so a modulo here
-// would be a libgcc call in the hot path. The static_assert is what tells a
-// caller that, and it had never been verified to fire.
+// would be a libgcc call in the hot path. The static_assert tells a caller that.
 
 #include <metl/spsc_queue.hpp>
 

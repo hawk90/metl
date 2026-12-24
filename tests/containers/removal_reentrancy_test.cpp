@@ -1,11 +1,9 @@
 // Associative containers and vocabulary types when an element's destructor
 // calls back into the object that holds it.
 //
-// Removal ran ~T() first and updated size, slot state or the engaged flag
-// afterwards. A destructor that unregistered itself (erase by its own key)
-// therefore found itself still present and was destroyed twice, and one that
-// asked "am I still here?" was told yes. Removal now commits first and destroys
-// after. (The sequence containers are in sequence_reentrancy_test.cpp.)
+// Removal commits first and destroys after, so a destructor that unregisters
+// itself (erase by its own key) is not destroyed twice. (The
+// sequence containers are in sequence_reentrancy_test.cpp.)
 
 #include "metl_check.hpp"
 

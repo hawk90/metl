@@ -32,7 +32,6 @@ void maybe_throw() {
   }
 }
 
-// Default construction is fine; only the move can throw (#275).
 // The containers' moves copy the Hash and KeyEqual (#691), so it is their copy
 // that can throw.
 struct copy_throwing_hash {

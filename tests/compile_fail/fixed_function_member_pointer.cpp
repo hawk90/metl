@@ -1,9 +1,8 @@
 // EXPECT-ERROR: fixed_function / fixed_any_invocable cannot store a member pointer
 //
 // The wrappers call their target as `f(args...)`, which a member pointer
-// cannot do. They used to accept one anyway (is_invocable_r counts member
-// pointers), so trait-based overload selection picked them and construction
-// then failed deep inside the header. Member pointers are now refused up front.
+// cannot do. is_invocable_r counts member pointers, so they are refused
+// explicitly.
 
 #include <metl/fixed_function.hpp>
 

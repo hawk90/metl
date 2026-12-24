@@ -6,21 +6,14 @@
 // return-based and never assert. The asserting members (emplace /
 // insert_or_assign / operator[] on a full map) are deliberately NOT called.
 //
-// WHAT CHANGED. The old version checked that a FRESHLY INSERTED key was
-// findable with the value just stored, plus size/iteration consistency. That is
-// more than the other harnesses had, and it still leaves the interesting half
-// unchecked: whether every OTHER key survived the operation intact.
-//
-// That is not a hypothetical gap for this container. Its chains share one array of
-// links, so an erase or an insert that writes a wrong link can cut other keys off,
-// or close a chain into a loop. A check of only the key just touched would notice
-// if that key happened to be one of them. The oracle compares the entire map
-// against std::map after every single operation.
+// The oracle compares the entire map against std::map after every operation, not
+// only the key just touched. The chains share one array of links, so an erase or
+// an insert that writes a wrong link can cut other keys off, or close a chain
+// into a loop.
 //
 // Iteration ORDER is not compared: it follows the slots, and asserting one would
-// be testing the hash function rather than the
-// container. Contents are compared in both directions instead, which with equal
-// sizes is exact equality.
+// be testing the hash function rather than the container. Contents are compared
+// in both directions instead, which with equal sizes is exact equality.
 
 #include "fuzz_helpers.hpp"
 #include "fuzz_model.hpp"
@@ -97,9 +90,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         metl_fuzz::require(acc == expected);
         break;
       }
-      case 5: {  // find round-trip, against the model rather than
-                 // against find() -- two broken lookups can agree with each
-                 // other, which is what the old check compared.
+      case 5: {  // find round-trip, against the model
         const auto entry = oracle.model().find(key);
         auto it = map.find(key);
         metl_fuzz::require((it != map.end()) == (entry != oracle.model().end()));

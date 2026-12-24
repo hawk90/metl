@@ -1,10 +1,5 @@
 // optional's copy, move and destructor are trivial exactly where std::optional's
 // are (#163).
-//
-// Each one used to be user-provided for every T, so optional<int> was not
-// trivially copyable: on AAPCS a function returning one passed it through a
-// hidden pointer instead of r0, and a struct holding one could not be memcpy'd.
-// Now each operation is trivial when T's is, and user-provided otherwise.
 
 #include "metl_check.hpp"
 

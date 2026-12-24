@@ -1,10 +1,7 @@
 // EXPECT-ERROR: mpmc_queue Capacity must be at least 2
 //
-// Same reason as the SPSC ring one file over, and worth pinning separately
-// because it is a separate assertion in a separate header: with a single slot
-// there is no gap between head and tail to distinguish empty from full, so the
-// sequence-number protocol that makes the queue lock-free has nothing to
-// compare against.
+// With one slot, a pushed slot's sequence (pos + 1) equals a freed slot's
+// (pos + Capacity): a second push would overwrite the unread element.
 
 #include <metl/mpmc_queue.hpp>
 

@@ -2,11 +2,11 @@
 // bound the header promises.
 //
 // WHY. flat_map's and flat_set's progress-guarantee tables state an exact
-// figure -- "wait-free, log2(Capacity) comparisons" -- and nothing measured it.
-// A container whose binary search was replaced by a linear scan would keep
-// every other property this repository checks: same results, same sizes, same
-// `.text` budget within tolerance, same everything the fuzz harnesses look at.
-// The cost would be visible only in a number no test computed.
+// figure: "wait-free, floor(log2(Capacity)) + 2 comparisons". A container whose
+// binary search was replaced by a linear scan would keep every other property
+// this repository checks: same results, same sizes, same `.text` budget within
+// tolerance, same everything the fuzz harnesses look at. The cost would be
+// visible only in a number no test computed.
 //
 // This is the complement to tools/check_instructions.py, not a duplicate of it.
 // That gate counts x86 instructions on the CI host, so it sees the whole cost
@@ -48,9 +48,7 @@ constexpr std::size_t floor_log2(std::size_t value) noexcept {
 // The measured worst case is floor(log2(size)) + 2, and the two extra come from
 // a place worth naming: `lower_bound` over n elements performs floor(log2(n))+1
 // comparisons, and `find` then performs one more to decide whether what
-// lower_bound landed on is actually the key. The header used to say
-// "log2(Capacity)", which understated it -- corrected in the same commit as
-// this file.
+// lower_bound landed on is actually the key.
 constexpr std::size_t lookup_bound(std::size_t capacity) noexcept {
   return floor_log2(capacity) + 2;
 }
@@ -146,7 +144,7 @@ int main() {
 
   // A partly filled container costs less, not more: the bound is a function of
   // size(), and Capacity is only its worst case. Worth pinning because it is
-  // the property that makes "log2(Capacity)" a safe thing for a caller to
+  // the property that makes the Capacity bound a safe thing for a caller to
   // budget against.
   {
     metl::flat_map<std::uint32_t, std::uint32_t, 1024, counting_less> map;

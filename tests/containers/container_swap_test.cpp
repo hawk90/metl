@@ -1,17 +1,11 @@
 // Member and ADL swap for every container that holds elements inline (#348).
 //
-// Without a swap of its own, `using std::swap; swap(a, b)` on a container
-// falls back to std::swap: three moves of the whole container, each moving
-// every element and clearing the source. Each container below swaps element
-// by element instead, so swapping a container of n and one of m elements
-// move-constructs at most max(n, m) elements (one per position, for the
-// temporary of the element swap or for the tail of the longer one) rather
-// than 3 * (n + m). The hash containers move one element per slot that is
-// occupied on one side only, at most n + m.
+// Each swaps element by element, not by three moves of the whole container. A
+// map's elements have a const key, so a pair both hold costs three moves.
 //
 // Each case checks the contents after a member swap and after an ADL swap,
 // sizes that differ in both directions (including empty), a self-swap, and
-// that the swap is noexcept exactly when the element's move and swap are.
+// that the swap is noexcept exactly when the operations it uses are.
 // What a throwing element move leaves is in throwing_element_test.cpp.
 
 #include "metl_check.hpp"

@@ -1,7 +1,5 @@
-// Regression test: fnv1a_hash's raw-object-representation overload is now
-// constrained (static_assert) to types with a unique object representation, so
-// it can only be used where the hash/equality invariant holds. This test
-// exercises the sound cases and documents the constraint on unsound ones.
+// The sound cases of fnv1a_hash's object-representation path, and the traits of
+// the types it refuses.
 
 #include "metl_check.hpp"
 
@@ -51,7 +49,7 @@ int main() {
   CHECK_EQ(h(p1), h(p2));
   CHECK(h(p1) != h(p3));
 
-  // The C-string overload is unaffected.
+  // A char array hashes its characters.
   CHECK(h("alpha") != h("beta"));
   CHECK_EQ(h("same"), h("same"));
 

@@ -25,8 +25,7 @@ int main() {
   int stack_object = 123;
   CHECK(!pool.contains(&stack_object));
 
-  // A pointer owned by a DIFFERENT pool is not a member of this one (exercises
-  // the unrelated-pointer path that previously invoked UB).
+  // A pointer owned by a DIFFERENT pool is not a member of this one.
   metl::object_pool<int, 4> other;
   int* foreign = other.emplace(99);
   CHECK(foreign != nullptr);

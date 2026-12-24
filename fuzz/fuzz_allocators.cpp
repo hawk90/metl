@@ -2,7 +2,7 @@
 // allocation (try_allocate_n).
 //
 // Drives both bump/LIFO allocators with an opcode stream of CONTRACT-VALID
-// operations only: try_allocate / try_new / allocate-via-try / mark / rewind /
+// operations only: try_allocate / try_emplace / try_allocate_n / mark / rewind /
 // reset. Every raw allocation is fully written (memset over exactly the
 // requested bytes) so ASan flags any pointer the allocator hands back that lies
 // outside its backing storage, and UBSan flags the size/alignment arithmetic.

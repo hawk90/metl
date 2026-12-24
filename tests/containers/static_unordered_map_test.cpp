@@ -116,11 +116,7 @@ struct string_equal {
 
 namespace {
 
-// find() returns a pointer, and dereferencing it inline leaves GCC unable to
-// prove non-null in a Release build -- 11 -Wnull-dereference reports came from
-// exactly that shape. Routing through this keeps each assertion's meaning (a
-// missing key yields a sentinel that fails the comparison) while stating the
-// null check the compiler was asking for.
+// The value of `key`, or -1 when it is missing.
 template <typename Map, typename Key>
 int value_of(Map& map, const Key& key) {
   const auto found = map.find(key);
@@ -208,8 +204,6 @@ int main() {
     return 12;
   }
 
-  // -------- Extended tests --------
-
   // 13: bucket_count is Capacity rounded up to a power of two.
   {
     using map4 = metl::static_unordered_map<int, int, 4>;
@@ -242,7 +236,7 @@ int main() {
     }
   }
 
-  // 15: find_iter is an STL-compatible iterator-returning lookup.
+  // 15: find returns an iterator, or end().
   {
     metl::static_unordered_map<int, int, 4> m;
     if (!m.try_emplace(1, 11).second || !m.try_emplace(2, 22).second) {
@@ -366,8 +360,7 @@ int main() {
   }
 
   // 19: churn stress — sustained erase+insert of ever-new keys must keep the map
-  // correct. An identity hash puts many of them in few buckets, so chains are
-  // long and every freed slot is used again.
+  // correct and use every freed slot again.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }

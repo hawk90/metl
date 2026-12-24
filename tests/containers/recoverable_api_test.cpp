@@ -144,8 +144,6 @@ int main() {
     CHECK(v.try_insert(v.end(), none, none));
     CHECK_EQ(v.size(), 8u);
   }
-  // bool, so the old `== v.end()` check stops compiling instead of comparing an
-  // iterator that no longer exists (a bool never compares with a pointer).
   static_assert(
       std::is_same_v<decltype(std::declval<metl::fixed_vector<int, 2>&>().try_insert(nullptr, 1)), bool>);
   static_assert(
@@ -185,11 +183,9 @@ int main() {
   // chosen over an `enable_if` because "no matching function for call to
   // try_assign" tells a user nothing, while the assert names the reason. The
   // cost is that it is not SFINAE-detectable, so the negative case cannot be
-  // proved from inside a running test. It is proved instead by the
-  // `api-contract` CI job, which compiles
-  // tests/containers/forward_iterator_contract.cpp both ways and requires the
-  // single-pass arm to FAIL — the same shape as the handle-atomics capability
-  // gate. See tests/containers/forward_iterator_contract.cpp.
+  // proved from inside a running test. tests/compile_fail/
+  // forward_iterator_required.cpp and forward_iterator_required_insert.cpp
+  // prove it, run by tools/check_compile_fail.py.
 
   // ---------------------------------------------------------------------
   // No leaks or double-destroys along the failing paths.

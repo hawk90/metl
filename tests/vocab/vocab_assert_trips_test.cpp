@@ -1,11 +1,11 @@
-// Trips every METL_ASSERT precondition of optional, fixed_function,
-// fixed_any_invocable, intrusive_ptr and span once (#364).
+// Trips every METL_ASSERT precondition of optional, intrusive_ptr and span
+// once (#364).
 //
 // Each check is a precondition a caller can break: dereferencing an empty
-// optional, indexing past the end of a span, assigning a target that does
-// not fit. A check that no test trips can be deleted or inverted with every test
-// still passing; tools/check_assert_trips.py counts these trips against every
-// METL_ASSERT in include/metl.
+// optional, indexing past the end of a span. A check that no test trips can be
+// deleted or inverted with every test still passing;
+// tools/check_assert_trips.py counts these trips against every METL_ASSERT in
+// include/metl.
 //
 // Every overload is tripped on its own: the const, rvalue and lvalue
 // accessors each carry a copy of the check.

@@ -39,9 +39,7 @@ void three_way_comparison() {
 static_assert(std::is_same_v<metl::fixed_string<8>::difference_type, std::ptrdiff_t>,
               "fixed_string has a difference_type (#316)");
 
-// The const char* constructor is explicit (#161): a literal passed for a
-// fixed_string parameter, returned from a function or copy-initialized used to
-// convert silently and assert when it did not fit.
+// The const char* constructor is explicit (#161).
 static_assert(std::is_constructible_v<metl::fixed_string<8>, const char*>, "direct-init from text");
 static_assert(!std::is_convertible_v<const char*, metl::fixed_string<8>>, "no implicit conversion from text");
 static_assert(!std::is_convertible_v<const char (&)[4], metl::fixed_string<8>>,
@@ -120,10 +118,7 @@ int main() {
     return 14;
   }
 
-  // assign() is the recoverable, non-asserting overflow path: it reports
-  // failure via its bool result and leaves the string unchanged rather than
-  // silently truncating. (The const char* constructor instead asserts on
-  // overflow, which cannot be exercised in-process without aborting.)
+  // try_assign() reports overflow and leaves the string unchanged.
   metl::fixed_string<3> small;
   if (small.try_assign("toolong")) {
     return 15;
@@ -185,9 +180,7 @@ int main() {
     return 24;
   }
 
-  // #444: the const front()/back() overloads and the asserting pop_back() had
-  // only ever run on an empty string, in the death tests. Run them where they
-  // succeed.
+  // The const front()/back() overloads and pop_back() where they succeed (#444).
   const metl::fixed_string<8>& abc_view = abc8;
   if (abc_view.front() != 'a') {
     return 25;

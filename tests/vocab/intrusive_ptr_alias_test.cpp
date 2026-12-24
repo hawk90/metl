@@ -3,9 +3,8 @@
 //
 // `p = p->next` is the list-walk idiom: `p` holds the only reference to the
 // head, and the head's `next` holds the only reference to the second node.
-// Assignment used to `reset()` first, which destroyed the head -- and with it
-// `p->next`, the very pointer being assigned from. The second node was then
-// released by the head's destructor and `p` was left null.
+// Releasing the head first would destroy `p->next`, the very pointer being
+// assigned from, and leave `p` null.
 //
 // Uses refcount_kind::non_atomic so it builds and runs on ARMv6-M too.
 

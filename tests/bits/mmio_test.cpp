@@ -6,12 +6,8 @@
 
 namespace {
 
-// Host-side stand-in for a memory-mapped register. We cannot use a
-// compile-time address with mmio_register here because we need a real
-// backing storage, so we drive coverage through mmio_ptr (runtime
-// address) for the bulk of behavior tests and exercise mmio_register
-// through a separate trampoline that derives its address from this
-// storage at runtime.
+// Host stand-in for a register. mmio_register needs a compile-time address, so
+// its I/O is not tested here.
 static volatile std::uint32_t fake_reg = 0u;
 
 void test_ptr_read_write() {
@@ -76,20 +72,12 @@ void test_ptr_u8_u16() {
   CHECK_EQ(p16.read(), 0xabcdu);
 }
 
-// Exercise the compile-time-address mmio_register variant. We point it
-// at a fixed-address fake register; the type's contract is identical
-// for both the address-known-at-compile-time and runtime cases.
 static volatile std::uint32_t fake_reg_fixed = 0u;
 
-// A small lambda-style helper: call the templated mmio_register methods
-// against an address that just happens to live in our process.
 void test_register_fixed_address() {
-  using reg_t = metl::mmio_register<std::uint32_t, 0>;  // address is irrelevant; we override below
+  using reg_t = metl::mmio_register<std::uint32_t, 0>;
   (void)reg_t::address;
 
-  // Use mmio_ptr to confirm modify/set/clear semantics mirror the
-  // register class, since we cannot pass a runtime address to the
-  // class template.
   metl::mmio_ptr<std::uint32_t> r(&fake_reg_fixed);
   fake_reg_fixed = 0u;
   r.set_bits(0x000000ffu);
@@ -100,9 +88,7 @@ void test_register_fixed_address() {
 
 }  // namespace
 
-// #316: the documentation lists enums as register types, and read/write took
-// them, but the bit operations on an `enum class` register failed to compile:
-// a scoped enum has no |, & or ~. They now work on the underlying integer.
+// A scoped enum has no |, & or ~: the bit operations work on its integer (#316).
 namespace {
 enum class ctrl : std::uint32_t { none = 0, enable = 1u << 0, irq = 1u << 3, mode = 3u << 4 };
 

@@ -1,9 +1,7 @@
 // Comparing a fixed_string with a string literal.
 //
-// There was no const char* overload, so the literal went through the implicit
-// fixed_string(const char*) constructor, which asserts when the literal does
-// not fit: `fixed_string<4>("ab") == "abcdefgh"` aborted instead of returning
-// false. The comparisons now read the literal in place.
+// The comparisons read the literal in place, so one that does not fit compares
+// unequal: `fixed_string<4>("ab") == "abcdefgh"` once aborted.
 
 #include "metl_check.hpp"
 

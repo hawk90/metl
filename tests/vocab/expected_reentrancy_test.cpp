@@ -1,14 +1,13 @@
 // A member's destructor that reaches back into its expected (#374).
 //
-// Switching between value and error destroyed the old member while
-// has_value() still named it, so a destructor that changed the same expected
-// destroyed the old member a second time. Now, while a member is destroyed,
-// the expected reads as holding no value, and a change fails METL_HARDEN.
+// While a member is destroyed, the expected reads as holding no value, and a
+// change fails METL_HARDEN. A destructor that changed the same expected used to
+// destroy the old member a second time.
 //
-// Every path that destroys a member is checked: emplace and emplace_error
-// across and within a state, assignment, swap, the destructor, and
-// expected<void, E>. A refused change longjmps out of the handler, which leaves
-// that expected mid-switch, so those are built in storage never destroyed.
+// Checked: emplace across and within a state, emplace_error, assignment of an
+// error, swap, the destructor, and expected<void, E>. A refused change longjmps
+// out of the handler, which leaves that expected mid-switch, so those are built
+// in storage never destroyed.
 
 #include "metl_check.hpp"
 

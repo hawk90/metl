@@ -17,10 +17,6 @@ struct storage_for {
   }
 };
 
-// ---------------------------------------------------------------------------
-// Legacy ADL-hook based node (existing compatibility)
-// ---------------------------------------------------------------------------
-
 struct node {
   explicit node(int input) : value(input), ref_count(0) {}
 
@@ -80,7 +76,6 @@ struct derived : base {
 
 }  // namespace
 
-// Legacy test (kept verbatim for compatibility).
 static int legacy_test() {
   node::destructions = 0;
 
@@ -126,7 +121,6 @@ static int legacy_test() {
   return 0;
 }
 
-// CRTP non-atomic refcounter test.
 static int crtp_non_atomic_test() {
   non_atomic_obj::destruction_count = 0;
 
@@ -209,7 +203,6 @@ static int copy_construct_test() {
   return 0;
 }
 
-// Comparison operators test.
 static int comparison_test() {
   storage_for<non_atomic_obj> a_store;
   storage_for<non_atomic_obj> b_store;
@@ -302,7 +295,6 @@ static int comparison_test() {
   return 0;
 }
 
-// std::hash test.
 static int hash_test() {
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(7);
@@ -329,7 +321,6 @@ static int hash_test() {
   return 0;
 }
 
-// Swap test (member and free function).
 static int swap_test() {
   storage_for<non_atomic_obj> a_store;
   storage_for<non_atomic_obj> b_store;
@@ -363,7 +354,6 @@ static int swap_test() {
   return 0;
 }
 
-// Converting constructor test (derived -> base).
 static int converting_ctor_test() {
   storage_for<derived> store;
   auto* d_raw = store.construct(11, 22);
@@ -401,7 +391,6 @@ static int converting_ctor_test() {
   return 0;
 }
 
-// detach test (no decrement).
 static int detach_test() {
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(5);
@@ -423,7 +412,6 @@ static int detach_test() {
   return 0;
 }
 
-// has_value / operator bool sanity.
 static int bool_test() {
   metl::intrusive_ptr<non_atomic_obj> empty;
   if (empty || empty.has_value()) {
@@ -440,7 +428,6 @@ static int bool_test() {
   return 0;
 }
 
-// Compile-time checks for [[nodiscard]] and noexcept-ness of swap.
 static_assert(noexcept(std::declval<metl::intrusive_ptr<non_atomic_obj>&>().swap(
                   std::declval<metl::intrusive_ptr<non_atomic_obj>&>())),
               "swap must be noexcept");

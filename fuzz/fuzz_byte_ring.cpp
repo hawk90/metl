@@ -16,8 +16,7 @@
 // THE WRAP. head_ and tail_ are monotonic counters where only the DIFFERENCE is
 // meaningful. Sizes are computed as `tail - head` in unsigned arithmetic, so the
 // accounting has to stay correct as those counters run far past the capacity.
-// This harness pushes tens of thousands of bytes through a 64-byte ring for that
-// reason.
+// One input can push thousands of bytes through the 64-byte ring.
 //
 // Single-threaded on purpose. The ring's contract is one producer and one
 // consumer; driving both from one thread is a VALID use of it (the ordering

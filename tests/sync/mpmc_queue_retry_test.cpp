@@ -4,9 +4,7 @@
 // another producer claims and publishes that ticket in between, the sequence is
 // ahead of the ticket, and the producer must re-read enqueue_pos_ and retry; a
 // consumer does the same on dequeue_pos_. Only a thread switch at exactly that
-// point reaches these branches, so the threaded tests reached them by chance:
-// tens of thousands of times a run on an 8-core laptop, and not once in one CI
-// coverage run on a smaller runner.
+// point reaches these branches.
 //
 // METL_DETAIL_MPMC_RACE_POINT marks that point. Defined here, it runs a whole
 // second operation on the same queue there, from the same thread. That is
@@ -18,8 +16,7 @@
 //
 // There are two such points in each operation. The other one is between the
 // sequence and the claim: the slot was still free when its sequence was read,
-// and the claim itself, a compare-and-swap, finds the ticket taken. That branch
-// too was left to the threaded tests, and one CI coverage run missed it.
+// and the claim itself, a compare-and-swap, finds the ticket taken.
 
 // Needs a lock-free compare-and-swap, which ARMv6-M lacks: on Cortex-M0 the
 // capability gate must reject it (tools/run_qemu_tests.py).

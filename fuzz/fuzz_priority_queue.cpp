@@ -41,8 +41,7 @@ void check_heap_property(const queue_type& queue) noexcept {
   }
 }
 
-/// top() must dominate the entire array, which is stronger than the pairwise
-/// heap property and catches a heapify that left a stale root.
+/// top() must be a maximum of the whole array.
 void check_top_is_max(const queue_type& queue) noexcept {
   if (queue.empty()) {
     return;

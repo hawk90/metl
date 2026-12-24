@@ -8,9 +8,8 @@
 //                   finds only that deleted form and does not compile, though
 //                   nothing here touches the heap.
 //
-// Every container, vocabulary type and callable that stores or refers to a
-// user's object is built with each of them here. Compiling this file is half
-// the test; the checks are the other half.
+// Types that store or refer to a user's object are built with these here.
+// Compiling this file is half the test; the checks are the other half.
 
 #include "metl_check.hpp"
 
@@ -228,9 +227,8 @@ void deleted_operator_new() {
 
 }  // namespace
 
-// The ring containers' iterator operator-> took the element's address with a
-// raw `&` (#274): with a hijacked operator&, `it->value` read through null, and
-// with a deleted one it did not compile.
+// operator-> of a ring iterator must not take the element's address with a raw
+// `&` (#274).
 void ring_iterator_arrow() {
   metl::fixed_deque<hijacked, 4> deque;
   deque.push_back(hijacked(7));

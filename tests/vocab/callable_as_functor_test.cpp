@@ -83,8 +83,7 @@ bool less(int lhs, int rhs) noexcept {
 }  // namespace
 
 int main() {
-  // fixed_vector asks the element's traits; with a fixed_function comparator
-  // this did not compile on clang.
+  // fixed_vector asks the element's traits (#692).
   using map_type = metl::flat_map<int, int, 4, copyable_less>;
   metl::fixed_vector<map_type, 2> maps;
   CHECK(maps.try_emplace_back(copyable_less(&less)));

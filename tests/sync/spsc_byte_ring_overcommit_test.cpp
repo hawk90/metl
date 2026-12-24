@@ -1,20 +1,15 @@
 // Negative control for spsc_byte_ring::commit_write's bound.
 //
-// This exists because the bound was wrong once, in a way no positive test could
-// see: the doc comment said "at most the span you were given", and the guard
-// checked "at most the total free space". Those differ exactly at the seam --
-// eight bytes free of which only two are contiguous -- so `commit_write(8)` after
-// a two-byte span was accepted, publishing six bytes that were never written and
-// could not have been. The fix bounds by the contiguous run; this file is what
-// keeps it bounded.
+// The bound is the contiguous run, not the total free space. They differ at the
+// seam: with eight bytes free of which two are contiguous, `commit_write(8)`
+// after a two-byte span would publish six bytes that were never written.
 //
 // `METL_HARDENING 0` is set before the include on purpose: at that level
 // METL_ASSERT is compiled out, so if the guard were a METL_ASSERT rather than a
 // METL_HARDEN this test would fail. The security floor is part of the claim.
 //
 // The handler longjmps out before the abort, as tests/core/harden_floor_none_test.cpp
-// does, so the negative half runs everywhere. It used to fork, and on a host
-// without fork() it checked nothing and still passed.
+// does, so the negative half runs everywhere.
 
 #undef METL_HARDENING  // this test pins its own level, whatever the build passes
 #undef METL_PROJECT_HARDENING

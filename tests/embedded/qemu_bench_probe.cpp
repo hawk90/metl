@@ -126,9 +126,8 @@ __attribute__((noinline)) void flat_map_lookup_walk() noexcept {
   g_flat_map_walk.clear();
 }
 
-// The same on the hashed map, with find_value beside them: an absent key
-// probes to an empty slot, a present one stops at its match, and the walk
-// scans every bucket for the live ones.
+// The same on the hashed map, with find_value beside them. The walk scans every
+// slot for the live ones.
 __attribute__((noinline)) void static_unordered_map_lookup_walk() noexcept {
   for (u32 i = 0; i < kIterations; ++i) {
     sink(g_unordered_map.try_emplace(2u * i, i).second ? 1u : 0u);

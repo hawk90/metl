@@ -1,7 +1,6 @@
 // Passed across a compiler boundary: tests/abi/intrusive_ptr_lib.cpp is built
 // by one compiler, intrusive_ptr_main.cpp by the other, and the `mixed-abi`
-// CI job links them. With [[clang::trivial_abi]] on by default, Clang passed
-// intrusive_ptr in a register and GCC in memory, and this crashed both ways.
+// CI job links them.
 #pragma once
 
 #include <metl/intrusive_ptr.hpp>

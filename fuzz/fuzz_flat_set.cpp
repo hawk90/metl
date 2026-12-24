@@ -1,15 +1,11 @@
 // libFuzzer harness for metl::flat_set.
 //
-// The sibling of fuzz_flat_map, and worth its own harness rather than trusting
-// the map's: the two types keep the same sorted-array invariant through
-// SEPARATE copies of the shifting and binary-search code (see docs/SCOPE.md on
-// why they were not deduplicated), so a bug in one is not a bug in the other.
+// The sibling of fuzz_flat_map. The two types share the erase shift
+// (detail/erase_relocating.hpp), but each has its own insert shift and binary
+// search, so a bug in one is not always a bug in the other.
 //
 // Only contract-valid operations: `try_emplace` and `erase` report by return
-// value and never assert, `find`/`contains` are total, and positional access is
-// bounded by `% size()`. `try_insert_at` is NOT called -- it takes an index the
-// caller promises is the sorted position, and feeding it a fuzzed index would
-// break the sorted invariant on purpose rather than find a defect.
+// value and never assert, and `find`/`contains` are total.
 //
 // After every op the invariants are checked, so a shift that drops or duplicates
 // an element shows up immediately instead of as a wrong answer three operations

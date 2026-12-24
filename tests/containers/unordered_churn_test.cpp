@@ -7,11 +7,9 @@
 //     long churn than in a container just filled;
 //   - every slot an erase frees is used again.
 //
-// Until #699 erasing left tombstones, and now and then an insert rebuilt the
-// table, moving every element. A container that did so again would still be
-// correct, and no other test would say a word: only the moves and the
-// comparisons counted here show it. They are counts, not durations, so nothing
-// here is flaky.
+// A container that moved elements or left tombstones would still be correct, and
+// no other test would say a word: only the moves and the comparisons counted
+// here show it. They are counts, not durations, so nothing here is flaky.
 
 #include "metl_check.hpp"
 

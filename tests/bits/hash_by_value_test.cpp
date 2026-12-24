@@ -24,8 +24,7 @@ enum class color : std::uint8_t { red = 3 };
 int main() {
   const metl::fnv1a_hash h;
 
-  // fnv1a(const T*, len): `len` counts elements, not bytes. Two buffers that
-  // differ only in their second element used to hash equally.
+  // fnv1a(const T*, len): `len` counts elements, not bytes.
   {
     const std::uint32_t a[2] = {1, 2};
     const std::uint32_t b[2] = {1, 99};
@@ -54,8 +53,8 @@ int main() {
     CHECK(map.contains(rebuilt));
   }
 
-  // Character ranges of every kind interoperate: capacity does not matter,
-  // and a C string or span hashes the same characters.
+  // Character ranges of every kind interoperate: capacity does not matter, and
+  // a char array or span hashes the same characters.
   {
     const metl::fixed_string<7> small("abc");
     const metl::fixed_string<32> large("abc");
@@ -72,9 +71,9 @@ int main() {
     CHECK(found != map.end() && found->value == 7);
   }
 
-  // A non-const `char[N]` hashes the same characters as a literal: the array
-  // hashed all N bytes, including what follows the NUL. A `char*` is refused
-  // (#167); its characters go through a span.
+  // A non-const `char[N]` hashes the same characters as a literal, not what
+  // follows the NUL. A `char*` is refused (#167); its characters go through a
+  // span.
   {
     char buffer[32] = "abc";
     char* mutable_ptr = buffer;
@@ -85,8 +84,7 @@ int main() {
     CHECK_EQ(h(unterminated), h("abc"));  // bounded by N, not by a NUL
 
     // The same bound for a const array, such as a fixed-size name field read
-    // through a const object. It used to bind the `const char*` overload and
-    // read past the end (#311); ASan reports that as a stack overflow.
+    // through a const object: never past its end (#311).
     const char const_unterminated[3] = {'a', 'b', 'c'};
     CHECK_EQ(h(const_unterminated), h("abc"));
     // Followed by a known byte, so an unbounded read changes the hash even

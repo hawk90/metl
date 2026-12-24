@@ -1,7 +1,6 @@
 // The intrusive scheduler variant (tests/control/intrusive_scheduler.hpp, #337)
 // against the scheduler contract metl::coro::scheduler is tested with
-// (tests/control/scheduler_contract.hpp), and the checks only its hook can
-// make.
+// (tests/control/scheduler_contract.hpp), and its own traps.
 
 #include "control/intrusive_scheduler.hpp"
 

@@ -1,7 +1,7 @@
 // METL invariant probe -- the LINKED image the symbol audit runs against.
 //
 // tools/check_invariants.py reads this image's symbol table and fails if any
-// heap / exception / RTTI symbol is present. See docs/SCOPE.md section 7.
+// heap / exception / RTTI symbol is present. See docs/SCOPE.md section 8.
 //
 // Three constraints shape this file, and each one is load-bearing:
 //
@@ -24,11 +24,8 @@
 // Every METL object below is function-local on purpose. A namespace-scope
 // object with a non-trivial destructor registers through __cxa_atexit, and
 // newlib's __register_exitproc can reach _malloc_r -- which would make the gate
-// red for a libc reason rather than a METL one. Whether a global
-// metl::fixed_vector drags malloc into a newlib image is a real and separately
-// interesting question (see docs/SCOPE.md follow-ups); it is deliberately not
-// entangled with this gate. For the same reason embedded_smoke.cpp, which holds
-// namespace-scope instantiations of every public type, is NOT linked here.
+// red for a libc reason rather than a METL one. For the same reason
+// embedded_smoke.cpp, whose objects are at namespace scope, is NOT linked here.
 
 #include <cstddef>
 #include <cstdint>
@@ -50,8 +47,6 @@
 
 namespace {
 
-// The sink defeats dead-code elimination without needing stdio: every result
-// below is folded in, and the total is what probe_main() returns.
 volatile std::uint32_t g_sink = 0;
 
 void sink(std::uint32_t value) noexcept {
@@ -115,9 +110,7 @@ void exercise_unordered_map() noexcept {
     const std::uint32_t* found = map.find_value(i);
     sink(found != nullptr ? *found : 0u);
   }
-  // The other lookup forms and a walk. Each one builds an iterator, either at
-  // a known slot or by scanning for the next live one, and the size budget
-  // holds what that costs.
+  // The other lookup forms and a walk, so the size budget holds their cost.
   sink(map.find(3u) != map.end() ? 1u : 0u);
   sink(map.contains(999u) ? 1u : 0u);
   for (const auto& entry : map) {

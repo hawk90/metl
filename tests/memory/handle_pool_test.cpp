@@ -208,8 +208,8 @@ int main() {
 
   // --- A forged handle to a never-used slot does not resolve -------------------
   // Every slot starts at generation 1, so `{unused index, 1}` names the handle
-  // the slot will issue next; only the slot being free rejects it. The even
-  // neighbours are what a free slot stores, and must not resolve either.
+  // the slot will issue next; only the slot being free rejects it. Another
+  // generation, even or odd, must not resolve either.
   {
     metl::handle_pool<int, 4> pool;
     const auto& view = pool;
@@ -273,8 +273,8 @@ int main() {
 
   // --- Generation wraparound skips 0 -----------------------------------------
   // With an 8-bit counter the whole cycle is short enough to walk exhaustively.
-  // Generation 0 is the null marker, so a slot must never land on it -- if it
-  // did, every stale handle to that slot would compare equal to a null handle.
+  // Generation 0 is the null marker, so it must never be issued: the handle of a
+  // live object would read as null.
   {
     metl::handle_pool<int, 1, std::uint8_t> pool;
     for (int cycle = 0; cycle < 600; ++cycle) {
@@ -291,7 +291,7 @@ int main() {
   // Freed slots are reused oldest first. Steady churn of one object therefore
   // walks every slot in turn: no slot's generation runs ahead of the others,
   // so a stale handle aliases only after the whole pool has wrapped, not one
-  // slot. LIFO reuse put the whole churn on one slot.
+  // slot.
   {
     constexpr std::size_t slots = 8;
     metl::handle_pool<int, slots> pool;

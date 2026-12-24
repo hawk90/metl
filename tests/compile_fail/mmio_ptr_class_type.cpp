@@ -2,8 +2,7 @@
 //
 // A register overlay struct, trivially copyable and all, cannot be read or
 // written through a volatile lvalue: its implicit copy constructor and
-// assignment take `const T&`, not `const volatile T&`. mmio_ptr used to accept
-// it on "trivially copyable" and then fail deep inside read_once/write_once.
+// assignment take `const T&`, not `const volatile T&`.
 
 #include <cstdint>
 

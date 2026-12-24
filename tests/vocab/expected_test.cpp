@@ -471,7 +471,6 @@ void unexpected_assignment() {
 }  // namespace
 
 int main() {
-  // ------- Original tests --------------------------------------------------
   metl::expected<int, int> ok(7);
   if (!ok || ok.value() != 7) {
     return 1;
@@ -799,17 +798,13 @@ int main() {
   }
 
   // ---- expected<void, E>: the short-circuit half of the monadic API ---------
-  // Coverage showed the complementary branches untested: and_then / transform
-  // when the expected holds an ERROR, and or_else / transform_error when it
-  // holds a VALUE. Those are the branches that make the API worth having -- an
-  // and_then that ran its function on an error, or an or_else that ran its
-  // handler on success, would pass every test that only exercised the other
-  // direction.
+  // and_then / transform when the expected holds an ERROR, and or_else /
+  // transform_error when it holds a VALUE. An and_then that ran its function on
+  // an error, or an or_else that ran its handler on success, would pass every
+  // test that only exercised the other direction.
   {
     using ev_t = metl::expected<void, int>;
 
-    // Named void_ok / void_err rather than ok / err: this function already has
-    // locals with those names near the top, and the build is -Wshadow -Werror.
     const ev_t void_ok;
     const ev_t void_err(metl::unexpect, 42);
 

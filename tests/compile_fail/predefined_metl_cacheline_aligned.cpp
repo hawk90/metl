@@ -1,7 +1,7 @@
 // EXPECT-ERROR: METL_CACHELINE_ALIGNED must not be predefined
 //
-// Predefined, it changed the alignment of the three types' indices and
-// storage without changing METL_CACHELINE_SIZE, the same ODR violation.
+// Predefined, it changes the alignment of spsc_queue, spsc_byte_ring and
+// mpmc_queue without changing METL_CACHELINE_SIZE: an ODR violation.
 
 #ifdef METL_COMPILE_FAIL
 #define METL_CACHELINE_ALIGNED alignas(4)

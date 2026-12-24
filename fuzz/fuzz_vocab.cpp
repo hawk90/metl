@@ -130,9 +130,7 @@ void drive_optional(metl_fuzz::byte_reader& in) {
 
 /// What a `metl::expected<payload, other_payload>` should hold, kept alongside
 /// it. The counts above prove exactly one member is alive; this proves it is
-/// the RIGHT member with the RIGHT value. A move assignment that silently did
-/// nothing passed the counts -- the old member stays alive, one of each, the
-/// books balance -- and only a value comparison notices.
+/// the RIGHT member with the RIGHT value.
 struct expected_model {
   bool has_value;
   std::uint32_t value;

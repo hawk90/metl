@@ -8,9 +8,6 @@
 
 namespace {
 
-// An element whose move constructor may throw (it never does), with a live
-// count. Erasing from the middle then relocates through the guarded path, or
-// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
 // An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
 // Every slot must start on a 64-byte boundary, wherever it sits (#776).
 struct alignas(64) over_aligned {
@@ -26,6 +23,9 @@ inline bool operator<(const over_aligned& a, const over_aligned& b) noexcept {
   return a.value < b.value;
 }
 
+// An element whose move constructor may throw (it never does), with a live
+// count. Erasing from the middle then relocates through the guarded path, or
+// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
 struct live_throwing_move {
   static int live;
   int value;
@@ -161,7 +161,6 @@ struct live_less {
 }  // namespace
 
 int main() {
-  // --- Backward-compatibility tests with default std::less<int> ---
   metl::flat_set<int, 4> set;
   if (!set.empty() || set.capacity() != 4) {
     return 1;
@@ -175,8 +174,7 @@ int main() {
     return 3;
   }
 
-  // The const overloads are separate functions; before this they ran only in
-  // the death tests (#442).
+  // The const overloads are separate functions (#442).
   const auto& cset = set;
   if (cset.nth(0) != 1 || cset.nth(2) != 3) {
     return 43;
@@ -344,7 +342,6 @@ int main() {
   }
 
   // ---- relational operators -------------------------------------------------
-  // Same gap as flat_map: std::set has all six, this had none.
   {
     metl::flat_set<int, 4> a;
     metl::flat_set<int, 4> b;

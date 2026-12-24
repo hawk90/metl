@@ -14,9 +14,6 @@ namespace {
 
 struct has_user_dtor {
   std::uint32_t value{};
-  // A user-provided destructor is non-trivial, so the type is not trivially
-  // copyable -- without adding a copy operation that would fail on its own and
-  // mask the assertion under test.
   ~has_user_dtor() {}
 };
 

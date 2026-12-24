@@ -51,8 +51,7 @@ int main() {
   const bool harden_fired = g_called;
 
   // A lambda in the condition compiles at every level, and a stripped check
-  // never runs it. The stripped forms used to be sizeof(expr), an unevaluated
-  // operand where C++17 forbids a lambda: NDEBUG builds failed to compile.
+  // never runs it: it must not be sizeof(expr), where C++17 forbids a lambda.
   int assert_runs = 0;
   int dassert_runs = 0;
   METL_ASSERT([&] {

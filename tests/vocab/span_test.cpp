@@ -267,10 +267,9 @@ void span_pointer_pair_adds_const() {
   CHECK(none.empty());
 }
 
-// #444: subspan<Offset>() with the count left to default, run rather than
-// constant-evaluated. fixed_extent_checks() covers it only at compile time and
-// only over a fixed extent; over a dynamic extent the count is size() - Offset
-// at run time, and no test reached that.
+// subspan<Offset>() with the count left to default, over a dynamic extent: the
+// count is size() - Offset at run time. fixed_extent_checks() covers only the
+// fixed extent, at compile time (#444).
 void span_subspan_default_count() {
   int values[] = {1, 2, 3, 4, 5};
   metl::span<int> dyn(values);
@@ -368,7 +367,7 @@ int main() {
     return 9;
   }
 
-  // CTAD from std::array via data()/size() container ctor.
+  // From std::array.
   std::array<int, 4> stdarr{100, 200, 300, 400};
   metl::span<int> from_array(stdarr);
   if (from_array.size() != 4 || from_array[3] != 400) {
@@ -395,12 +394,9 @@ int main() {
   }
 
   // --- runtime subview API ---------------------------------------------------
-  // front/back and the NON-template first/last/subspan overloads were exercised
-  // only inside the constexpr checks above, i.e. only by constant evaluation.
-  // Coverage showed them at zero runtime executions, which left two things
-  // unverified: the METL_ASSERT precondition branches, and subspan's
-  // `count == dynamic_extent` arithmetic. Both are ordinary runtime paths for a
-  // library whose spans are normally runtime objects.
+  // The constexpr checks above run these only in constant evaluation, which does
+  // not reach the METL_ASSERT precondition branches or subspan's
+  // `count == dynamic_extent` arithmetic at run time.
   int rt[] = {1, 2, 3, 4, 5};
   metl::span<int> rt_view(rt);
 
@@ -446,9 +442,7 @@ int main() {
     return 22;
   }
 
-  // Template first<N>/last<N> at runtime as well. The runtime overloads above do
-  // not reach them -- they are separate functions that only constant evaluation
-  // had ever entered.
+  // Template first<N>/last<N> are separate functions from the overloads above.
   const auto head_t = rt_view.first<2>();
   if (head_t.size() != 2 || head_t[0] != 1 || head_t[1] != 2) {
     return 24;

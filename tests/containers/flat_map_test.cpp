@@ -13,9 +13,6 @@
 
 namespace {
 
-// An element whose move constructor may throw (it never does), with a live
-// count. Erasing from the middle then relocates through the guarded path, or
-// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
 // An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
 // Every slot must start on a 64-byte boundary, wherever it sits (#776).
 struct alignas(64) over_aligned {
@@ -27,6 +24,9 @@ inline bool on_64(const void* p) {
   return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
 }
 
+// An element whose move constructor may throw (it never does), with a live
+// count. Erasing from the middle then relocates through the guarded path, or
+// without exceptions (METL_NO_EXCEPTIONS) through a direct one (#770).
 struct live_throwing_move {
   static int live;
   int value;
@@ -165,7 +165,6 @@ static_assert(!can_emplace<umap, umap::iterator, umap::value_type>::value,
 }  // namespace emplace_constraints
 
 int main() {
-  // --- Backward-compatibility tests with default std::less<int> ---
   metl::flat_map<int, int, 4> map;
   if (!map.empty() || map.capacity() != 4) {
     return 1;
@@ -179,8 +178,7 @@ int main() {
     return 3;
   }
 
-  // The const overloads are separate functions; before this they ran only in
-  // the death tests (#442).
+  // The const overloads are separate functions (#442).
   const auto& cmap = map;
   if (cmap.nth(1).value != 20 || cmap.nth(2).value != 30) {
     return 48;
@@ -381,9 +379,8 @@ int main() {
   }
 
   // ---- relational operators -------------------------------------------------
-  // std::map has all six; this had none, so two maps could not be compared at
-  // all. Cross-capacity like fixed_vector's and fixed_string's: capacity is a
-  // storage decision, not part of the value.
+  // Cross-capacity like fixed_vector's and fixed_string's: capacity is a storage
+  // decision, not part of the value.
   {
     metl::flat_map<int, int, 4> a;
     metl::flat_map<int, int, 4> b;

@@ -72,7 +72,7 @@ int main() {
   (void)static_cast<id_transparent_t*>(nullptr);
   (void)static_cast<fnv_transparent_t*>(nullptr);
 
-  // fnv1a_hash handles C strings via overload.
+  // fnv1a_hash hashes a char array by its characters.
   if (fh("alpha") == fh("beta")) {
     return 12;
   }

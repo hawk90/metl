@@ -25,8 +25,8 @@ constexpr int kConsumers = 4;
 constexpr std::uint32_t kPerProducer = 20000;
 constexpr std::uint32_t kTotal = kProducers * kPerProducer;
 
-// Value encoding: producer id in the high bits, sequence in the low bits, so a
-// duplicate or a lost item is identifiable rather than just a count mismatch.
+// Value encoding: producer * kPerProducer + index, so a duplicate or a lost item
+// is identifiable rather than just a count mismatch.
 constexpr std::uint32_t encode(int producer, std::uint32_t index) {
   return static_cast<std::uint32_t>(producer) * kPerProducer + index;
 }

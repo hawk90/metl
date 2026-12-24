@@ -1,13 +1,9 @@
 // fixed_function / fixed_any_invocable when the stored target reaches back
 // into the wrapper holding it.
 //
-//   * Assignment ran reset() and then constructed from the argument. A stage
-//     that replaces itself with a member it carries (`slot = next_;`) passed a
-//     reference into the target being destroyed, so the next stage was copied
-//     from a dead object: it ran with v = -999 where std::function gives 42.
-//     The new target is now built before the old one is released.
-//   * reset() destroyed the target and only then marked the wrapper empty, so a
-//     target whose destructor reset the wrapper destroyed itself twice.
+//   * A stage may replace itself with a member it carries (`slot = next_;`): the
+//     new target is built before the old one is released.
+//   * A target whose destructor resets the wrapper is destroyed once.
 
 #include "metl_check.hpp"
 

@@ -1,9 +1,7 @@
 // metl::version_* and METL_VERSION_* agree with project(VERSION) in CMakeLists.txt.
 //
-// The version is written in more than one place, and the release workflow only
-// compared the tag with CMakeLists.txt -- so a release could ship a header whose
-// metl::version_* still named the previous one. CMake passes its own numbers in
-// here; the freestanding QEMU build has no such defines and only compiles.
+// CMake passes its own numbers in here; the freestanding QEMU build has no such
+// defines and only compiles.
 
 #include "metl_check.hpp"
 

@@ -1,11 +1,6 @@
 // Regression test: scheduler::run_once must stay memory-safe when a task
 // detaches (or attaches) other tasks — or itself — from within its own poll().
 //
-// The previous implementation cached the vector size/index and compacted in
-// place, so a detach() during poll() shifted elements and left run_once reading
-// stale / out-of-bounds slots. Run under ASan/UBSan this test would trip on the
-// old code.
-//
 // The contract cases live in scheduler_contract.hpp, shared with the intrusive
 // variant (#337); the case here is the array's alone.
 

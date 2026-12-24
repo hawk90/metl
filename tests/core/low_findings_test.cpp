@@ -1,6 +1,4 @@
 // Regression tests for the low-severity findings of the 2026-10-05 review.
-// Each block failed, or did not compile, before
-// its fix.
 
 #include "metl_check.hpp"
 

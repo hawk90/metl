@@ -194,7 +194,6 @@ int main() {
     if (local != 0) {
       return 8;
     }
-    // The macro variable goes out of scope here, modifying local.
     METL_SCOPE_EXIT(++g_cleanup_count);
   }
   if (g_cleanup_count != 4) {

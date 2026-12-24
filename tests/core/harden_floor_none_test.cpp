@@ -4,8 +4,7 @@
 // static_unordered_map must still be refused at Capacity (#579).
 //
 // The handler longjmps out before the abort, as harden_floor_memory_test does,
-// so this runs everywhere -- it used to fork, and on a host without fork() it
-// checked nothing and still passed.
+// so this runs everywhere.
 #undef METL_HARDENING  // this test pins its own level, whatever the build passes
 #undef METL_PROJECT_HARDENING
 #define METL_HARDENING 0

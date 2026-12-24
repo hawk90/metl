@@ -1,11 +1,11 @@
 // Regression tests for inserting a value that refers to an element of the same
 // container.
 //
-// Each of these used to move or destroy existing elements before reading the
-// argument, so `v.insert(v.begin(), v[0])` copied a moved-from or destroyed
-// object. `poisoned` makes that visible without a sanitizer: a moved-from
-// value reads -2 and a destroyed one reads -1, so the checks hold on a
-// freestanding target too.
+// The argument must be read before existing elements move: otherwise
+// `v.insert(v.begin(), v[0])` copies a moved-from or destroyed object.
+// `poisoned` makes that visible without a sanitizer: a moved-from value reads
+// -2 and a destroyed one reads -1, so the checks hold on a freestanding target
+// too.
 
 #include "metl_check.hpp"
 
@@ -124,7 +124,7 @@ int main() {
   }
 
   // A non-movable T cannot take the build-aside path; push_overwrite must
-  // still compile and evict (the fix above first broke this).
+  // still compile and evict.
   {
     struct pinned {
       int value;

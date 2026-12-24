@@ -1,5 +1,4 @@
-// Contract guarantees stated in the headers that no other test would catch
-// breaking:
+// Contract guarantees stated in the headers:
 //
 //   * event_dispatcher::subscribe on a full dispatcher returns nullopt and
 //     leaves the existing subscriptions working.

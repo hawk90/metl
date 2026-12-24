@@ -1,12 +1,5 @@
 // A deterministic driver for the fuzz harnesses, so they run as ordinary tests.
 //
-// WHY. The harnesses under fuzz/ hold the only reference models in the tree --
-// #82 put a std::map oracle behind flat_map and static_unordered_map, and the
-// set harnesses carry hand-rolled ones. Until now those oracles ran in exactly
-// two places: the `fuzz-smoke` job (Ubuntu, clang, libFuzzer) and
-// ClusterFuzzLite. They did not run on macOS, on gcc, on any cross target, or
-// under QEMU, because libFuzzer was required to invoke them at all.
-//
 // Nothing about a harness needs libFuzzer. `LLVMFuzzerTestOneInput` takes bytes
 // and returns; libFuzzer's contribution is *choosing* the bytes. Choosing them
 // from a fixed seed instead gives up the coverage guidance and keeps the
@@ -20,15 +13,13 @@
 // harness can be caught by tools/check_mutants.py without libFuzzer on the
 // machine.
 //
-// STATED LIMIT, because the first version of this comment overstated it: "every
-// platform" does NOT include the cross targets. tools/run_qemu_tests.py
-// discovers `tests/**/*_test.cpp`, and these targets are not tests/, so no
-// oracle runs on Cortex-M. That is the interesting half -- 32-bit size_type and
-// a different ABI are where a container's index arithmetic would differ from
-// the host -- and it is open, not covered. The obstacle is not the driver: the
-// oracles are std::map, which allocates, and this file uses <random> and
-// std::vector, so a freestanding build is real work rather than a glob change.
-// It is not done yet.
+// THE LIMIT: the cross targets are not covered. tools/run_qemu_tests.py discovers
+// `tests/**/*_test.cpp`, and these targets are not in tests/, so no oracle runs
+// on Cortex-M. That is the interesting half -- 32-bit size_type and a different
+// ABI are where a container's index arithmetic would differ from the host. The
+// obstacle is not the driver: the oracles are std::map, which allocates, and this
+// file uses <random> and std::vector, so a freestanding build is real work rather
+// than a glob change.
 //
 // Determinism is the point, so nothing here may consult the clock, the
 // environment, or an unseeded generator: the same binary must fail on the same
@@ -45,8 +36,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
 namespace {
 
-// The seed is a deliberate constant: the same binary must fail on the same
-// input every time, or a red run is not reproducible.
 constexpr std::uint64_t kSeed = 0x9E3779B97F4A7C15ULL;
 
 // Overridable at build time so ctest can run a cheaper sweep than a manual one.

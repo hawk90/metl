@@ -10,9 +10,6 @@
 // version. Every task is declared before its scheduler: the intrusive
 // variant's hook stops the program when a task still attached is destroyed,
 // and a scheduler destroyed first unlinks every task.
-//
-// This header includes no metl/exp/ header, so the tests of the stable
-// scheduler still build against the single-header amalgamation.
 
 #include "metl_check.hpp"
 
@@ -266,8 +263,6 @@ int basic_contract() {
   }
 
   // ---- run_until_idle runs tasks attached in a round that yielded nothing.
-  // It used to stop after the first hand-off: that round yielded nothing, so
-  // it returned with the next step attached and never polled.
   {
     hand_off<P> c;
     hand_off<P> b;
@@ -343,10 +338,10 @@ bool poll_task(void* p) noexcept {
   return t->keep_running;
 }
 
-// #260: identity is the (task, poll) pair, not the address. These re-attach the
-// SAME object with a different poll function mid-round, so a scheduler that
-// re-validates by address alone calls a poll function the task no longer has --
-// with a different object at that address, a call through the wrong type.
+// #260: identity is not the address. These re-attach the SAME object with a
+// different poll function mid-round, so a scheduler that re-validates by address
+// alone calls a poll function the task no longer has -- with a different object
+// at that address, a call through the wrong type.
 // A task that may re-attach itself carries its scheduler, so no poll function
 // reaches a test's local through a global.
 template <typename P>

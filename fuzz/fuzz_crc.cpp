@@ -1,11 +1,11 @@
 // libFuzzer harness for metl::crc8 / crc16 / crc32.
 //
 // CRCs have no precondition to violate, so this harness simply feeds arbitrary
-// bytes through every overload AND differential-checks two independent
-// properties that must hold for a correct reflected/non-reflected CRC:
+// bytes through both byte overloads AND differential-checks two independent
+// properties that must hold for a correct CRC:
 //
-//   1. Overload agreement — the span, raw-pointer/size, and (NUL-free) C-string
-//      overloads must all agree on the same bytes.
+//   1. Overload agreement -- the span and raw-pointer/size overloads must agree
+//      on the same bytes.
 //   2. Streaming/resumability — with final_xor disabled, folding the whole
 //      buffer must equal folding a prefix and then resuming the fold over the
 //      remainder from the intermediate register value. A mismatch is a real

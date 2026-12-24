@@ -8,7 +8,7 @@
 // whether it runs.
 //
 // The whole body is target-only. On a host there is no SysTick and nothing to
-// mask, so the test reports that and passes — it is picked up by both the host
+// mask, so the test reports a skip — it is picked up by both the host
 // suite and the qemu-conformance runner with no special-casing in either.
 //
 // Vector table: built in RAM here and installed via VTOR rather than overriding
@@ -87,11 +87,8 @@ void spin(std::uint32_t iterations) noexcept {
 
 // Spin until the tick counter moves, and report how long that took.
 //
-// Self-calibrating on purpose. The first version of this test spun a FIXED
-// number of iterations and assumed at least one tick would land inside it. That
-// assumption held on one CI run and failed on the next, because how much wall
-// time a fixed iteration count buys depends on the host QEMU is running on. A
-// conformance gate that flakes gets ignored, which is worse than not having it.
+// Self-calibrating on purpose: how much wall time a fixed iteration count buys
+// depends on the host QEMU is running on.
 //
 // Returns 0 if no tick ever arrived within the budget.
 std::uint32_t iterations_until_tick(std::uint32_t budget) noexcept {
@@ -120,7 +117,7 @@ void install_vector_table() noexcept {
 }
 
 void start_systick() noexcept {
-  // Period chosen so a spin below spans a few dozen ticks, not thousands: under
+  // Period chosen so a spin below spans about ten ticks, not thousands: under
   // QEMU every exception entry costs real emulated work, and a very short period
   // slows forward progress enough to risk the runner timeout.
   reg(kSysTick_LOAD) = 9999u;

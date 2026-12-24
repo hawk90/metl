@@ -1,9 +1,6 @@
 // EXPECT-ERROR: spsc_byte_ring Capacity must be at least 2
 //
-// The byte ring is the one a driver ISR writes into. With a single byte of
-// storage the read and write indices cannot differ, so `readable()` and
-// `writable()` cannot both be meaningful and the ISR overwrites a byte the
-// consumer has not taken -- at interrupt rate, with no test able to observe it.
+// The header sets a minimum of two bytes.
 
 #include <metl/spsc_byte_ring.hpp>
 

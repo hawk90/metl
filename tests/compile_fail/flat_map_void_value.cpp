@@ -1,7 +1,6 @@
 // EXPECT-ERROR: a METL container or vocabulary type holds objects
 //
-// void as the mapped type. It used to stop the build with errors from inside the header and no
-// assertion; the class now refuses it as its first statement.
+// void as the mapped type.
 
 #include <cstdint>
 

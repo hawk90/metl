@@ -1,12 +1,7 @@
 // The copy, move and swap traits of every container and vocabulary type follow
 // its element (#601).
 //
-// Each type used to declare its copy and move operations for any element, so
-// `std::is_copy_constructible_v<fixed_vector<U, 2>>` was true for a `U` that
-// cannot be copied, and the error appeared only once the body was instantiated.
-// Code that asks the trait first -- `std::optional` of a container, a
-// `std::variant`, a generic algorithm -- got a hard error instead of a clean false.
-// Now each operation exists only when its element allows it
+// Each operation exists only when its element allows it
 // (detail/copy_move_gate.hpp). `std::array` and `std::optional` are the model.
 
 #include <cstddef>
@@ -158,8 +153,6 @@ bool braces_empty(Container& c) {
 }  // namespace
 
 int main() {
-  // Copying still works where it is allowed: the gated operations are the same
-  // functions as before for a copyable element.
   vector_of<int> a;
   a.push_back(1);
   vector_of<int> b(a);

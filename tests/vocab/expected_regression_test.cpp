@@ -3,6 +3,8 @@
 //       member paired with a stale discriminant if the T constructor throws;
 //       it must roll back to the original (error) state.
 //   (2) cross-state swap (value <-> error) must roll back on a throwing move.
+//   (3) a same-state emplace or emplace_error that throws destroys nothing
+//       twice.
 //   (4) emplace from the error state must restore the error when building
 //       or moving the new value throws.
 //   (5) the same rollbacks with the throw in the other member: the error's
@@ -293,9 +295,6 @@ int main() {
   CHECK_EQ(val::live, 0);
 
   // ---- (3) a throwing emplace / emplace_error must not double-destroy ----
-  // These used to destroy the active member, then throw
-  // from the constructor with has_value_ unchanged, so ~expected destroyed it
-  // again: `live` went negative.
   {
     val::live = 0;
     {
