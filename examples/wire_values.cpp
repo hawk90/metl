@@ -45,7 +45,7 @@ constexpr metl::span<const char> wire(const char* bytes, std::size_t length) noe
 #define WIRE(literal) wire(literal, sizeof(literal) - 1)
 
 /// Advance past one expected character. Returns an empty span when the character
-/// is not there, which every caller treats as a malformed line.
+/// is not there; the number parsed next then fails, as an empty span holds none.
 metl::span<const char> expect(metl::span<const char> text, char character) noexcept {
   if (text.empty() || text[0] != character) {
     return metl::span<const char>();
@@ -60,9 +60,9 @@ metl::span<const char> expect(metl::span<const char> text, char character) noexc
 /// Read `-21.5` as -215, i.e. tenths. Two integer parses and a scale; no `float`
 /// anywhere, which is what a Cortex-M0 firmware wanted from the start.
 ///
-/// The sign has to be taken from the WHOLE part before the fraction is folded in:
-/// `-21.5` is -(21*10 + 5), not (-21)*10 + 5. Those differ by 10 and the second
-/// one is the bug a reviewer should be looking for here.
+/// The sign has to be taken from the leading character: `-21.5` is -(21*10 + 5),
+/// not (-21)*10 + 5, and `-0.5` has a whole part that is not negative.
+/// Anything else after the number, such as `21x5` or a second decimal, is refused.
 metl::expected<std::int16_t, metl::parse_error> parse_tenths(metl::span<const char> text) noexcept {
   const auto whole = metl::try_parse_int<std::int16_t>(text);
   if (!whole) {
@@ -70,14 +70,19 @@ metl::expected<std::int16_t, metl::parse_error> parse_tenths(metl::span<const ch
   }
 
   std::int32_t tenths = static_cast<std::int32_t>(whole->value) * 10;
-  const metl::span<const char> after_dot = expect(whole->tail, '.');
-  if (!after_dot.empty()) {
-    const auto fraction = metl::try_parse_uint<std::uint8_t>(after_dot.first(std::size_t{1}));
+  metl::span<const char> rest = whole->tail;
+  if (!rest.empty() && rest[0] == '.') {
+    rest = rest.subspan(std::size_t{1});
+    const auto fraction = metl::try_parse_uint<std::uint8_t>(rest.first(rest.empty() ? 0u : 1u));
     if (!fraction) {
       return metl::unexpected<metl::parse_error>(fraction.error());
     }
     const auto digit = static_cast<std::int32_t>(fraction->value);
     tenths += (whole->value < 0 || (text.size() > 0 && text[0] == '-')) ? -digit : digit;
+    rest = rest.subspan(std::size_t{1});
+  }
+  if (!rest.empty() && rest[0] != ' ') {
+    return metl::unexpected<metl::parse_error>(metl::parse_error::not_a_number);
   }
 
   if (tenths > 32767 || tenths < -32768) {
@@ -249,6 +254,9 @@ int demo_tenths() {
   const auto negative_zero = parse_tenths(WIRE("-0.5"));
   if (!negative_zero || negative_zero.value() != -5) {
     return 24;
+  }
+  if (parse_tenths(WIRE("21x5")) || parse_tenths(WIRE("21.")) || parse_tenths(WIRE("21.57"))) {
+    return 25;  // corrupt, not "no fraction"
   }
   return 0;
 }
