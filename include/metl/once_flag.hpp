@@ -131,8 +131,10 @@ struct once_flag_access {
 ///        reports whether it has finished.
 ///
 /// @return true if the initializer has returned, whether this call ran it or
-///         an earlier one did. false if it is running in another context right
-///         now; this call then runs nothing. `fn`'s own result is discarded.
+///         an earlier one did. false if an initializer has started and not
+///         returned: it is running in another context, it made this call
+///         itself, or it left by an exception; this call then runs nothing.
+///         `fn`'s own result is discarded.
 template <typename Lock, typename Fn, typename... Args>
 METL_NODISCARD bool try_call_once(once_flag<Lock>& flag, Fn&& fn, Args&&... args) {
   using access = detail::once_flag_access;

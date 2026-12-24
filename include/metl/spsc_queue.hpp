@@ -51,9 +51,10 @@ METL_DETAIL_ABI_BEGIN
 /// @tparam T Element type.
 /// @tparam Capacity Number of slots; must be a power of two and at least 2.
 /// @note Thread-safe for EXACTLY one producer thread (`try_push`/`try_emplace`) and
-///       one consumer thread (`try_pop`) running concurrently. Push uses
-///       release/acquire on the tail and pop on the head, so a popped element
-///       happens-after its push (acquire/release ordering).
+///       one consumer thread (`try_pop`) running concurrently. `try_push`
+///       releases the tail, which `try_pop` acquires, so a popped element
+///       happens-after its push. `try_pop` releases the head, which the producer
+///       acquires before it reuses the slot.
 /// @warning Undefined behavior with more than one concurrent producer or more than
 ///          one concurrent consumer. The destructor is NOT thread-safe: it drains
 ///          remaining elements and assumes no concurrent access.

@@ -29,9 +29,8 @@ METL_DETAIL_ABI_BEGIN
 namespace detail {
 
 // The bit operations work on the register's bits: for an enum register type,
-// those of its underlying integer. A scoped enum has no `|`, `&` or `~`, so
-// set_bits on an `enum class E : uint32_t` register failed inside this header,
-// although the documentation lists enums as register types (#316).
+// those of its underlying integer, because a scoped enum has no `|`, `&` or
+// `~` (#316).
 template <typename T>
 struct mmio_identity {
   using type = T;
@@ -41,7 +40,7 @@ using mmio_bits_t =
     typename std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>, mmio_identity<T>>::type;
 // The bit helpers refuse a bool register, and an enum whose underlying type is
 // bool: there `~mask` promotes to int and converts back to true, so clear_bits
-// left the register at 1 (#576). They take any other integer, signed or not,
+// could never clear the register (#576). They take any other integer, signed or not,
 // or an enum of one; a float or pointer register has no bits to mask, and is
 // refused here rather than by an operator error inside the helpers.
 template <typename T>
@@ -74,8 +73,9 @@ constexpr T mmio_merge(T current, T mask, T value) noexcept {
 
 /// @brief Typed memory-mapped register at a fixed address known at compile time.
 ///
-/// All accesses route through `read_once` / `write_once` (volatile lvalues), so
-/// reads and writes are not folded, reordered, or eliminated by the optimizer.
+/// All accesses route through `read_once` / `write_once`, so the optimizer keeps
+/// each one, in order with other volatile accesses. They are not ordered against
+/// ordinary memory: a DMA buffer needs the barriers described there.
 /// @tparam T Scalar register value type (e.g. `std::uint32_t`, or an enum), no
 ///         wider than `std::uintptr_t`.
 /// @tparam Address Absolute peripheral address; must be aligned to `alignof(T)`.

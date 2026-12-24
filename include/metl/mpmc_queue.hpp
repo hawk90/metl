@@ -14,8 +14,9 @@
 #include <utility>
 
 // The two points where another producer can finish a whole operation inside this
-// one, which is the only way to reach the retry branches: after the ticket is
-// read and before the slot's sequence is, and between the sequence and the claim
+// one, which is the only repeatable way to reach the retry branches (a weak
+// compare-exchange may also fail spuriously): after the ticket is read and
+// before the slot's sequence is, and between the sequence and the claim
 // (`_claim`). The same two for a consumer. Empty, so it adds no code.
 // tests/sync/mpmc_queue_retry_test.cpp defines it before including this header,
 // to run that operation there and reach every retry on every run (#622). An
@@ -53,7 +54,7 @@ METL_DETAIL_ABI_BEGIN
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | `try_push` / `try_emplace` | **lock-free**, not wait-free |
+///   | `try_push` / `try_emplace` | **lock-free**, not wait-free -- except behind a stalled consumer |
 ///   | `try_pop` | **lock-free**, not wait-free -- except behind a stalled producer (below) |
 ///   | `size_approx` / `empty` / `full` | wait-free, bounded (and only a hint) |
 ///
@@ -116,8 +117,8 @@ class mpmc_queue {
                 "metl::mpmc_queue requires a lock-free compare-exchange on std::size_t. "
                 "ARMv6-M (Cortex-M0/M0+) has no CAS instruction. Use "
                 "metl::guarded<metl::fixed_queue<T, N>, metl::irq_lock> there — and "
-                "on any single-core target, where a lock-free retry loop preempted by an ISR "
-                "would spin forever.");
+                "on any single-core target, where each interrupt that lands inside the retry loop "
+                "costs it another attempt, without a bound.");
 
   // Same reasoning as spsc_queue: this is a no-exception library and the move
   // into a slot and the pop path are noexcept, so a throwing move or destructor would terminate at
@@ -309,8 +310,8 @@ class mpmc_queue {
     }
 
     ::new (target->storage.addr()) T(std::forward<Args>(args)...);
-    // Release: publishes the element, and hands the slot to the consumer whose
-    // ticket is pos + 1.
+    // Release: publishes the element to the consumer whose ticket is pos; its
+    // acquire load in try_pop expects the sequence pos + 1.
     target->sequence.store(pos + 1, std::memory_order_release);
     return true;
   }

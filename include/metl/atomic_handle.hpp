@@ -73,9 +73,9 @@ inline constexpr bool has_lock_free_handle_atomic_v = has_lock_free_handle_atomi
 /// LDREX/STREX targets `exchange` and the strong CAS are retry loops (see
 /// `atomic_ref.hpp`). A retry loop built from them is
 /// lock-free, not wait-free, because another thread can always win the race.
-/// That distinction is why this is **not** usable for ISR↔main-loop
-/// synchronisation on a single core: an ISR that preempts a retry loop and
-/// spins waiting for it will deadlock. Mask interrupts there instead.
+/// So use only `load` and `store` between an ISR and the main loop on a single
+/// core. There, each interrupt that lands inside a retry loop costs the main
+/// loop another attempt, without a bound: mask interrupts instead.
 ///
 /// @tparam Handle A `versioned_handle` instantiation.
 ///
