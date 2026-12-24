@@ -9,7 +9,7 @@ MUTANT = {
     if (this == &other) {
       return *this;
     }
-    reset();
+    make_empty();
     take_from(other);
 """,
     "new": """  callable_storage& operator=(callable_storage&& other) noexcept {
@@ -19,7 +19,7 @@ MUTANT = {
     if (!other.has_value()) {
       return *this;
     }
-    reset();
+    make_empty();
     take_from(other);
 """,
 }

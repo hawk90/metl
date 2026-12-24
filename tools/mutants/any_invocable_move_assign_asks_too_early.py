@@ -9,7 +9,7 @@ MUTANT = {
     if (this == &other) {
       return *this;
     }
-    reset();
+    make_empty();
     take_from(other);
 """,
     "new": """  callable_storage& operator=(callable_storage&& other) noexcept {
@@ -17,7 +17,7 @@ MUTANT = {
       return *this;
     }
     const bool engaged = other.has_value();
-    reset();
+    make_empty();
     if (engaged) {
       other.ops_->move(storage_ptr(), other.storage_ptr());
       ops_ = other.ops_;

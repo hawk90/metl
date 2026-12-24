@@ -5,12 +5,12 @@ MUTANT = {
     "file": "include/metl/fixed_function.hpp",
     "why": "copy assignment asks whether the source has a target before it destroys the old one, whose destructor may empty the source (#818).",
     "kills": "ctest:callable_sweep",
-    "old": """    this->reset();
-    // Asked after the reset: a target it destroyed may have emptied `other`.
+    "old": """    this->make_empty();
+    // Asked after that: a target it destroyed may have emptied `other`.
     copy_from(other);
 """,
     "new": """    const bool engaged = other.has_value();
-    this->reset();
+    this->make_empty();
     if (engaged) {
       other.ops_->copy(this->storage_ptr(), other.storage_ptr_const());
       this->ops_ = other.ops_;

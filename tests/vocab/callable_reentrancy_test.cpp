@@ -69,9 +69,80 @@ struct resets_on_destroy {
   int operator()() const noexcept { return 1; }
 };
 
+// A target whose destructor stores another target in the wrapper it leaves (#833).
+int g_live = 0;
+
+template <typename Wrapper>
+struct refills_on_destroy {
+  static Wrapper* wrapper;
+  static bool armed;
+  int value;
+
+  explicit refills_on_destroy(int v) noexcept : value(v) { ++g_live; }
+  refills_on_destroy(const refills_on_destroy& other) noexcept : value(other.value) { ++g_live; }
+  refills_on_destroy(refills_on_destroy&& other) noexcept : value(other.value) {
+    ++g_live;
+    other.value = 0;
+  }
+  refills_on_destroy& operator=(const refills_on_destroy&) = delete;
+  refills_on_destroy& operator=(refills_on_destroy&&) = delete;
+  ~refills_on_destroy() {
+    --g_live;
+    if (armed && value == 1) {
+      armed = false;
+      *wrapper = refills_on_destroy(9);
+    }
+  }
+  int operator()() const noexcept { return value; }
+};
+template <typename Wrapper>
+Wrapper* refills_on_destroy<Wrapper>::wrapper = nullptr;
+template <typename Wrapper>
+bool refills_on_destroy<Wrapper>::armed = false;
+
+// `assign` puts a new target, whose call gives 2, over one that refills.
+template <typename Wrapper, typename Assign>
+void refill_is_destroyed(Assign assign) {
+  using target = refills_on_destroy<Wrapper>;
+  g_live = 0;
+  {
+    Wrapper slot;
+    target::wrapper = &slot;
+    slot = target(1);
+    target::armed = true;
+    assign(slot);
+    CHECK(!target::armed);
+    CHECK_EQ(slot(), 2);
+    slot = nullptr;
+    CHECK_EQ(g_live, 0);
+  }
+  CHECK_EQ(g_live, 0);
+}
+
+void refilled_target_does_not_leak() {
+  using function = metl::fixed_function<int(), 32>;
+  using invocable = metl::fixed_any_invocable<int(), 32>;
+  refill_is_destroyed<function>([](function& slot) { slot = refills_on_destroy<function>(2); });
+  refill_is_destroyed<function>([](function& slot) {
+    const function other(refills_on_destroy<function>(2));
+    slot = other;
+  });
+  refill_is_destroyed<function>([](function& slot) {
+    function other(refills_on_destroy<function>(2));
+    slot = static_cast<function&&>(other);
+  });
+  refill_is_destroyed<invocable>([](invocable& slot) { slot = refills_on_destroy<invocable>(2); });
+  refill_is_destroyed<invocable>([](invocable& slot) {
+    invocable other(refills_on_destroy<invocable>(2));
+    slot = static_cast<invocable&&>(other);
+  });
+}
+
 }  // namespace
 
 int main() {
+  refilled_target_does_not_leak();
+
   // Self-replacement from inside the running target.
   pipeline() = first_stage{};
   CHECK_EQ(pipeline()(), 0);
