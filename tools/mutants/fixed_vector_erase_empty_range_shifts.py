@@ -9,6 +9,8 @@ MUTANT = {
     "old": """    if (erase_count == 0) {
       return begin() + first_index;
     }
-    asan_unpoison_all_();""",
-    "new": """    asan_unpoison_all_();""",
+    const tail_guard guard(*this);
+    for (size_type i = last_index;""",
+    "new": """    const tail_guard guard(*this);
+    for (size_type i = last_index;""",
 }

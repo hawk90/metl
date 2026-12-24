@@ -19,6 +19,7 @@
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/detail/align.hpp"
 #include "metl/detail/constant_init.hpp"
 
 #include <cstddef>
@@ -69,20 +70,12 @@ class monotonic_buffer {
   /// @return Pointer to the block, or null if the buffer lacks space (no throw).
   METL_NODISCARD void* try_allocate(size_type bytes,
                                     size_type alignment = alignof(std::max_align_t)) noexcept {
-    // As arena_allocator: a non-power-of-two alignment makes align_up return a
-    // misaligned pointer, so this is a memory-safety floor.
-    // Named first: inside METL_HARDEN's `!(expr)` the conjunction is a
-    // readability-simplify-boolean-expr finding.
-    const bool power_of_two = alignment != 0 && (alignment & (alignment - 1)) == 0;
-    METL_HARDEN(power_of_two);
+    // Before the size, as in arena_allocator: an empty request must not hide a
+    // bad alignment.
+    const size_type padding = detail::padding_to_align(storage_ + offset_, alignment);
     if (bytes == 0) {
       return nullptr;
     }
-
-    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&storage_[0]);
-    const std::uintptr_t current = base + offset_;
-    const std::uintptr_t aligned = align_up(current, alignment);
-    const size_type padding = static_cast<size_type>(aligned - current);
 
     if (padding > remaining() || bytes > (remaining() - padding)) {
       return nullptr;
@@ -167,11 +160,6 @@ class monotonic_buffer {
   METL_NODISCARD constexpr bool empty() const noexcept { return offset_ == 0; }
 
  private:
-  // `alignment` is a power of two: try_allocate HARDENs it before calling.
-  static constexpr std::uintptr_t align_up(std::uintptr_t value, size_type alignment) noexcept {
-    return (value + (alignment - 1)) & ~(alignment - 1);
-  }
-
   size_type offset_;
 #if METL_DETAIL_LAZY_CONSTANT_INIT
   // Capacity >= 1 here: a zero-byte buffer is the specialisation below.

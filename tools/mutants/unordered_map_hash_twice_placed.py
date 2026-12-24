@@ -5,6 +5,6 @@ MUTANT = {
     "file": "include/metl/static_unordered_map.hpp",
     "why": """an insert links the new element under another hash than a lookup uses, so it is not found.""",
     "kills": "ctest:static_unordered_map_test",
-    "old": """    index().attach(slot, hash);""",
-    "new": """    index().attach(slot, hash + 1);""",
+    "old": """    table_.index().attach(slot, hash);""",
+    "new": """    table_.index().attach(slot, hash + 1);""",
 }

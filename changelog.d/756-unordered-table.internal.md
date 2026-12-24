@@ -1,0 +1,1 @@
+- `static_unordered_map` and `static_unordered_set` share one class for lookup, erasing, clearing and most of `swap` (#756). No behaviour change; the code is a little smaller.

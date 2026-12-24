@@ -6,7 +6,7 @@ MUTANT = {
     "why": """copy assignment keeps the destination's hasher instead of the source's, unlike the copy constructor.""",
     "kills": "ctest:static_unordered_map_test",
     "old": """    clear();
-    hash_index_.functor() = other.hash_index_.functor();
+    table_.hash_index.functor() = other.table_.hash_index.functor();
 """,
     "new": """    clear();
 """,

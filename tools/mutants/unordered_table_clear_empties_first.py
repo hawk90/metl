@@ -1,8 +1,8 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
 MUTANT = {
-    "name": "unordered_map_clear_empties_first",
-    "file": "include/metl/static_unordered_map.hpp",
+    "name": "unordered_table_clear_empties_first",
+    "file": "include/metl/detail/chained_table.hpp",
     "why": """clear() forgets every element before it destroys the first one, so a destructor that looks up the elements still there misses them (#801).""",
     "kills": "ctest:removal_reentrancy",
     "old": """    // One at a time, as erase does: a destructor may look up or erase the

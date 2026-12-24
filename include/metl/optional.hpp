@@ -259,7 +259,7 @@ using optional_base = enable_copy_move<optional_move_assign<T>,
 /// `std::optional`, so `optional<int>` is trivially copyable. On C++20 it is a
 /// literal type, and these are usable in constant expressions: the empty, value
 /// and `in_place` constructors, `reset`, the destructor, `has_value` /
-/// `operator bool`, `operator*` on a const lvalue, the const overloads of
+/// `operator bool`, the const overloads of `operator*`,
 /// `operator->` and `value()`, the comparisons, `and_then` and `transform` on a
 /// const optional when the callable is, and copy, move and assignment where they
 /// are trivial. `emplace`, `value_or` and the non-const observers are not.
@@ -433,7 +433,7 @@ class optional : detail::optional_base<T> {
   /// @brief Returns an rvalue reference to the contained value.
   /// @pre has_value()
   /// @warning Asserts (aborts by default) if empty; it does not throw.
-  METL_NODISCARD const T&& operator*() const&& noexcept {
+  METL_NODISCARD constexpr const T&& operator*() const&& noexcept {
     METL_ASSERT(engaged);
     return static_cast<const T&&>(*data());
   }

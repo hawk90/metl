@@ -80,11 +80,10 @@
 #include "metl/detail/addressof.hpp"
 #include "metl/detail/at_slot.hpp"
 #include "metl/detail/chained_index.hpp"
-#include "metl/detail/constant_init.hpp"
+#include "metl/detail/chained_table.hpp"
 #include "metl/detail/copy_move_gate.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
-#include "metl/detail/nothrow_call.hpp"
 #include "metl/detail/transparent.hpp"
 #include "metl/hash.hpp"
 #include "metl/type_traits.hpp"
@@ -131,7 +130,11 @@ class static_unordered_set
   static constexpr size_type bucket_count = detail::chained_index<Capacity, false>::bucket_count;
 
  private:
-  using chains = detail::chained_index<Capacity, !detail::cheap_to_compare_v<Key>>;
+  struct key_of {
+    const Key& operator()(const value_type* item) const noexcept { return *item; }
+  };
+  using table = detail::chained_table<value_type, Key, Capacity, Hash, KeyEqual, key_of>;
+  using chains = typename table::chains;
   static constexpr size_type npos = chains::npos;
   static constexpr size_type slot_count = chains::slot_count;
 
@@ -140,10 +143,7 @@ class static_unordered_set
   // Lookups call the hasher and the key equality; they are noexcept exactly
   // when neither can throw (see detail/nothrow_call.hpp).
   template <typename K>
-  static constexpr bool lookup_cannot_throw =
-      detail::nothrow_unary_call_v<const Hash, const K&> &&
-      detail::nothrow_binary_call_v<const KeyEqual, const key_type&, const K&>;
-  static constexpr bool hash_cannot_throw = detail::nothrow_unary_call_v<const Hash, const key_type&>;
+  static constexpr bool lookup_cannot_throw = table::template lookup_cannot_throw<K>;
   // swap swaps the elements in slots both tables hold and relocates the rest.
   static constexpr bool swap_cannot_throw =
       std::is_nothrow_move_constructible_v<value_type> && std::is_nothrow_swappable_v<Key> &&
@@ -161,7 +161,7 @@ class static_unordered_set
 
     const_iterator() noexcept : set_(nullptr), index_(0) {}
 
-    reference operator*() const noexcept { return *set_->slot_value(index_); }
+    reference operator*() const noexcept { return *set_->table_.slot_value(index_); }
     pointer operator->() const noexcept { return detail::addressof(**this); }
 
     const_iterator& operator++() noexcept {
@@ -199,7 +199,7 @@ class static_unordered_set
         return;
       }
 
-      index_ = set_->index().live().find_next_set(index_);
+      index_ = set_->table_.index().live().find_next_set(index_);
     }
 
     const static_unordered_set* set_;
@@ -218,12 +218,7 @@ class static_unordered_set
   /// zeros, so the constant image lands in `.bss`.
   constexpr static_unordered_set() noexcept(std::is_nothrow_default_constructible_v<Hash> &&
                                             std::is_nothrow_default_constructible_v<KeyEqual>)
-      : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
-        hash_index_(detail::value_initialized_functor_t{}) {
-    if (detail::in_constant_evaluation()) {
-      detail::zero_for_constant_init(storage_);
-    }
-  }
+      : table_(detail::value_initialized_functor_t{}, detail::value_initialized_functor_t{}) {}
 
   /// @brief Copy-construct, re-inserting every element from @p other.
   // Element-inserting constructors delegate to an empty constructor first.
@@ -237,7 +232,8 @@ class static_unordered_set
                               std::is_copy_constructible_v<KeyEqual>,
                           const static_unordered_set&,
                           0> other)
-      : static_unordered_set(empty_with{}, other.hash_index_.functor(), other.key_equal_size_.functor()) {
+      : static_unordered_set(
+            empty_with{}, other.table_.hash_index.functor(), other.table_.key_equal_size.functor()) {
     for (const auto& item : other) {
       emplace(item);
     }
@@ -263,8 +259,8 @@ class static_unordered_set
                                              detail::functor_nothrow_move_constructible_v<Hash> &&
                                              detail::functor_nothrow_move_constructible_v<KeyEqual>)
       : static_unordered_set(empty_with{},
-                             detail::functor_move_source(other.hash_index_.functor()),
-                             detail::functor_move_source(other.key_equal_size_.functor())) {
+                             detail::functor_move_source(other.table_.hash_index.functor()),
+                             detail::functor_move_source(other.table_.key_equal_size.functor())) {
     take_elements_from(other);
   }
 
@@ -282,8 +278,8 @@ class static_unordered_set
     }
 
     clear();
-    hash_index_.functor() = other.hash_index_.functor();
-    key_equal_size_.functor() = other.key_equal_size_.functor();
+    table_.hash_index.functor() = other.table_.hash_index.functor();
+    table_.key_equal_size.functor() = other.table_.key_equal_size.functor();
     for (const auto& item : other) {
       emplace(item);
     }
@@ -309,8 +305,9 @@ class static_unordered_set
     }
 
     clear();
-    hash_index_.functor() = detail::functor_move_assign_source(other.hash_index_.functor());
-    key_equal_size_.functor() = detail::functor_move_assign_source(other.key_equal_size_.functor());
+    table_.hash_index.functor() = detail::functor_move_assign_source(other.table_.hash_index.functor());
+    table_.key_equal_size.functor() =
+        detail::functor_move_assign_source(other.table_.key_equal_size.functor());
     take_elements_from(other);
     return *this;
   }
@@ -330,27 +327,27 @@ class static_unordered_set
   }
 
   /// @brief True if the set holds no elements.
-  METL_NODISCARD bool empty() const noexcept { return key_equal_size_.value == 0; }
+  METL_NODISCARD bool empty() const noexcept { return table_.key_equal_size.value == 0; }
   /// @brief True if the set has reached its fixed capacity.
-  METL_NODISCARD bool full() const noexcept { return key_equal_size_.value == Capacity; }
+  METL_NODISCARD bool full() const noexcept { return table_.key_equal_size.value == Capacity; }
   /// @brief Current number of elements.
-  METL_NODISCARD size_type size() const noexcept { return key_equal_size_.value; }
+  METL_NODISCARD size_type size() const noexcept { return table_.key_equal_size.value; }
   /// @brief Fixed maximum number of elements (the compile-time @c Capacity).
   METL_NODISCARD size_type capacity() const noexcept { return Capacity; }
 
   /// @brief True if the given key is present.
   METL_NODISCARD bool contains(const key_type& key) const noexcept(lookup_cannot_throw<key_type>) {
-    return find_existing_index(key) != npos;
+    return table_.find_existing_index(key) != npos;
   }
 
   /// @brief Iterator to the element whose key is @p key, or end().
   METL_NODISCARD iterator find(const key_type& key) noexcept(lookup_cannot_throw<key_type>) {
-    const size_type index = find_existing_index(key);
+    const size_type index = table_.find_existing_index(key);
     return iterator(this, index == npos ? slot_count : index, detail::at_slot);
   }
 
   METL_NODISCARD const_iterator find(const key_type& key) const noexcept(lookup_cannot_throw<key_type>) {
-    const size_type index = find_existing_index(key);
+    const size_type index = table_.find_existing_index(key);
     return const_iterator(this, index == npos ? slot_count : index, detail::at_slot);
   }
 
@@ -359,14 +356,14 @@ class static_unordered_set
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD bool contains(const K& key) const noexcept(lookup_cannot_throw<K>) {
-    return find_existing_index(key) != npos;
+    return table_.find_existing_index(key) != npos;
   }
 
   template <typename K,
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator find(const K& key) noexcept(lookup_cannot_throw<K>) {
-    const size_type index = find_existing_index(key);
+    const size_type index = table_.find_existing_index(key);
     return iterator(this, index == npos ? slot_count : index, detail::at_slot);
   }
 
@@ -374,7 +371,7 @@ class static_unordered_set
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator find(const K& key) const noexcept(lookup_cannot_throw<K>) {
-    const size_type index = find_existing_index(key);
+    const size_type index = table_.find_existing_index(key);
     return const_iterator(this, index == npos ? slot_count : index, detail::at_slot);
   }
 
@@ -388,12 +385,12 @@ class static_unordered_set
                                         !std::is_same_v<std::decay_t<K>, key_type> &&
                                         !std::is_convertible_v<const K&, const_iterator>>>
   bool erase(const K& key) noexcept(lookup_cannot_throw<K>) {
-    link* const at = find_link(key);
+    link* const at = table_.find_link(key);
     if (at == nullptr) {
       return false;
     }
 
-    destroy_at(at);
+    table_.destroy_at(at);
     return true;
   }
 
@@ -414,12 +411,12 @@ class static_unordered_set
       key_type converted(std::forward<K>(key));
       return try_emplace(static_cast<key_type&&>(converted));
     } else {
-      const size_type hash = mixed_hash(key);
-      size_type index = find_slot(key, hash);
+      const size_type hash = table_.mixed_hash(key);
+      size_type index = table_.find_slot(key, hash);
       if (index != npos) {
         return {iterator(this, index, detail::at_slot), false};
       }
-      if (key_equal_size_.value >= Capacity) {
+      if (table_.key_equal_size.value >= Capacity) {
         return {end(), false};
       }
       index = construct_new(hash, std::forward<K>(key));
@@ -444,12 +441,12 @@ class static_unordered_set
   /// @note `std` returns the count, 0 or 1; `bool` says the same. To count over
   ///       several calls, add to an integer: `auto` deduces `bool` here.
   bool erase(const key_type& key) noexcept(lookup_cannot_throw<key_type>) {
-    link* const at = find_link(key);
+    link* const at = table_.find_link(key);
     if (at == nullptr) {
       return false;
     }
 
-    destroy_at(at);
+    table_.destroy_at(at);
     return true;
   }
 
@@ -460,22 +457,13 @@ class static_unordered_set
   ///      aborts, at every hardening level.
   /// @note Lets a loop erase while it iterates: `it = s.erase(it)` (#313).
   iterator erase(const_iterator pos) noexcept {
-    METL_HARDEN(pos.set_ == this && pos.index_ < slot_count && index().is_live(pos.index_));
-    destroy_at(link_to(pos.index_));
+    METL_HARDEN(pos.set_ == this && pos.index_ < slot_count && table_.index().is_live(pos.index_));
+    table_.destroy_at(table_.link_to(pos.index_));
     return iterator(this, pos.index_ + 1);
   }
 
   /// @brief Remove all elements (size becomes 0).
-  void clear() noexcept {
-    // One at a time, as erase does: a destructor may look up or erase the
-    // elements still here.
-    for (size_type bucket = 0; bucket < bucket_count; ++bucket) {
-      link* const head = index().head(bucket);
-      while (*head != link::none) {
-        destroy_at(head);
-      }
-    }
-  }
+  void clear() noexcept { table_.clear(); }
 
   /// @brief Swaps contents, hashers and key comparisons with @p other, slot by slot.
   ///
@@ -495,10 +483,10 @@ class static_unordered_set
       } catch (...) {
         // Both are empty before the first destructor runs: one that uses
         // either container finds no half-swapped element.
-        const typename chains::live_set mine = forget_all();
-        const typename chains::live_set theirs = other.forget_all();
-        destroy_slots(mine);
-        other.destroy_slots(theirs);
+        const typename chains::live_set mine = table_.forget_all();
+        const typename chains::live_set theirs = other.table_.forget_all();
+        table_.destroy_slots(mine);
+        other.table_.destroy_slots(theirs);
         throw;
       }
       return;
@@ -514,9 +502,9 @@ class static_unordered_set
   // under /W4). The callers' noexcept-specifiers cover what emplace may throw.
   void insert_elements_of(static_unordered_set& other) {
     if constexpr (Capacity != 0) {
-      for (size_type i = other.index().live().find_next_set(0); i < slot_count;
-           i = other.index().live().find_next_set(i + 1)) {
-        emplace(static_cast<Key&&>(*other.slot_value(i)));
+      for (size_type i = other.table_.index().live().find_next_set(0); i < slot_count;
+           i = other.table_.index().live().find_next_set(i + 1)) {
+        emplace(static_cast<Key&&>(*other.table_.slot_value(i)));
       }
     }
   }
@@ -533,7 +521,7 @@ class static_unordered_set
       try {
         insert_elements_of(other);
       } catch (...) {
-        other.destroy_slots(other.forget_all());
+        other.table_.destroy_slots(other.table_.forget_all());
         throw;
       }
     }
@@ -543,24 +531,6 @@ class static_unordered_set
 
   using link = typename chains::link;
 
-  chains& index() noexcept { return hash_index_.value; }
-  const chains& index() const noexcept { return hash_index_.value; }
-
-  // Makes the container empty without destroying anything, and says which slots
-  // still hold an element. The caller destroys those (detail/destroy_except.hpp
-  // says why in this order).
-  typename chains::live_set forget_all() noexcept {
-    const typename chains::live_set held = index().live();
-    index().reset();
-    key_equal_size_.value = 0;
-    return held;
-  }
-  void destroy_slots(const typename chains::live_set& held) noexcept {
-    for (size_type i = held.find_next_set(0); i < slot_count; i = held.find_next_set(i + 1)) {
-      slot_value(i)->~value_type();
-    }
-  }
-
   // The body of swap, without its clear-both-on-throw.
   // The slots both use come first. Until those are done each index still
   // describes its own elements, so if a throw ends an element early (swap's
@@ -568,27 +538,11 @@ class static_unordered_set
   void swap_contents(static_unordered_set& other) noexcept(swap_cannot_throw) {
     using std::swap;
     for (size_type i = 0; i < slot_count; ++i) {
-      if (index().is_live(i) && other.index().is_live(i)) {
-        swap(*slot_value(i), *other.slot_value(i));
+      if (table_.index().is_live(i) && other.table_.index().is_live(i)) {
+        swap(*table_.slot_value(i), *other.table_.slot_value(i));
       }
     }
-    for (size_type i = 0; i < slot_count; ++i) {
-      const bool mine = index().is_live(i);
-      if (mine != other.index().is_live(i)) {
-        static_unordered_set& from = mine ? *this : other;
-        static_unordered_set& to = mine ? other : *this;
-        // Built before either side changes, so a throwing move leaves this slot
-        // as it was.
-        ::new (to.storage_.items[i].addr()) value_type(static_cast<value_type&&>(*from.slot_value(i)));
-        from.index().set_live(i, false);
-        to.index().set_live(i, true);
-        from.slot_value(i)->~value_type();
-      }
-    }
-    swap(hash_index_.functor(), other.hash_index_.functor());
-    swap(key_equal_size_.functor(), other.key_equal_size_.functor());
-    index().swap_chains(other.index());
-    swap(key_equal_size_.value, other.key_equal_size_.value);
+    table_.template swap_rest<swap_cannot_throw>(other.table_);
   }
 
   // An empty container with the given hasher and key-equal; the copy and move
@@ -597,94 +551,25 @@ class static_unordered_set
   template <typename H, typename E>
   static_unordered_set(empty_with, H&& hasher, E&& key_equal) noexcept(
       std::is_nothrow_constructible_v<Hash, H&&> && std::is_nothrow_constructible_v<KeyEqual, E&&>)
-      : key_equal_size_(std::forward<E>(key_equal), size_type{0}), hash_index_(std::forward<H>(hasher)) {}
-
-  value_type* slot_value(size_type slot) noexcept { return storage_.items[slot].ptr(); }
-  const value_type* slot_value(size_type slot) const noexcept { return storage_.items[slot].ptr(); }
-
-  // Mixed, because the bucket comes from the low bits only and an identity hash
-  // of strided keys would put them all in a few buckets.
-  template <typename K>
-  size_type mixed_hash(const K& key) const noexcept(lookup_cannot_throw<K>) {
-    return detail::hash_mix(detail::hash_key(hash_index_.functor(), key));
-  }
-
-  // Whether the element in a slot has this key. Not a lambda: MSVC 19.29 does not
-  // find K in a lambda's noexcept-specifier.
-  template <typename K>
-  struct has_key {
-    const static_unordered_set* table;
-    const K* key;
-
-    METL_NODISCARD bool operator()(size_type slot) const noexcept(lookup_cannot_throw<K>) {
-      return table->key_equal_size_.functor()(*table->slot_value(slot), *key);
-    }
-  };
-
-  template <typename K>
-  size_type find_slot(const K& key, size_type hash) const noexcept(lookup_cannot_throw<K>) {
-    return index().find(hash, has_key<K>{this, detail::addressof(key)});
-  }
-
-  template <typename K>
-  size_type find_existing_index(const K& key) const noexcept(lookup_cannot_throw<K>) {
-    return find_slot(key, mixed_hash(key));
-  }
-
-  template <typename K>
-  link* find_link(const K& key) noexcept(lookup_cannot_throw<K>) {
-    return index().find_link(mixed_hash(key), has_key<K>{this, detail::addressof(key)});
-  }
-
-  // The link that leads to a live slot, for erase(iterator). That one is
-  // noexcept, so a hasher that throws is answered by looking through every chain.
-  link* link_to(size_type slot) noexcept {
-#if !METL_NO_EXCEPTIONS
-    if constexpr (!hash_cannot_throw) {
-      try {
-        return index().link_to(slot, mixed_hash(*slot_value(slot)));
-      } catch (...) {
-        return index().link_to(slot);
-      }
-    } else
-#endif
-    {
-      return index().link_to(slot, mixed_hash(*slot_value(slot)));
-    }
-  }
+      : table_(std::forward<E>(key_equal), std::forward<H>(hasher)) {}
 
   // Builds a new element and links it. It joins the container only once it is
   // built, so a constructor that throws leaves everything as it was.
   // unused_slot aborts an insert past Capacity before anything is built.
   template <typename K>
   METL_NODISCARD size_type construct_new(size_type hash, K&& key) {
-    const size_type slot = index().unused_slot();
-    ::new (storage_.items[slot].addr()) value_type(std::forward<K>(key));
+    const size_type slot = table_.index().unused_slot();
+    ::new (table_.storage.items[slot].addr()) value_type(std::forward<K>(key));
     // A constructor that inserted took this slot too (#839).
     if constexpr (!std::is_trivially_constructible_v<value_type, K&&>) {
-      METL_HARDEN(!index().is_live(slot));
+      METL_HARDEN(!table_.index().is_live(slot));
     }
-    index().attach(slot, hash);
-    ++key_equal_size_.value;
+    table_.index().attach(slot, hash);
+    ++table_.key_equal_size.value;
     return slot;
   }
 
-  // The element leaves the container before its destructor runs, so a destructor
-  // that erases from this container sees it gone. It must not insert: the slot
-  // being destroyed is the next one handed out.
-  void destroy_at(link* at) noexcept {
-    const size_type slot = index().detach(at);
-    --key_equal_size_.value;
-    slot_value(slot)->~value_type();
-  }
-
-  detail::slot_array<storage_for<value_type>, slot_count> storage_;
-  // Each functor shares a member with other state, so an empty one takes no room
-  // (detail/ebo_pair.hpp, #318). Two pairs rather than one class with both
-  // functors as bases: MSVC lays out only the first of several empty bases
-  // without room.
-  detail::ebo_pair<KeyEqual, size_type> key_equal_size_;
-  detail::ebo_pair<Hash, chains> hash_index_;
+  table table_;
 };
 
 /// @brief Swaps the contents of two static_unordered_sets of the same type and capacity.

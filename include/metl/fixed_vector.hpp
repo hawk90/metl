@@ -327,7 +327,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       return false;
     }
 
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     // Claim the slot before T's constructor runs: a constructor that pushes
     // into this vector then gets the next slot instead of this one. Undone if
     // the constructor throws. A constructor that pushed and then threw left a
@@ -337,11 +337,9 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     auto undo = make_scope_exit([this, index]() noexcept {
       METL_HARDEN(size_ == index + 1);
       --size_;
-      asan_poison_tail_();
     });
     ::new (static_cast<void*>(slot_(index))) T(std::forward<Args>(args)...);
     undo.release();
-    asan_poison_tail_();
     return true;
   }
 
@@ -385,13 +383,12 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     // Hard: an empty pop would destroy data()[-1] and wrap size_ to SIZE_MAX,
     // after which the next push writes far out of bounds.
     METL_HARDEN(size_ > 0);
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     // Shrink first, then destroy: a destructor that calls back into this
     // vector (a handle that unregisters itself) must see the element gone,
     // not destroy it a second time.
     --size_;
     destroy_element(size_);
-    asan_poison_tail_();
   }
 
   /// Destroys all elements, leaving size() == 0.
@@ -493,7 +490,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     const size_type size_before = size_;
     T value(std::forward<Args>(args)...);
     METL_HARDEN(size_ == size_before);
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     // Construct new element at end via move of last, then shift right.
     ::new (static_cast<void*>(slot_(size_))) T(static_cast<T&&>(data()[size_ - 1]));
     ++size_;
@@ -501,7 +498,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       data()[i] = static_cast<T&&>(data()[i - 1]);
     }
     data()[index] = static_cast<T&&>(value);
-    asan_poison_tail_();
     return begin() + index;
   }
 
@@ -558,13 +554,12 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   iterator erase(const_iterator pos) noexcept(std::is_nothrow_move_assignable_v<T>) {
     METL_HARDEN(pos >= begin() && pos < end());
     const size_type index = static_cast<size_type>(pos - begin());
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     for (size_type i = index; i + 1 < size_; ++i) {
       data()[i] = static_cast<T&&>(data()[i + 1]);
     }
     --size_;  // shrink first, as in pop_back
     destroy_element(size_);
-    asan_poison_tail_();
     return position_after_erase(index);
   }
 
@@ -580,7 +575,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     if (erase_count == 0) {
       return begin() + first_index;
     }
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     for (size_type i = last_index; i < size_; ++i) {
       data()[i - erase_count] = static_cast<T&&>(data()[i]);
     }
@@ -589,7 +584,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     for (size_type i = size_; i < old_size; ++i) {
       destroy_element(i);
     }
-    asan_poison_tail_();
     return position_after_erase(first_index);
   }
 
@@ -709,9 +703,9 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       return;
     }
     // Both buffers are written past their current sizes below, so expose the
-    // full capacity of each for the duration of the swap, then re-poison tails.
-    asan_unpoison_all_();
-    other.asan_unpoison_all_();
+    // full capacity of each for the duration of the swap.
+    const tail_guard guard(*this);
+    const tail_guard other_guard(other);
     using std::swap;
     // Both sizes are read again each time: the temporary a swap may use has a
     // destructor, and that may remove elements.
@@ -737,8 +731,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
         longer.destroy_element(longer.size_);
       }
     }
-    asan_poison_tail_();
-    other.asan_poison_tail_();
   }
 
   /// Returns a span viewing the current elements [0, size()).
@@ -751,14 +743,13 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   // keeps its elements in an order a throw has just broken (fixed_priority_queue):
   // clear() would show the broken rest to each destructor.
   void discard_elements() noexcept {
-    asan_unpoison_all_();
+    const tail_guard guard(*this);
     size_type left = size_;
     size_ = 0;
     while (left > 0) {
       --left;
       destroy_element(left);
     }
-    asan_poison_tail_();
   }
 
  private:
@@ -850,6 +841,21 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   constexpr void asan_poison_tail_() noexcept {}
   constexpr void asan_unpoison_all_() noexcept {}
 #endif
+
+  // Exposes the whole buffer to a mutator, and poisons the tail on every way
+  // out of it, a throw included (#841).
+  class tail_guard {
+   public:
+    explicit tail_guard(fixed_vector& vector) noexcept : vector_(vector) { vector_.asan_unpoison_all_(); }
+    tail_guard(const tail_guard&) = delete;
+    tail_guard& operator=(const tail_guard&) = delete;
+    tail_guard(tail_guard&&) = delete;
+    tail_guard& operator=(tail_guard&&) = delete;
+    ~tail_guard() { vector_.asan_poison_tail_(); }
+
+   private:
+    fixed_vector& vector_;
+  };
 
   // Elements live in the base's storage (detail/capacity_storage.hpp, empty at
   // Capacity 0): one aligned byte buffer reached as a single T[Capacity]

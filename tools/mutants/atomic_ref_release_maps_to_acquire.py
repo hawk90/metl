@@ -2,7 +2,7 @@
 
 MUTANT = {
     "name": "atomic_ref_release_maps_to_acquire",
-    "file": "include/metl/atomic_ref.hpp",
+    "file": "include/metl/detail/atomic_ref_ops.hpp",
     "why": "memory_order_release maps to the acquire builtin order: a release "
            "store or exchange on the word path loses its ordering.",
     "kills": "ctest:atomic_ref",

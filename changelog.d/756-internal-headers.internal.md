@@ -1,0 +1,1 @@
+- The operations behind `atomic_ref`, and the key-to-bucket hashing of the unordered containers, move into `metl/detail/`; `atomic_ref.hpp` and `hash.hpp` keep only their public API (#756). No generated code changes.

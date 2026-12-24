@@ -2,7 +2,7 @@
 
 MUTANT = {
     "name": "hash_key_drops_high_word",
-    "file": "include/metl/hash.hpp",
+    "file": "include/metl/detail/bucket_hash.hpp",
     "why": "a key wider than size_t hashed by std::hash loses its high word again "
            "(libstdc++ casts), so keys that differ only there collide and lookups "
            "scan the table.",
