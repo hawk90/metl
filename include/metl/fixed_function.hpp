@@ -225,10 +225,13 @@ template <typename F>
 inline constexpr bool is_fixed_callable_v =
     decltype(is_fixed_callable_test(static_cast<const F*>(nullptr)))::value;
 
-// -------- fixed_function implementation core --------------------------------
+// -------- shared implementation core ----------------------------------------
 
-template <bool IsNoexcept, std::size_t Capacity, typename R, typename... Args>
-class fixed_function_impl {
+// The inline storage of fixed_function and fixed_any_invocable, and everything
+// they do alike: move, reset, swap and storing a target. `Ops` is the table of
+// the stored type's operations, copyable_ops or moveonly_ops.
+template <typename Ops, std::size_t Capacity>
+class callable_storage {
  public:
   /// Whether a callable of type `F` fits the inline storage: its size is at
   /// most `Capacity` and its alignment at most `std::max_align_t`'s.
@@ -236,58 +239,23 @@ class fixed_function_impl {
   static constexpr bool fits =
       sizeof(std::decay_t<F>) <= Capacity && alignof(std::decay_t<F>) <= alignof(std::max_align_t);
 
-  using ops_type = copyable_ops<IsNoexcept, R, Args...>;
+  using ops_type = Ops;
 
-  constexpr fixed_function_impl() noexcept : ops_(nullptr) { zero_for_constant_init(storage_); }
-  // Delegates, so the empty state built from nullptr is constant-initialized too (#578).
-  constexpr fixed_function_impl(std::nullptr_t) noexcept : fixed_function_impl() {}
+  constexpr callable_storage() noexcept : ops_(nullptr) { zero_for_constant_init(storage_); }
 
-  fixed_function_impl(const fixed_function_impl& other) : ops_(nullptr) {
-    if (other.has_value()) {
-      other.ops_->copy(storage_ptr(), other.storage_ptr_const());
-      ops_ = other.ops_;
-    }
-  }
+  callable_storage(const callable_storage&) = delete;
+  callable_storage& operator=(const callable_storage&) = delete;
 
-  fixed_function_impl(fixed_function_impl&& other) noexcept : ops_(nullptr) {
-    if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.reset();
-    }
-  }
+  callable_storage(callable_storage&& other) noexcept : ops_(nullptr) { take_from(other); }
 
-  ~fixed_function_impl() { reset(); }
+  ~callable_storage() { reset(); }
 
-  fixed_function_impl& operator=(std::nullptr_t) noexcept {
-    reset();
-    return *this;
-  }
-
-  fixed_function_impl& operator=(const fixed_function_impl& other) {
+  callable_storage& operator=(callable_storage&& other) noexcept {
     if (this == &other) {
       return *this;
     }
     reset();
-    // Asked after the reset: a target it destroyed may have emptied `other`.
-    if (other.has_value()) {
-      other.ops_->copy(storage_ptr(), other.storage_ptr_const());
-      ops_ = other.ops_;
-    }
-    return *this;
-  }
-
-  fixed_function_impl& operator=(fixed_function_impl&& other) noexcept {
-    if (this == &other) {
-      return *this;
-    }
-    reset();
-    // Asked after the reset: a target it destroyed may have emptied `other`.
-    if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.reset();
-    }
+    take_from(other);
     return *this;
   }
 
@@ -305,32 +273,33 @@ class fixed_function_impl {
     ops->destroy(storage_ptr());
   }
 
-  void swap(fixed_function_impl& other) noexcept {
+  void swap(callable_storage& other) noexcept {
     if (this == &other) {
       return;
     }
     // Three moves, each of which empties its source before ending the target
     // left there: that target's destructor may look at or reset either wrapper.
-    fixed_function_impl held(static_cast<fixed_function_impl&&>(*this));
-    *this = static_cast<fixed_function_impl&&>(other);
-    other = static_cast<fixed_function_impl&&>(held);
+    callable_storage held(static_cast<callable_storage&&>(*this));
+    *this = static_cast<callable_storage&&>(other);
+    other = static_cast<callable_storage&&>(held);
   }
 
  protected:
-  template <typename F>
-  void assign_callable(F&& function) {
-    using decayed_type = std::decay_t<F>;
+  // Moves the target of `other`, if it has one, into this empty wrapper. After
+  // a reset() of this one: the target it destroyed may have emptied `other`.
+  void take_from(callable_storage& other) noexcept {
+    if (other.has_value()) {
+      other.ops_->move(storage_ptr(), other.storage_ptr());
+      ops_ = other.ops_;
+      other.reset();
+    }
+  }
 
-    static_assert(std::is_invocable_r_v<R, decayed_type&, Args...>,
-                  "callable signature does not match fixed_function");
-    static_assert(std::is_copy_constructible_v<decayed_type>,
-                  "fixed_function requires a copy-constructible callable");
-    static_assert(!IsNoexcept || std::is_nothrow_invocable_r_v<R, decayed_type&, Args...>,
-                  "noexcept fixed_function requires a noexcept-invocable callable");
-    static_assert(alignof(decayed_type) <= alignof(std::max_align_t),
-                  "callable alignment exceeds fixed_function storage alignment");
-    static_assert(sizeof(decayed_type) <= Capacity,
-                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
+  // Stores `function`, whose operations are `ops`. The caller has checked that
+  // it can be stored.
+  template <typename F>
+  void store(F&& function, const Ops& ops) {
+    using decayed_type = std::decay_t<F>;
 
     if constexpr (std::is_pointer_v<decayed_type>) {
       // Every function pointer arrives here, of the exact signature or of one
@@ -357,7 +326,7 @@ class fixed_function_impl {
     decayed_type incoming(std::forward<F>(function));
     reset();
     ::new (storage_ptr()) decayed_type(static_cast<decayed_type&&>(incoming));
-    ops_ = &copyable_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value;
+    ops_ = &ops;
   }
 
   void* storage_ptr() noexcept { return static_cast<void*>(&storage_[0]); }
@@ -366,8 +335,8 @@ class fixed_function_impl {
     // Used for invoke(); the called function receives non-const access to the
     // type-erased payload (mirrors std::function, whose operator() is const but
     // may call a mutable target). `storage_` is `mutable`, so obtaining a
-    // non-const pointer to it from a const fixed_function is well-defined — even
-    // for a const fixed_function, storage_ is not a const subobject.
+    // non-const pointer to it from a const wrapper is well-defined -- even
+    // for a const wrapper, storage_ is not a const subobject.
     return const_cast<void*>(static_cast<const void*>(&storage_[0]));
   }
 
@@ -376,78 +345,68 @@ class fixed_function_impl {
   const ops_type* ops_;
 };
 
-// -------- fixed_any_invocable implementation core ---------------------------
+// -------- fixed_function implementation core --------------------------------
 
+// Adds copying to callable_storage.
 template <bool IsNoexcept, std::size_t Capacity, typename R, typename... Args>
-class fixed_any_invocable_impl {
+class fixed_function_impl : public callable_storage<copyable_ops<IsNoexcept, R, Args...>, Capacity> {
+  using base = callable_storage<copyable_ops<IsNoexcept, R, Args...>, Capacity>;
+
  public:
-  /// Whether a callable of type `F` fits the inline storage: its size is at
-  /// most `Capacity` and its alignment at most `std::max_align_t`'s.
-  template <typename F>
-  static constexpr bool fits =
-      sizeof(std::decay_t<F>) <= Capacity && alignof(std::decay_t<F>) <= alignof(std::max_align_t);
+  constexpr fixed_function_impl() noexcept = default;
+  // Delegates, so the empty state built from nullptr is constant-initialized too (#578).
+  constexpr fixed_function_impl(std::nullptr_t) noexcept : fixed_function_impl() {}
 
-  using ops_type = moveonly_ops<IsNoexcept, R, Args...>;
+  fixed_function_impl(const fixed_function_impl& other) : base() { copy_from(other); }
+  fixed_function_impl(fixed_function_impl&&) noexcept = default;
+  ~fixed_function_impl() = default;
 
-  constexpr fixed_any_invocable_impl() noexcept : ops_(nullptr) { zero_for_constant_init(storage_); }
-  constexpr fixed_any_invocable_impl(std::nullptr_t) noexcept : fixed_any_invocable_impl() {}
-
-  fixed_any_invocable_impl(const fixed_any_invocable_impl&) = delete;
-  fixed_any_invocable_impl& operator=(const fixed_any_invocable_impl&) = delete;
-
-  fixed_any_invocable_impl(fixed_any_invocable_impl&& other) noexcept : ops_(nullptr) {
-    if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.reset();
-    }
-  }
-
-  ~fixed_any_invocable_impl() { reset(); }
-
-  fixed_any_invocable_impl& operator=(std::nullptr_t) noexcept {
-    reset();
-    return *this;
-  }
-
-  fixed_any_invocable_impl& operator=(fixed_any_invocable_impl&& other) noexcept {
+  fixed_function_impl& operator=(const fixed_function_impl& other) {
     if (this == &other) {
       return *this;
     }
-    reset();
+    this->reset();
     // Asked after the reset: a target it destroyed may have emptied `other`.
-    if (other.has_value()) {
-      other.ops_->move(storage_ptr(), other.storage_ptr());
-      ops_ = other.ops_;
-      other.reset();
-    }
+    copy_from(other);
     return *this;
   }
+  fixed_function_impl& operator=(fixed_function_impl&&) noexcept = default;
 
-  METL_NODISCARD constexpr explicit operator bool() const noexcept { return ops_ != nullptr; }
-  METL_NODISCARD constexpr bool has_value() const noexcept { return ops_ != nullptr; }
+ protected:
+  template <typename F>
+  void assign_callable(F&& function) {
+    using decayed_type = std::decay_t<F>;
 
-  void reset() noexcept {
-    if (ops_ == nullptr) {
-      return;
-    }
-    // Empty first, then destroy: a target whose destructor calls back into this
-    // wrapper must find it empty, not destroy the target a second time.
-    const ops_type* const ops = ops_;
-    ops_ = nullptr;
-    ops->destroy(storage_ptr());
+    static_assert(std::is_invocable_r_v<R, decayed_type&, Args...>,
+                  "callable signature does not match fixed_function");
+    static_assert(std::is_copy_constructible_v<decayed_type>,
+                  "fixed_function requires a copy-constructible callable");
+    static_assert(!IsNoexcept || std::is_nothrow_invocable_r_v<R, decayed_type&, Args...>,
+                  "noexcept fixed_function requires a noexcept-invocable callable");
+    static_assert(alignof(decayed_type) <= alignof(std::max_align_t),
+                  "callable alignment exceeds fixed_function storage alignment");
+    static_assert(sizeof(decayed_type) <= Capacity,
+                  "callable is larger than the fixed_function Capacity: raise Capacity, or capture less");
+
+    this->store(std::forward<F>(function), copyable_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value);
   }
 
-  void swap(fixed_any_invocable_impl& other) noexcept {
-    if (this == &other) {
-      return;
+ private:
+  void copy_from(const fixed_function_impl& other) {
+    if (other.has_value()) {
+      other.ops_->copy(this->storage_ptr(), other.storage_ptr_const());
+      this->ops_ = other.ops_;
     }
-    // Three moves, each of which empties its source before ending the target
-    // left there: that target's destructor may look at or reset either wrapper.
-    fixed_any_invocable_impl held(static_cast<fixed_any_invocable_impl&&>(*this));
-    *this = static_cast<fixed_any_invocable_impl&&>(other);
-    other = static_cast<fixed_any_invocable_impl&&>(held);
   }
+};
+
+// -------- fixed_any_invocable implementation core ---------------------------
+
+template <bool IsNoexcept, std::size_t Capacity, typename R, typename... Args>
+class fixed_any_invocable_impl : public callable_storage<moveonly_ops<IsNoexcept, R, Args...>, Capacity> {
+ public:
+  constexpr fixed_any_invocable_impl() noexcept = default;
+  constexpr fixed_any_invocable_impl(std::nullptr_t) noexcept : fixed_any_invocable_impl() {}
 
  protected:
   template <typename F>
@@ -466,43 +425,8 @@ class fixed_any_invocable_impl {
         sizeof(decayed_type) <= Capacity,
         "callable is larger than the fixed_any_invocable Capacity: raise Capacity, or capture less");
 
-    if constexpr (std::is_pointer_v<decayed_type>) {
-      // Every function pointer arrives here, of the exact signature or of one
-      // that only CONVERTS to it (`int (*)(long)` into `R(int)`). A null one
-      // would be stored as an engaged target that jumps to 0.
-      METL_HARDEN(function != nullptr);
-    }
-
-    if constexpr (is_fixed_callable_v<decayed_type>) {
-      // An empty METL wrapper (fixed_function or fixed_any_invocable of any
-      // signature or capacity, delegate, function_ref) gives an empty one, as
-      // std::function's converting constructor does for an empty
-      // std::function. Wrapped, it would report a target and assert when
-      // called.
-      if (!function) {
-        reset();
-        return;
-      }
-    }
-
-    // Build the new target before releasing the old one: `function` may live
-    // inside the current target (a stage that replaces itself with a member
-    // it carries), and reset() would destroy it before it was copied.
-    decayed_type incoming(std::forward<F>(function));
-    reset();
-    ::new (storage_ptr()) decayed_type(static_cast<decayed_type&&>(incoming));
-    ops_ = &moveonly_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value;
+    this->store(std::forward<F>(function), moveonly_ops_for_t<decayed_type, IsNoexcept, R, Args...>::value);
   }
-
-  void* storage_ptr() noexcept { return static_cast<void*>(&storage_[0]); }
-  // `storage_` is `mutable`, so the const overload (used by the const
-  // operator()) yields legitimate non-const access without UB — see the
-  // fixed_function_impl overload for the full rationale.
-  void* storage_ptr() const noexcept { return const_cast<void*>(static_cast<const void*>(&storage_[0])); }
-
-  alignas(std::max_align_t) mutable unsigned char storage_[Capacity == 0 ? 1 : Capacity];  // the public class
-                                                                                           // rejects 0
-  const ops_type* ops_;
 };
 
 }  // namespace detail

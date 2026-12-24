@@ -3,34 +3,17 @@
 MUTANT = {
     "name": "fixed_function_copy_assign_asks_too_early",
     "file": "include/metl/fixed_function.hpp",
-    "why": "copy assignment asks whether the source has a target before it destroys "
-           "the old one, whose destructor may empty the source (#818).",
+    "why": "copy assignment asks whether the source has a target before it destroys the old one, whose destructor may empty the source (#818).",
     "kills": "ctest:callable_sweep",
-    "old": """  fixed_function_impl& operator=(const fixed_function_impl& other) {
-    if (this == &other) {
-      return *this;
-    }
-    reset();
+    "old": """    this->reset();
     // Asked after the reset: a target it destroyed may have emptied `other`.
-    if (other.has_value()) {
-      other.ops_->copy(storage_ptr(), other.storage_ptr_const());
-      ops_ = other.ops_;
-    }
-    return *this;
-  }
+    copy_from(other);
 """,
-    "new": """  fixed_function_impl& operator=(const fixed_function_impl& other) {
-    if (this == &other) {
-      return *this;
-    }
-    const bool engaged = other.has_value();
-    reset();
-    // Asked after the reset: a target it destroyed may have emptied `other`.
+    "new": """    const bool engaged = other.has_value();
+    this->reset();
     if (engaged) {
-      other.ops_->copy(storage_ptr(), other.storage_ptr_const());
-      ops_ = other.ops_;
+      other.ops_->copy(this->storage_ptr(), other.storage_ptr_const());
+      this->ops_ = other.ops_;
     }
-    return *this;
-  }
 """,
 }
