@@ -35,6 +35,12 @@ class MetlConan(ConanFile):
     settings = "os", "arch", "compiler", "build_type"
     no_copy_source = True
 
+    # The project's hardening level, as METL_HARDENING_LEVEL is in the CMake
+    # build: 0 (NONE), 1 (FAST), 2 (DEBUG); None leaves it to each target. The
+    # headers are the same either way, so package_id() ignores it.
+    options = {"hardening_level": [None, 0, 1, 2]}
+    default_options = {"hardening_level": None}
+
     exports_sources = "include/*", "LICENSE", "CMakeLists.txt"
 
     def set_version(self):
@@ -82,3 +88,5 @@ class MetlConan(ConanFile):
         # Semantic Versioning from 1.0.0: a request for 1.x is satisfied by any
         # later 1.y, never by a new major.
         self.cpp_info.set_property("cmake_config_version_compat", "SameMajorVersion")
+        if self.options.hardening_level != None:  # noqa: E711 -- Conan's option object, not None itself
+            self.cpp_info.defines = [f"METL_PROJECT_HARDENING={self.options.hardening_level}"]

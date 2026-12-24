@@ -2,4 +2,23 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/metlTargets.cmake")
 
+# METL_HARDENING_LEVEL set before find_package() chooses the project's level, as
+# it does with add_subdirectory(). A package installed with a level keeps it: the
+# libraries shipped beside it were built at that level.
+if(DEFINED METL_HARDENING_LEVEL AND NOT METL_HARDENING_LEVEL STREQUAL "")
+  get_target_property(_metl_definitions metl::metl INTERFACE_COMPILE_DEFINITIONS)
+  if(NOT METL_HARDENING_LEVEL MATCHES "^[012]$")
+    set(metl_FOUND FALSE)
+    set(metl_NOT_FOUND_MESSAGE
+        "METL_HARDENING_LEVEL is '${METL_HARDENING_LEVEL}'. Use 0 (NONE), 1 (FAST) or 2 (DEBUG).")
+  elseif(NOT _metl_definitions MATCHES "METL_PROJECT_HARDENING=([012])")
+    target_compile_definitions(metl::metl INTERFACE METL_PROJECT_HARDENING=${METL_HARDENING_LEVEL})
+  elseif(NOT CMAKE_MATCH_1 STREQUAL METL_HARDENING_LEVEL)
+    set(metl_FOUND FALSE)
+    set(metl_NOT_FOUND_MESSAGE
+        "METL_HARDENING_LEVEL is ${METL_HARDENING_LEVEL}, but this METL package has level ${CMAKE_MATCH_1}.")
+  endif()
+  unset(_metl_definitions)
+endif()
+
 check_required_components(metl)

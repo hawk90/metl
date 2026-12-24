@@ -46,6 +46,19 @@ option(METL_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer for tests" OFF)
 option(METL_ENABLE_TSAN "Enable ThreadSanitizer for tests" OFF)
 option(METL_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 option(METL_INSTALL "Generate install targets" ON)
+# One level for every target that links metl::metl (README, "Hardening level").
+# Empty: nothing is exported, and each target may define METL_HARDENING itself.
+# Not set() when the consumer already set a plain variable: under this minimum
+# version's policies, set(... CACHE) would discard it without a word.
+if(NOT DEFINED METL_HARDENING_LEVEL)
+  set(METL_HARDENING_LEVEL "" CACHE STRING
+      "METL_HARDENING for every target that links METL: 0 (NONE), 1 (FAST), 2 (DEBUG); empty leaves it to each target")
+  set_property(CACHE METL_HARDENING_LEVEL PROPERTY STRINGS "" 0 1 2)
+endif()
+if(NOT METL_HARDENING_LEVEL MATCHES "^[012]?$")
+  message(FATAL_ERROR "METL_HARDENING_LEVEL is '${METL_HARDENING_LEVEL}'. Use 0 (NONE), 1 (FAST) or 2 (DEBUG), "
+                      "or leave it empty.")
+endif()
 option(METL_BUILD_FUZZERS
        "Build the libFuzzer harnesses (Clang only; links -fsanitize=fuzzer,address,undefined)" OFF)
 option(METL_BUILD_BENCHMARKS "Build the micro-benchmarks (host only; always compiled -O2)" OFF)
@@ -69,6 +82,12 @@ metl_cc_library(
     # which follows CMAKE_INSTALL_INCLUDEDIR (#791).
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+# A name of its own, not METL_HARDENING: CMake would pass both values to a target
+# that also defines METL_HARDENING, and the last on the command line would win.
+# The header compares the two instead (include/metl/detail/abi.hpp).
+if(NOT METL_HARDENING_LEVEL STREQUAL "")
+  target_compile_definitions(metl INTERFACE METL_PROJECT_HARDENING=${METL_HARDENING_LEVEL})
+endif()
 
 # ---------------------------------------------------------------------------
 # Test options  (warnings + sanitizers — only linked by tests)

@@ -16,6 +16,7 @@
 // allocation, and only that one.
 
 #undef METL_HARDENING  // METL_HARDEN must fire at every level, including NONE
+#undef METL_PROJECT_HARDENING
 #define METL_HARDENING 0
 
 #include "metl_check.hpp"

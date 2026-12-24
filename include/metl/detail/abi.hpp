@@ -28,8 +28,8 @@
 //
 // What the tag encodes, and what it leaves out:
 //
-//   the pre-release                 `alpha4_` in a tree that becomes
-//                                   2.0.0-alpha.4, nothing in a release
+//   the pre-release                 `alpha5_` in a tree that becomes
+//                                   2.0.0-alpha.5, nothing in a release
 //   METL_HARDENING                  which checks compile in
 //   METL_NO_EXCEPTIONS              35 sites differ with and without exceptions
 //   METL_INTRUSIVE_PTR_TRIVIAL_ABI  its effective value: on only where the
@@ -70,7 +70,7 @@
 
 // ── Pre-release ────────────────────────────────────────────────────────────
 // The pre-release this tree is cut as, spelled as the start of the
-// configuration's namespace: `alpha4_` for 2.0.0-alpha.4, empty for a release.
+// configuration's namespace: `alpha5_` for 2.0.0-alpha.5, empty for a release.
 // Pre-releases change the API and the ABI under one major version, and a
 // return type is not part of a function's mangled name. Without this, an
 // object built against one pre-release links with an object built against
@@ -89,7 +89,7 @@
 // Not a setting. The #ifndef is for tools/check_abi_tag.py, which builds two
 // pre-releases from one tree.
 #ifndef METL_DETAIL_ABI_PRERELEASE
-#define METL_DETAIL_ABI_PRERELEASE alpha4_
+#define METL_DETAIL_ABI_PRERELEASE alpha5_
 #endif
 
 // ── Exceptions ─────────────────────────────────────────────────────────────
@@ -110,8 +110,17 @@
 #define METL_HARDENING_FAST 1
 #define METL_HARDENING_DEBUG 2
 
+// METL_PROJECT_HARDENING is the level the build system set for the whole
+// project: METL_HARDENING_LEVEL in CMake, Kconfig or Conan sets it on every
+// target that uses METL. A translation unit may repeat it, not change it: the
+// linker does not see every disagreement (a METL type that is only returned),
+// and two -D of one macro are settled by their order on the command line.
 #ifndef METL_HARDENING
+#ifdef METL_PROJECT_HARDENING
+#define METL_HARDENING METL_PROJECT_HARDENING
+#else
 #define METL_HARDENING METL_HARDENING_FAST
+#endif
 #endif
 
 // Validated by token pasting, not by range. The preprocessor reads an unknown
@@ -126,6 +135,13 @@
 #define METL_DETAIL_HARDENING_VALID(level) METL_DETAIL_HARDENING_PASTE(level)
 #if METL_DETAIL_HARDENING_VALID(METL_HARDENING) != 1
 #error "METL_HARDENING must be 0 (NONE), 1 (FAST), or 2 (DEBUG), or METL_HARDENING_NONE / _FAST / _DEBUG"
+#endif
+#ifdef METL_PROJECT_HARDENING
+#if METL_DETAIL_HARDENING_VALID(METL_PROJECT_HARDENING) != 1
+#error "METL_PROJECT_HARDENING must be 0 (NONE), 1 (FAST), or 2 (DEBUG)"
+#elif METL_HARDENING != METL_PROJECT_HARDENING
+#error "METL_HARDENING differs from the level the build set for the project (METL_HARDENING_LEVEL)"
+#endif
 #endif
 
 // ── intrusive_ptr calling convention ───────────────────────────────────────
