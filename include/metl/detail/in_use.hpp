@@ -21,8 +21,8 @@ enum class element_code : std::uint8_t { none, any, removed };
 
 struct in_use {
   constexpr in_use() noexcept = default;
-  constexpr in_use(const in_use&) noexcept {}
-  constexpr in_use& operator=(const in_use&) noexcept { return *this; }
+  in_use(const in_use&) = delete;  // a container copies its elements, not its state
+  in_use& operator=(const in_use&) = delete;
 
   void inserts() noexcept {
     METL_HARDEN(running == element_code::none);
@@ -52,6 +52,23 @@ class running_scope {
   element_code before_;
 };
 
+// Two containers a const function compares, and what each had changed by then.
+class unchanged_pair {
+ public:
+  unchanged_pair(const in_use& left, const in_use& right) noexcept
+      : left_(left), right_(right), left_seen_(left.changes), right_seen_(right.changes) {}
+  void check() const noexcept {
+    METL_HARDEN(left_seen_ == left_.changes);
+    METL_HARDEN(right_seen_ == right_.changes);
+  }
+
+ private:
+  const in_use& left_;
+  const in_use& right_;
+  std::uint16_t left_seen_;
+  std::uint16_t right_seen_;
+};
+
 }  // namespace detail
 METL_DETAIL_ABI_END
 }  // namespace metl
@@ -63,6 +80,14 @@ METL_DETAIL_ABI_END
 #define METL_DETAIL_RUNS_NOW(name, code) name.become(::metl::detail::element_code::code);
 #define METL_DETAIL_READS(name, object) const std::uint16_t name = (object).in_use_state.changes;
 #define METL_DETAIL_READ(name, object) METL_HARDEN(name == (object).in_use_state.changes);
+// The value of an expression that compares elements of two const containers.
+#define METL_DETAIL_COMPARES(left, right, ...)                                             \
+  ([&] {                                                                                   \
+    const ::metl::detail::unchanged_pair watch((left).in_use_state, (right).in_use_state); \
+    const auto result = (__VA_ARGS__);                                                     \
+    watch.check();                                                                         \
+    return result;                                                                         \
+  }())
 #else
 #define METL_DETAIL_IN_USE_MEMBER
 #define METL_DETAIL_INSERTS(object)
@@ -71,4 +96,5 @@ METL_DETAIL_ABI_END
 #define METL_DETAIL_RUNS_NOW(name, code)
 #define METL_DETAIL_READS(name, object)
 #define METL_DETAIL_READ(name, object)
+#define METL_DETAIL_COMPARES(left, right, ...) (__VA_ARGS__)
 #endif

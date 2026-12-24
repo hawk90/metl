@@ -241,12 +241,16 @@ class fixed_priority_queue {
     const size_type before = elements().size();
     size_type write = 0;
     keep_heap_or_clear([&] {
-      for (size_type read = 0; read < before; ++read) {
-        if (!pred(static_cast<const T&>(elements()[read]))) {
-          if (write != read) {
-            elements()[write] = std::move(elements()[read]);
+      {
+        METL_DETAIL_REMOVES(elements())
+        METL_DETAIL_RUNS(code, elements(), any)
+        for (size_type read = 0; read < before; ++read) {
+          if (!pred(static_cast<const T&>(elements()[read]))) {
+            if (write != read) {
+              elements()[write] = std::move(elements()[read]);
+            }
+            ++write;
           }
-          ++write;
         }
       }
       while (elements().size() > write) {

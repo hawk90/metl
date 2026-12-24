@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 #include <metl/fixed_deque.hpp>
@@ -141,6 +142,14 @@ struct hash_element {
 
 // ---- What differs between the containers --------------------------------------------
 
+struct every_other {
+  int calls = 0;
+  template <typename Item>
+  bool operator()(const Item&) {
+    return calls++ % 2 == 0;
+  }
+};
+
 template <typename C>
 void check_live(const C& c) {
   std::size_t shown = 0;
@@ -162,6 +171,15 @@ struct vector_ops {
   }
   static void remove(type& c) { c.erase(c.begin()); }
   static void check(const type& c) { check_live(c); }
+  template <typename One>
+  static void others(One one) {
+    one("erase a range", [](type& c) { c.erase(c.begin(), c.begin() + 2); });
+    one("pop_back", [](type& c) { c.pop_back(); });
+    one("insert a copy", [](type& c) { c.insert(c.begin(), element(3)); });
+    one("assign copies", [](type& c) { c.assign(4, element(7)); });
+    one("resize up", [](type& c) { c.resize(5, element(7)); });
+    one("resize down", [](type& c) { c.resize(1, element(7)); });
+  }
 };
 struct deque_ops {
   using type = metl::fixed_deque<element, 5>;
@@ -174,12 +192,21 @@ struct deque_ops {
   }
   static void remove(type& c) { c.pop_front(); }
   static void check(const type& c) { check_live(c); }
+  template <typename One>
+  static void others(One one) {
+    one("emplace_back", [](type& c) { c.emplace_back(3); });
+    one("pop_back", [](type& c) { c.pop_back(); });
+  }
 };
 struct ring_ops {
   using type = metl::ring_buffer<element, 5>;
   static void insert(type& c, int v) { c.emplace_back(v); }
   static void remove(type& c) { c.pop_front(); }
   static void check(const type& c) { check_live(c); }
+  template <typename One>
+  static void others(One one) {
+    one("push_overwrite", [](type& c) { c.push_overwrite(element(3)); });
+  }
 };
 template <typename Set, bool Sorted>
 struct set_ops {
@@ -193,6 +220,10 @@ struct set_ops {
       g_mistakes += !Sorted || last < e.value ? 0 : 1;
       last = e.value;
     }
+  }
+  template <typename One>
+  static void others(One one) {
+    one("find", [](type& c) { (void)c.find(element(6)); });
   }
 };
 template <typename Map>
@@ -209,6 +240,12 @@ struct map_ops {
     }
     g_mistakes += shown == c.size() ? 0 : 1;
   }
+  template <typename One>
+  static void others(One one) {
+    one("find_value", [](type& c) { (void)c.find_value(element(6)); });
+    one("insert_or_assign, new", [](type& c) { (void)c.insert_or_assign(element(3), element(3)); });
+    one("insert_or_assign, old", [](type& c) { (void)c.insert_or_assign(element(4), element(3)); });
+  }
 };
 struct heap_ops {
   using type = metl::fixed_priority_queue<element, 5>;
@@ -221,6 +258,26 @@ struct heap_ops {
       g_mistakes += i == 0 || heap[(i - 1) / 2].value >= heap[i].value ? 0 : 1;
     }
   }
+  template <typename One>
+  static void others(One one) {
+    one("member erase_if", [](type& c) { (void)c.erase_if(every_other()); });
+  }
+};
+
+// Not every container has these.
+template <typename C, typename = void>
+struct has_keys : std::false_type {};
+template <typename C>
+struct has_keys<C, std::void_t<typename C::key_type>> : std::true_type {};
+template <typename C, typename = void>
+struct has_equality : std::false_type {};
+template <typename C>
+struct has_equality<C, std::void_t<decltype(std::declval<const C&>() == std::declval<const C&>())>>
+    : std::true_type {};
+template <typename C, typename = void>
+struct has_erase_if : std::false_type {};
+template <typename C>
+struct has_erase_if<C, std::void_t<decltype(erase_if(std::declval<C&>(), every_other()))>> : std::true_type {
 };
 
 // ---- The sweep ----------------------------------------------------------------------
@@ -231,7 +288,7 @@ struct counts {
   int broken = 0;
 };
 
-// Two containers in storage no destructor runs for: a stop longjmps out of a
+// Three containers in storage no destructor runs for: a stop longjmps out of a
 // container at work, and nothing may touch it again.
 template <typename Ops>
 struct sweep {
@@ -246,6 +303,12 @@ struct sweep {
     static type* p = nullptr;
     return p;
   }
+  static type*& c() {
+    static type* p = nullptr;
+    return p;
+  }
+
+  static inline void (*g_op)(type&) = nullptr;
 
   static void insert_into_a() {
     if (!a()->full()) {
@@ -268,7 +331,7 @@ struct sweep {
         {"insert", &insert_into_a}, {"remove", &remove_from_a}, {"clear", &clear_a}};
     for (const action& act : actions) {
       for (int at = 0; at < 200; ++at) {
-        alignas(type) static unsigned char raw[2][sizeof(type)];
+        alignas(type) static unsigned char raw[3][sizeof(type)];
         for (bool& taken : g_taken) {
           taken = false;
         }
@@ -280,6 +343,7 @@ struct sweep {
         for (const int v : {1, 4}) {
           Ops::insert(*b(), v);
         }
+        c() = ::new (static_cast<void*>(raw[2])) type(*a());
         g_mistakes = 0;
         g_fired = false;
         g_hook = act.run;
@@ -297,9 +361,11 @@ struct sweep {
         }
         Ops::check(*a());
         Ops::check(*b());
+        Ops::check(*c());
         if (g_mistakes == 0) {
           a()->~type();
           b()->~type();
+          c()->~type();
           g_mistakes += alive() == 0 ? 0 : 1;
         }
         if (g_mistakes == 0) {
@@ -326,10 +392,29 @@ struct sweep {
     one(container, "clear", [] { a()->clear(); }, total);
     one(container, "swap", [] { a()->swap(*b()); }, total);
     one(container, "copy assign", [] { *a() = *b(); }, total);
+    one(container, "copy assign from it", [] { *b() = *a(); }, total);
     one(container, "move assign", [] { *a() = std::move(*b()); }, total);
     one(container, "move assign from it", [] { *b() = std::move(*a()); }, total);
     one(container, "copy construct", [] { const type copy(*a()); }, total);
     one(container, "move construct", [] { const type taken(std::move(*a())); }, total);
+    if constexpr (has_keys<type>::value) {
+      one(container, "look up", [] { (void)std::as_const(*a()).contains(element(4)); }, total);
+      one(container, "erase a key", [] { (void)a()->erase(element(4)); }, total);
+    }
+    if constexpr (has_equality<type>::value) {
+      // Equal contents, so a comparison reads to the end. c() is a copy of *a().
+      one(container, "== on the left", [] { (void)(std::as_const(*a()) == *c()); }, total);
+      one(container, "== on the right", [] { (void)(std::as_const(*c()) == *a()); }, total);
+      one(container, "< on the left", [] { (void)(std::as_const(*a()) < *c()); }, total);
+      one(container, "< on the right", [] { (void)(std::as_const(*c()) < *a()); }, total);
+    }
+    if constexpr (has_erase_if<type>::value) {
+      one(container, "erase_if", [] { (void)erase_if(*a(), every_other()); }, total);
+    }
+    Ops::others([&](const char* name, void (*op)(type&)) {
+      g_op = op;
+      one(container, name, [] { g_op(*a()); }, total);
+    });
     CHECK_EQ(total.broken, 0);
     CHECK(total.stopped > 0);
     CHECK(total.harmless > 0);
@@ -339,10 +424,10 @@ struct sweep {
   // The exception to the rule, by name: a removed element's destructor removes.
   static void removal_may_nest() {
     for (void (*const act)() : {&remove_from_a, &clear_a}) {
-      type c;
-      a() = &c;
+      static type target;  // not automatic: element code reaches it through a()
+      a() = &target;
       for (const int v : {2, 4, 6}) {
-        Ops::insert(c, v);
+        Ops::insert(target, v);
       }
       g_fired = false;
       g_hook = act;
@@ -351,7 +436,7 @@ struct sweep {
       g_countdown = -1;
       CHECK(g_fired);
       CHECK(!stopped);
-      CHECK(c.empty());
+      CHECK(target.empty());
     }
   }
 };

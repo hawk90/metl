@@ -10,10 +10,12 @@ MUTANT = {
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs[i] == rhs[i])) {""",
+    const bool same = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] == rhs[i]));
+    if (!same) {""",
     "new": """  if (lhs.size() > rhs.size()) {
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs[i] == rhs[i])) {""",
+    const bool same = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] == rhs[i]));
+    if (!same) {""",
 }

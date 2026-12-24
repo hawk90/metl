@@ -906,7 +906,8 @@ inline bool operator==(const fixed_vector<T, N1>& lhs, const fixed_vector<T, N2>
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs[i] == rhs[i])) {
+    const bool same = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] == rhs[i]));
+    if (!same) {
       return false;
     }
   }
@@ -928,7 +929,7 @@ inline detail::synth_three_way_result<T> operator<=>(const fixed_vector<T, N1>& 
                                                         const fixed_vector<T, N2>& rhs) {
   const std::size_t n = (lhs.size() < rhs.size()) ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < n; ++i) {
-    if (const auto order = detail::synth_three_way(lhs[i], rhs[i]); std::is_neq(order)) {
+    if (const auto order = METL_DETAIL_COMPARES(lhs, rhs, detail::synth_three_way(lhs[i], rhs[i])); std::is_neq(order)) {
       return order;
     }
   }
@@ -942,10 +943,12 @@ template <typename T, std::size_t N1, std::size_t N2>
 inline bool operator<(const fixed_vector<T, N1>& lhs, const fixed_vector<T, N2>& rhs) {
   const std::size_t n = (lhs.size() < rhs.size()) ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < n; ++i) {
-    if (lhs[i] < rhs[i]) {
+    const bool less = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] < rhs[i]));
+    if (less) {
       return true;
     }
-    if (rhs[i] < lhs[i]) {
+    const bool greater = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, rhs[i] < lhs[i]));
+    if (greater) {
       return false;
     }
   }
@@ -984,12 +987,16 @@ typename fixed_vector<T, N>::size_type erase_if(fixed_vector<T, N>& v, Pred pred
   using size_type = typename fixed_vector<T, N>::size_type;
   size_type write = 0;
   const size_type old_size = v.size();
-  for (size_type read = 0; read < old_size; ++read) {
-    if (!pred(v[read])) {
-      if (write != read) {
-        v[write] = static_cast<T&&>(v[read]);
+  {
+    METL_DETAIL_REMOVES(v)
+    METL_DETAIL_RUNS(code, v, any)
+    for (size_type read = 0; read < old_size; ++read) {
+      if (!pred(v[read])) {
+        if (write != read) {
+          v[write] = static_cast<T&&>(v[read]);
+        }
+        ++write;
       }
-      ++write;
     }
   }
   const size_type removed = old_size - write;

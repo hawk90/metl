@@ -981,8 +981,14 @@ METL_NODISCARD bool operator==(const flat_map<Key, T, N1, Compare>& lhs,
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs.begin().operator->()[i].key == rhs.begin().operator->()[i].key) ||
-        !(lhs.begin().operator->()[i].value == rhs.begin().operator->()[i].value)) {
+    const bool same_key = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i].key == rhs.begin().operator->()[i].key));
+    if (!same_key) {
+      return false;
+    }
+    const bool same_value = static_cast<bool>(METL_DETAIL_COMPARES(
+        lhs, rhs, lhs.begin().operator->()[i].value == rhs.begin().operator->()[i].value));
+    if (!same_value) {
       return false;
     }
   }
@@ -1002,16 +1008,24 @@ METL_NODISCARD bool operator<(const flat_map<Key, T, N1, Compare>& lhs,
                               const flat_map<Key, T, N2, Compare>& rhs) {
   const std::size_t common = lhs.size() < rhs.size() ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < common; ++i) {
-    if (lhs.begin().operator->()[i].key < rhs.begin().operator->()[i].key) {
+    const bool less_key = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i].key < rhs.begin().operator->()[i].key));
+    if (less_key) {
       return true;
     }
-    if (rhs.begin().operator->()[i].key < lhs.begin().operator->()[i].key) {
+    const bool greater_key = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, rhs.begin().operator->()[i].key < lhs.begin().operator->()[i].key));
+    if (greater_key) {
       return false;
     }
-    if (lhs.begin().operator->()[i].value < rhs.begin().operator->()[i].value) {
+    const bool less_value = static_cast<bool>(METL_DETAIL_COMPARES(
+        lhs, rhs, lhs.begin().operator->()[i].value < rhs.begin().operator->()[i].value));
+    if (less_value) {
       return true;
     }
-    if (rhs.begin().operator->()[i].value < lhs.begin().operator->()[i].value) {
+    const bool greater_value = static_cast<bool>(METL_DETAIL_COMPARES(
+        lhs, rhs, rhs.begin().operator->()[i].value < lhs.begin().operator->()[i].value));
+    if (greater_value) {
       return false;
     }
   }

@@ -120,7 +120,7 @@ all three have, as the unordered containers do.
 ## What an element may do while a container works on it
 
 A container runs code of its elements: constructors, copies, moves,
-assignments, destructors, and the comparator or hasher. **While such code runs,
+assignments, destructors, comparisons, and the hasher. **While such code runs,
 it must not use the container that runs it.** The container may be half way
 through a change.
 

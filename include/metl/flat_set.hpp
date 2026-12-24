@@ -852,7 +852,9 @@ METL_NODISCARD bool operator==(const flat_set<Key, N1, Compare>& lhs, const flat
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs.begin().operator->()[i] == rhs.begin().operator->()[i])) {
+    const bool same = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i] == rhs.begin().operator->()[i]));
+    if (!same) {
       return false;
     }
   }
@@ -870,10 +872,14 @@ template <typename Key, std::size_t N1, std::size_t N2, typename Compare>
 METL_NODISCARD bool operator<(const flat_set<Key, N1, Compare>& lhs, const flat_set<Key, N2, Compare>& rhs) {
   const std::size_t common = lhs.size() < rhs.size() ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < common; ++i) {
-    if (lhs.begin().operator->()[i] < rhs.begin().operator->()[i]) {
+    const bool less = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i] < rhs.begin().operator->()[i]));
+    if (less) {
       return true;
     }
-    if (rhs.begin().operator->()[i] < lhs.begin().operator->()[i]) {
+    const bool greater = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, rhs.begin().operator->()[i] < lhs.begin().operator->()[i]));
+    if (greater) {
       return false;
     }
   }
