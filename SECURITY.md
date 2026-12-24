@@ -9,15 +9,16 @@ memory-corruption path is treated as a security issue.
 
 ## Supported versions
 
-metl follows Semantic Versioning from 1.0.0 and ships from a single line of
-development: security fixes land on `main` and in the next release of the
-current major version.
+metl ships from a single line of development, which is 2.0: security fixes land
+on `main` and in the next 2.x release. Until 2.0.0 is out, that is the next
+pre-release.
 
 | Version          | Supported                                    |
 | ---------------- | -------------------------------------------- |
 | `main` (HEAD)    | ✅ Yes — fixes land here first               |
-| latest `1.x`     | ✅ Yes                                       |
-| `0.1.0-alpha*`   | ❌ No — pre-releases; please upgrade to 1.x  |
+| latest `2.x`     | ✅ Yes — a pre-release until 2.0.0 is out     |
+| older `2.x`      | ❌ No — upgrade to the latest                |
+| `1.x` and `0.x`  | ❌ No — upgrade to 2.x                       |
 
 Because metl is header-only, "patching" is upgrading the vendored headers; there
 are no binary artifacts to rebuild or redistribute.

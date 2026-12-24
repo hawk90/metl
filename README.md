@@ -372,7 +372,7 @@ add_subdirectory(third_party/metl)
 include(FetchContent)
 FetchContent_Declare(metl
   GIT_REPOSITORY https://github.com/hawk90/metl.git
-  GIT_TAG        v1.15.0)   # the stable release; v2.0.0-alpha.4 for this page
+  GIT_TAG        v2.0.0-alpha.4)
 FetchContent_MakeAvailable(metl)
 
 # 3. Installed: cmake -B build && cmake --install build --prefix <dir>
@@ -732,8 +732,9 @@ METL is licensed under the [Apache License, Version 2.0](LICENSE).
 
 **2.0.0-alpha.4** — pre-release of 2.0. Every break planned for 2.0 is in, but
 the API and ABI may still change before 2.0.0
-([CHANGELOG.md](CHANGELOG.md)). For a stable release use
-[**1.15.0**](https://github.com/hawk90/metl/releases/tag/v1.15.0).
+([CHANGELOG.md](CHANGELOG.md)). The last stable release is
+[1.15.0](https://github.com/hawk90/metl/releases/tag/v1.15.0); it gets no further
+fixes ([SECURITY.md](SECURITY.md#supported-versions)).
 METL follows [Semantic Versioning](https://semver.org/): the
 public API changes incompatibly only in a new major version. "Public" means every
 header under `include/metl/` except `detail/` and `exp/`, everything in namespace
