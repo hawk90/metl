@@ -20,8 +20,8 @@ METL_DETAIL_ABI_BEGIN
 /// Packing is not free: a packed bit is a read-modify-write where a `bool` flag
 /// is a plain store, so a small set can cost more code than the RAM it saves.
 /// #336 measured it as `handle_pool`'s occupancy flags and found it slower
-/// there, so `handle_pool` keeps no flag at all. It is used for `object_pool`'s
-/// live bits (#503) and the unordered containers' two-bit bucket states (#504).
+/// there, so `handle_pool` keeps no flag at all. It is used for the live bits of
+/// `object_pool` (#503) and of the unordered containers' element slots (#699).
 ///
 /// Storage is `ceil(N / 32)` words of `std::uint32_t` and nothing else. Bit `i`
 /// is bit `i % 32` of word `i / 32`. That order is stated so the operations

@@ -6,15 +6,15 @@
 /// Both containers are fixed-capacity circular buffers over an inline
 /// `array_storage<T, Capacity>` with `head_`/`size_` bookkeeping. `detail::ring_core`
 /// holds that storage and implements every operation the two share verbatim:
-/// element access (`front`/`back`/`at`/`operator[]`), iterators
-/// (`begin`/`end` and their const and reverse forms), `as_spans`, back insertion
+/// element access (`front`/`back`/`at`/`operator[]`), `size`/`empty`/`full`,
+/// iterators (`begin`/`end` and their const and reverse forms), `as_spans`, back insertion
 /// (`try_emplace_back`/`emplace_back`/`try_push_back`/`push_back`), front
 /// removal (`pop_front`), `clear`, `capacity`, and value-semantic copy/move.
 ///
 /// `ring_buffer` adds `push_overwrite`, and `fixed_deque` makes the protected
 /// front insertion and back removal (`emplace_front`, `pop_back`) public. The
-/// indices are private: only this class changes them. This is an internal implementation detail; there is no
-/// public `metl::detail::ring_core` API contract.
+/// indices are private: only this class changes them. The class itself is internal;
+/// its public members are part of the two containers' interface.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -292,9 +292,8 @@ class ring_core
   METL_NODISCARD constexpr size_type size() const noexcept { return size_; }
 
   // --- iteration -------------------------------------------------------------
-  // In LOGICAL order: begin() is the front (oldest), so a range-for walks the
-  // ring the same way front()/pop_front() do, so the ordinary embedded job --
-  // drain a telemetry buffer, walk a deque -- needs no index loop.
+  // In LOGICAL order: begin() is the front (oldest), as for front()/pop_front().
+  // Walking a telemetry buffer or a deque needs no index loop.
   using iterator = ring_iterator<ring_core, reference, T*>;
   using const_iterator = ring_iterator<const ring_core, const_reference, const T*>;
   using reverse_iterator = std::reverse_iterator<iterator>;
@@ -318,9 +317,9 @@ class ring_core
   /// element of `first`, then every element of `second`. `second` is empty
   /// unless the elements wrap past the end of the storage, so code that must
   /// see every element has to use both.
-  /// @note The spans show the elements held at the call. An element added later
-  ///       is in neither, and the part of a span that covered a removed element
-  ///       must not be used. `push_overwrite` on a full `ring_buffer` removes one.
+  /// @note The spans cover the elements held at the call and do not follow later
+  ///       changes. Do not use the part that covered a removed element: its slot
+  ///       may hold a newer one. `push_overwrite` on a full `ring_buffer` removes one.
   METL_NODISCARD std::pair<span<T>, span<T>> as_spans() noexcept {
     const size_type run = first_run();
     T* const slots = this->storage().data();
@@ -393,10 +392,9 @@ class ring_core
   ///       not insert: the slot being destroyed may be the next one handed out.
   /// @pre Non-empty; asserts and aborts otherwise.
   void pop_front() noexcept {
-    // Hard, not METL_ASSERT: an empty pop at METL_HARDENING_NONE destroyed a
-    // dead slot and wrapped size_ to SIZE_MAX -- the next push leaked, and a
-    // destructor then looped ~2^64 times (fixed_vector's
-    // pop_back has the same guard).
+    // Hard, not METL_ASSERT: unchecked, an empty pop would destroy a dead slot
+    // and wrap size_ to SIZE_MAX, and the destructor would then loop ~2^64
+    // times (fixed_vector's pop_back has the same guard).
     METL_HARDEN(size_ > 0);
     // Unlink first, then destroy: a destructor that calls back into the ring
     // must see the element gone, not destroy it a second time.
@@ -497,10 +495,11 @@ class ring_core
   }
 
  private:
-  // Both index helpers wrap with a compare, not `%`: ARMv6-M has no divide
-  // instruction, so `% Capacity` for a capacity that is not a power of two is
-  // a call to __aeabi_uidivmod on every access (#644). A power of two keeps
-  // the mask. `if constexpr`, not `?:`: a zero-capacity ring must not even
+  // The index helpers never use `%`: ARMv6-M has no divide instruction, so
+  // `% Capacity` for a capacity that is not a power of two is a call to
+  // __aeabi_uidivmod on every access (#644). `advance` and `physical_index`
+  // mask when Capacity is a power of two and compare otherwise; `retreat`
+  // always compares. `if constexpr`, not `?:`: a zero-capacity ring must not even
   // instantiate the arithmetic, or MSVC warns of a possible division by zero
   // (C4724).
   static constexpr bool power_of_two_capacity = Capacity != 0 && (Capacity & (Capacity - 1)) == 0;

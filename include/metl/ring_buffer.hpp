@@ -38,7 +38,8 @@ METL_DETAIL_ABI_BEGIN
 /// evicts the oldest element to make room. Not thread-safe.
 ///
 /// Shares its ring machinery with `metl::fixed_deque` via
-/// `detail::ring_core`; that base supplies front/back/at/operator[],
+/// `detail::ring_core`; that base supplies, and documents, front/back/at/operator[],
+/// size/empty/full, the iterators, as_spans,
 /// try_emplace_back/emplace_back/try_push_back/push_back, pop_front, clear, capacity,
 /// and the value-semantic copy/move operations.
 ///
@@ -83,8 +84,11 @@ class ring_buffer : public detail::ring_core<T, Capacity> {
   ///      refer to `front()` or into it: the oldest element is destroyed before the
   ///      new one is constructed. A move-constructible `T` is built first, so it
   ///      has no such restriction.
-  /// A zero-capacity buffer has no element to evict or return, so calling it
-  /// there is a compile error.
+  /// @note If moving the new element into place throws, or constructing it for a
+  ///       `T` that cannot move, the evicted element is gone and the new one is
+  ///       not added.
+  /// @note A zero-capacity buffer has no element to evict or return, so calling
+  ///       it there is a compile error.
   template <typename... Args>
   reference push_overwrite(Args&&... args) {
     static_assert(Capacity > 0,

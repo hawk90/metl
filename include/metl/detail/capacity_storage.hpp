@@ -11,7 +11,7 @@
 ///
 /// - When `Fields` is not empty (`Capacity > 0`), it is the first and only data
 ///   member of this base. A base sits at offset 0, so the container's layout is
-///   what it was with `Fields` as its first member.
+///   the same as with `Fields` as its first member.
 /// - When `Fields` is empty (`Capacity == 0`), there is no member at all, and
 ///   `storage()` returns a fresh `Fields`. The empty storage types answer
 ///   `nullptr` for every address. A zero-capacity container never dereferences
@@ -54,8 +54,8 @@ class capacity_storage : Base {
   // User-provided, and not `= default`: with a defaulted one, GCC 14 for
   // Cortex-M zero-filled the whole buffer with a memset call each time a
   // fixed_vector was constructed (+16 B of code in the invariant probe). A
-  // user-provided constructor leaves the buffer uninitialized, as the member
-  // it replaces was. Constant-initialized containers zero it themselves
+  // user-provided constructor leaves the buffer uninitialized, as a plain
+  // member would be. Constant-initialized containers zero it themselves
   // (zero_storage_for_constant_init).
 #if METL_DETAIL_LAZY_CONSTANT_INIT
   // NOLINTNEXTLINE(modernize-use-equals-default,hicpp-use-equals-default)

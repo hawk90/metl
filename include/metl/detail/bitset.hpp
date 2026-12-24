@@ -4,7 +4,7 @@
 /// @brief Packed fixed-size bit storage: the implementation behind
 /// `metl::bitset` (metl/bitset.hpp), where its contract is stated.
 ///
-/// `object_pool` (#503) and the unordered containers (#504) include it from
+/// `object_pool` (#503) and the unordered containers (#699) include it from
 /// here, without the public header. There is no public `metl::detail::bitset`
 /// API contract.
 

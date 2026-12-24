@@ -322,9 +322,8 @@ class fixed_string {
   /// terminator. A `char[N]` or `const char[N]`, string literals included, is
   /// read up to its first NUL and never past N, as `fnv1a_hash` reads it, so
   /// a lookup with an unterminated array key hashes and compares the same
-  /// characters. Without these overloads a literal converted through the
-  /// constructor, which asserts when the literal is longer than Capacity:
-  /// `s == "too long"` aborted instead of returning false.
+  /// characters. Text longer than Capacity compares unequal: nothing is
+  /// converted, so nothing asserts.
   /// @pre A pointer `text` is not null and is NUL-terminated.
   /// @{
   template <typename Text, typename = std::enable_if_t<detail::is_c_text<Text>::value>>
