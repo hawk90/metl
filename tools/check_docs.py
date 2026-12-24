@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep the documentation's checkable claims checked.
 
-docs/COOKBOOK.md opens with "Every section links a compiled, CI-run example
+docs/COOKBOOK.md opens with "Every recipe links a compiled, CI-run example
 under examples/". That is a claim about CI. This script tests the parts of such
 claims that a machine can settle:
 

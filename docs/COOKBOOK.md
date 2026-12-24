@@ -60,6 +60,8 @@ Consequences:
   - **Adding one element at either end** of a sequence container leaves it
     unchanged, except that `push_overwrite` on a full ring may already have
     dropped the oldest element.
+  - **Adding a new key** to a map or set leaves it unchanged if the element's
+    constructor throws.
   - **Copy assignment** of any container leaves the elements copied so far.
   - **Shifting, assigning or adding several** elements in a sequence container
     (`insert`, `erase`, `assign`, `resize`, `swap`) can stop half-way: some
@@ -552,7 +554,8 @@ what DMA deposited and clean it before DMA transmits what you wrote. The
 operations are core- and MPU-specific; METL has no portable way to do them.
 Maintenance works by cache line, so give the ring the line size as its second
 argument, `spsc_byte_ring<512, 32>` on a Cortex-M7: then no line the storage
-covers also holds the ring's indices.
+covers also holds the ring's indices. While a transfer fills the region, do not
+call `commit_write` until it reports its count.
 
 If you are copying anyway and there is only one thread, `ring_buffer` is simpler
 and does not make you think about any of this.
