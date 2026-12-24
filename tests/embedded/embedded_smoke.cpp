@@ -205,8 +205,8 @@ static_assert(metl::fnv1a(static_cast<const unsigned char*>(nullptr), 0) ==
 
 // lock.hpp -- take the addresses so the Cortex-M PRIMASK inline asm is really
 // assembled for the target; a guarded instantiation covers the wrapper.
-[[maybe_unused]] const auto _irq_lock_ptr = &metl::irq_lock::lock;
-[[maybe_unused]] const auto _irq_unlock_ptr = &metl::irq_lock::unlock;
+[[gnu::used]] const auto _irq_lock_ptr = &metl::irq_lock::lock;
+[[gnu::used]] const auto _irq_unlock_ptr = &metl::irq_lock::unlock;
 [[maybe_unused]] metl::guarded<int, metl::irq_lock> _guarded_int;
 static_assert(sizeof(metl::guarded<int, metl::irq_lock>) == sizeof(int),
               "a stateless lock policy must cost nothing");
@@ -247,7 +247,7 @@ inline void _smoke_register_access_use() noexcept {
   metl::barrier_acquire();
   metl::barrier_release();
 }
-[[maybe_unused]] const auto _register_access_use_ptr = &_smoke_register_access_use;
+[[gnu::used]] const auto _register_access_use_ptr = &_smoke_register_access_use;
 
 // ring_buffer.hpp
 [[maybe_unused]] metl::ring_buffer<int, 4> _ring;
@@ -278,9 +278,9 @@ static_assert(sizeof(metl::storage_for<int>) >= sizeof(int), "type_traits.hpp st
 // wait.hpp -- take pointers so the freestanding build emits the bodies and the
 // inline asm is actually assembled for the target (a hint that fails to
 // assemble on Cortex-M would otherwise go unnoticed).
-[[maybe_unused]] const auto _cpu_relax_ptr = &metl::cpu_relax;
-[[maybe_unused]] const auto _wait_for_event_ptr = &metl::wait_for_event;
-[[maybe_unused]] const auto _send_event_ptr = &metl::send_event;
+[[gnu::used]] const auto _cpu_relax_ptr = &metl::cpu_relax;
+[[gnu::used]] const auto _wait_for_event_ptr = &metl::wait_for_event;
+[[gnu::used]] const auto _send_event_ptr = &metl::send_event;
 
 }  // namespace
 
