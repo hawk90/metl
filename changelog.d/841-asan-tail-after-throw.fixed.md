@@ -1,0 +1,1 @@
+- Under AddressSanitizer, `fixed_vector` poisons its unused tail again after an element's move throws in `emplace`, `erase` or `swap`, so an access past `size()` is still reported (#841).

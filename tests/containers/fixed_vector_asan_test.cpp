@@ -20,6 +20,7 @@
 #if METL_DETAIL_FIXED_VECTOR_ASAN
 
 #include <cstdint>
+#include <memory>
 
 #include <sanitizer/asan_interface.h>
 
@@ -88,10 +89,59 @@ void destructor_reenters() {
   CHECK_EQ(v.size(), 0u);
 }
 
+#if !METL_NO_EXCEPTIONS
+// #841: a move that throws leaves the tail poisoned. On the heap: ASan
+// unpoisons the whole stack at every throw, so a local vector shows nothing.
+struct throwing_move {
+  static inline int moves_left = -1;
+  std::int64_t value = 0;
+  explicit throwing_move(std::int64_t v) : value(v) {}
+  throwing_move(throwing_move&& other) : value(other.value) { step(); }
+  throwing_move& operator=(throwing_move&& other) {
+    step();
+    value = other.value;
+    return *this;
+  }
+  static void step() {
+    if (moves_left >= 0 && moves_left-- == 0) {
+      throw 1;
+    }
+  }
+};
+using throwing_vec = metl::fixed_vector<throwing_move, 8>;
+
+template <typename Operation>
+void tail_after_throw(Operation operation) {
+  const auto a = std::make_unique<throwing_vec>();
+  const auto b = std::make_unique<throwing_vec>();
+  for (std::int64_t i = 0; i < 4; ++i) {
+    a->emplace_back(i);
+  }
+  b->emplace_back(9);
+  throwing_move::moves_left = 0;
+  bool threw = false;
+  try {
+    operation(*a, *b);
+  } catch (int) {
+    threw = true;
+  }
+  throwing_move::moves_left = -1;
+  CHECK(threw);
+  CHECK(__asan_address_is_poisoned(a->data() + a->size()) != 0);
+  CHECK(__asan_address_is_poisoned(b->data() + b->size()) != 0);
+}
+#endif
+
 }  // namespace
 
 int main() {
   destructor_reenters();
+#if !METL_NO_EXCEPTIONS
+  tail_after_throw([](throwing_vec& a, throwing_vec&) { a.emplace(a.begin(), 7); });
+  tail_after_throw([](throwing_vec& a, throwing_vec&) { a.erase(a.begin()); });
+  tail_after_throw([](throwing_vec& a, throwing_vec&) { a.erase(a.begin(), a.begin() + 2); });
+  tail_after_throw([](throwing_vec& a, throwing_vec& b) { a.swap(b); });
+#endif
 
   vec v;
   v.push_back(10);
