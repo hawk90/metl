@@ -1,7 +1,6 @@
 // EXPECT-ERROR: a METL container or vocabulary type holds objects
 //
-// A pool of references has nothing to construct. It used to stop the build with errors from inside the header
-// and no assertion; the class now refuses it as its first statement.
+// A pool of references has nothing to construct.
 
 #include <cstdint>
 

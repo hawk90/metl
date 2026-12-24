@@ -73,9 +73,8 @@ static_assert(sizeof(metl::atomic_handle<handle>) == sizeof(handle),
               "the atomic cell must stay a single word");
 static_assert(metl::atomic_handle<handle>::is_always_lock_free, "instantiation implies lock-free");
 
-// Force codegen for every operation, so this is not merely a template-parse
-// check. Under -Os an unused inline function would vanish; taking its address
-// keeps it.
+// Generates code for every operation. The exported function below calls this, so
+// -Os cannot drop it.
 void exercise() noexcept {
   (void)g_queue.try_push(1u);
   std::uint32_t popped = 0;

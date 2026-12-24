@@ -4,7 +4,7 @@
 /// @brief Packed fixed-size bit storage: the implementation behind
 /// `metl::bitset` (metl/bitset.hpp), where its contract is stated.
 ///
-/// `object_pool` (#503) and the unordered containers (#504) include it from
+/// `object_pool` (#503) and the unordered containers (#699) include it from
 /// here, without the public header. There is no public `metl::detail::bitset`
 /// API contract.
 
@@ -85,7 +85,6 @@ class bitset {
     return N;
   }
 
-  /// The lowest set bit at or above `from`, or N if there is none.
   METL_NODISCARD constexpr size_type find_next_set(size_type from) const noexcept {
     if (from >= N) {
       return N;
@@ -115,7 +114,6 @@ class bitset {
     return N;
   }
 
-  /// Bit `i` moves to `i + count`; bits shifted past `N - 1` are lost.
   constexpr bitset& operator<<=(size_type count) noexcept {
     if (count >= N) {
       reset();
@@ -137,7 +135,6 @@ class bitset {
     return *this;
   }
 
-  /// Bit `i` moves to `i - count`; bits shifted below 0 are lost.
   constexpr bitset& operator>>=(size_type count) noexcept {
     if (count >= N) {
       reset();

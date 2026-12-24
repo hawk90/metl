@@ -11,11 +11,7 @@
 
 #include "metl_check.hpp"
 
-// Includes mpmc_queue, which static_asserts on a lock-free single-word CAS. That
-// is why this file carries `// qemu: needs-cas` above -- a Cortex-M0 has no
-// CAS, so failing to build there is the correct outcome and is declared rather
-// than tolerated. The guarded
-// cases live in sync/guarded_regressions_test.cpp so that they run there.
+// The guarded cases, which need no CAS, are in sync/guarded_regressions_test.cpp.
 #include "metl/mpmc_queue.hpp"
 
 #include <cstddef>
@@ -24,10 +20,7 @@
 
 namespace {
 
-/// A type with NO default constructor. `mpmc_queue`'s destructor used to
-/// drain through `try_pop`, which needed a `T discarded;` to pop into, so this
-/// type would not compile inside `mpmc_queue` at all. `spsc_queue` never had the
-/// requirement, and no static_assert stated it.
+/// A type with NO default constructor, which mpmc_queue must not require.
 struct no_default {
   int value;
   explicit no_default(int v) noexcept : value(v) {}
@@ -60,7 +53,6 @@ int counted::live = 0;
 int main() {
   // ---------------------------------------------------------------------
   // mpmc_queue must not require a default-constructible T.
-  // Before the fix this block did not compile.
   // ---------------------------------------------------------------------
   {
     metl::mpmc_queue<no_default, 4> queue;
@@ -102,13 +94,8 @@ int main() {
   CHECK_EQ(counted::live, 0);
 
   // ---------------------------------------------------------------------
-  // size_approx / full must not lie.
-  //
-  // The wrap case that motivated this fix needs 2^size_t operations and
-  // cannot be reached in a test -- the change makes the arithmetic
-  // identical to spsc_queue's, which is the reference. What IS testable is
-  // that the ordinary path still answers correctly, so a future "fix" that
-  // reintroduces a comparison has something to fail.
+  // size_approx and full on the ordinary path. The index wrap is checked in
+  // index_distance_test.cpp.
   // ---------------------------------------------------------------------
   {
     metl::mpmc_queue<int, 4> queue;

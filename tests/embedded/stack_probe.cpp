@@ -63,13 +63,9 @@ namespace {
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 
-/// Capacities a real caller would pick. See note 2 above: too small and the
-/// defect this gate exists to catch hides inside register spilling.
 constexpr std::size_t kTable = 256;
 constexpr std::size_t kSeq = 256;
 
-// Static storage, deliberately. See note 1: a local container is the caller's
-// frame, not METL's, and it would drown out everything measured here.
 metl::static_unordered_map<u32, u64, kTable> g_map;
 metl::static_unordered_set<u32, kTable> g_set;
 metl::flat_map<u32, u64, kTable> g_flat_map;
@@ -207,8 +203,7 @@ __attribute__((noinline)) void churn_bytes() noexcept {
 
 }  // namespace
 
-/// Named so a reader of the .su file can see every operation is reached. Not
-/// `main`: this TU is compiled, never linked.
+/// Runs every operation. qemu_stack_main.cpp calls it.
 extern "C" void metl_stack_probe_drive(void) {
   churn_map();
   churn_set();

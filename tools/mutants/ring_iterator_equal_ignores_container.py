@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# detail::ring_iterator (#780)
 MUTANT = {
     "name": "ring_iterator_equal_ignores_container",
     "file": "include/metl/detail/ring_core.hpp",

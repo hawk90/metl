@@ -11,7 +11,7 @@
 /// Chains rather than open addressing, because erasing from a chain leaves
 /// nothing behind: there are no tombstones, so no insert ever has to rebuild the
 /// table (#699). Links are slot numbers in the smallest type that fits, not
-/// pointers, so a chain costs one or two bytes per element.
+/// pointers, so a link costs one or two bytes up to 65535 slots.
 
 #include "metl/attributes.hpp"
 #include "metl/bit.hpp"

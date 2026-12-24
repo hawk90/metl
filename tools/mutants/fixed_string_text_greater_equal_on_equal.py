@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fixed_string, text on the left (#776)
 MUTANT = {
     "name": "fixed_string_text_greater_equal_on_equal",
     "file": "include/metl/fixed_string.hpp",

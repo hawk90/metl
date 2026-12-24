@@ -10,8 +10,6 @@
 ///   | `erase_if` | wait-free, bounded by `Capacity`, the predicate and `Compare` |
 ///   | `clear`, destructor | wait-free, bounded by `size()` |
 ///   | `swap` | wait-free, bounded by the larger `size()` |
-///
-/// The class comment states the bound on `push` and `pop`.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -54,16 +52,17 @@ METL_DETAIL_ABI_BEGIN
 /// insertions. If you need a tiebreak, put it in the element and in @c Compare.
 ///
 /// @par Reference invalidation
-/// `push`/`emplace` and `pop` sift the heap and may move any element, so every
-/// reference, including one from `top()`, is invalid after either. `clear`
-/// invalidates all.
+/// `push`/`emplace`, `pop` and `erase_if` may move any element, so every
+/// reference, including one from `top()`, is invalid after any of them. `clear`
+/// and `swap` invalidate all.
 ///
 /// @par Exceptions
 /// With exceptions enabled, if the comparator, an element move or `erase_if`'s
 /// predicate throws during `push`, `emplace`, their `try_` forms, `pop` or
 /// `erase_if`, the heap order can no longer be trusted, so the queue is cleared
 /// before the exception propagates: it is empty, not out of order. A predicate
-/// that throws on the first element clears every element. This is the rule
+/// that throws on the first element clears every element. If constructing the
+/// new element throws, the queue is unchanged. This is the rule
 /// `flat_map` and `flat_set` follow. If an element move throws while the whole
 /// queue is moved, the source is cleared for the same reason.
 ///
@@ -106,8 +105,7 @@ class fixed_priority_queue {
   // Whether the comparator can throw. std::less / std::greater do not declare
   // their call operator noexcept, so detail::nothrow_binary_call looks through
   // them to the operator they apply: pop() on a queue of int -- or of any type
-  // whose `<` is noexcept -- keeps its noexcept (this replaced a
-  // scalar-only rule).
+  // whose `<` is noexcept -- keeps its noexcept.
   static constexpr bool comparator_cannot_throw = detail::nothrow_binary_call_v<Compare, const T&, const T&>;
   static constexpr bool swap_cannot_throw =
       std::is_nothrow_swappable_v<fixed_vector<T, Capacity>> && std::is_nothrow_swappable_v<Compare>;
@@ -233,8 +231,7 @@ class fixed_priority_queue {
   ///       deliberately O(Capacity) rather than O(log Capacity): a heap has no
   ///       ordering to search by, so finding the victims is a full scan either way.
   ///       Still bounded at compile time, so I3 holds. Compacting first and
-  ///       re-heapifying by Floyd's method keeps it O(n) moves rather than
-  ///       n sift-downs.
+  ///       re-heapifying by Floyd's method keeps it O(n) moves.
   /// @warning @p pred must not modify the queue.
   template <typename Pred>
   size_type erase_if(Pred pred) {
@@ -376,8 +373,8 @@ class fixed_priority_queue {
     }
   }
 
-  /// Floyd's build-heap: sift down every internal node, deepest first. O(n), where
-  /// n sift-downs from the top would be O(n log n).
+  /// Floyd's build-heap: sift down every internal node, deepest first. O(n);
+  /// pushing the n elements one by one would be O(n log n).
   void heapify() {
     size_type index = elements().size() / 2;
     while (index > 0) {

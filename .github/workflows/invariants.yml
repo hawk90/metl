@@ -188,8 +188,7 @@ jobs:
           fi
           echo "canary correctly rejected; the audit can fail"
 
-      # Code-size ratchet. This replaces an "(informational)" size print, which
-      # is the same shape as bench-smoke: a step that can only pass.
+      # Code-size ratchet.
       #
       # Size is the performance-ish number that CAN be gated here. A wall-clock
       # threshold was rejected because "a threshold on a shared runner
@@ -198,28 +197,13 @@ jobs:
       # source and the toolchain. On a Cortex-M an unnoticed kilobyte matters
       # more than a percentage of throughput on a shared x86 runner anyway.
       #
-      # The budgets are measured by THIS job and written down afterwards, never
-      # taken from a local figure -- there is no ARM toolchain on the dev
-      # machine, and even where a local one exists it has disagreed with CI
-      # three times running. Same two-step as the clang-tidy ratchet.
-      #
-      # The numbers themselves are in tools/check_size.py and deliberately not
-      # repeated here. They used to be, and when #66 raised them this comment
-      # kept the old ones -- so the repository stated two answers to "what is the
-      # Cortex-M0 budget" and the one a reader met first was wrong. check_docs.py
-      # rule D5 now fails the build on any restatement, this one included.
-      #
-      # A budget can only go DOWN. If a toolchain bump moves these, re-measure
-      # with --report and say so in the commit; do not pad.
+      # The numbers and the rule for moving them are in tools/check_size.py;
+      # check_docs.py rule D5 fails the build on any copy of a number. After a
+      # toolchain bump, re-measure with --report and say so in the commit
+      # message; do not pad.
       - name: Probe code-size ratchet must still bite (canary)
         run: tools/check_size.py --self-test
 
-      # Gates .text AND .rodata now. .rodata had been measured and printed by
-      # this very step since it was written, and compared against nothing --
-      # the "step that can only pass" shape, inside the tool whose header
-      # argues against it. It is not idle space either: #28 made CRC's nibble
-      # table the default, which is a deliberate trade of .rodata for speed,
-      # and a repository that gates one and not the other calls that trade free.
       - name: Probe code size (.text and .rodata) against its budgets
         run: |
           tools/check_size.py \
@@ -249,37 +233,14 @@ jobs:
       - name: Stack ratchet must still bite (canary)
         run: tools/check_stack.py --self-test
 
-      # Enforcing since #80. The budgets came from this job's own --report
-      # output on #79 (run 32583708742) and never from a local figure — the same
-      # two-step check_size.py used, for the same reason: there is no ARM
-      # toolchain on the development machine and local numbers have disagreed
-      # with CI repeatedly.
-      #
-      # The numbers themselves live in tools/check_stack.py and are deliberately
-      # not repeated here; that is the mistake #76 fixed for the size budgets.
       - name: Probe stack depth against its budget
         run: |
           tools/check_stack.py \
             --su-dir . \
             --cpu ${{ matrix.cpu }}
 
-      # Static RAM, the last unmeasured corner of the memory question. #77 pins
-      # `sizeof` per container with static_assert and #79 measures the stack;
-      # neither can see a hidden static inside a header, a function-local static
-      # and its guard variable, or a table that moved from .rodata into .data.
-      #
-      # No new artifact: stack_probe.o was compiled two steps up, and that probe
-      # already holds realistic-capacity containers in STATIC storage -- which is
-      # exactly what a .bss ratchet needs. No probe was thought suitable for a
-      # .bss ratchet, and that stopped being true when #79 landed.
-      #
-      # ENFORCING. The budgets came from this job's own --report output earlier
-      # in this PR (run 32613760217), never from a local figure -- the numbers
-      # themselves live in tools/check_size.py and are deliberately not repeated
-      # here, which is the mistake #76 fixed for the size budgets.
-      #
-      # Since #405 the sections are classified by ELF type and flags, not by
-      # name, and the ratchet covers thread-local storage as well.
+      # stack_probe.o was compiled above; its realistic-capacity containers are in
+      # static storage, which is what a .bss ratchet needs.
       - name: Probe static RAM (.bss + .data + TLS) against its budget
         run: |
           tools/check_size.py \
@@ -326,8 +287,8 @@ jobs:
       - name: Measurement record in the job summary
         run: tools/check_size.py --summary "$METL_MEASUREMENTS" >> "$GITHUB_STEP_SUMMARY"
 
-      # The same record against the latest release's (#409), so a change too
-      # small for a budget's tolerance still shows. A report, not a gate: the
+      # The same record against the latest release's (#409), so a change in the
+      # stack figures below their tolerance still shows. A report, not a gate: the
       # budgets above are the gate. A release from before #405 has no record,
       # and the summary says so instead of failing.
       - name: Compare with the latest release's measurements

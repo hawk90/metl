@@ -4,9 +4,9 @@
 // apart. All four are allocation-free; the difference is OWNERSHIP and SIZE.
 //
 //   function_ref<Sig>          non-owning, 2 words. For a PARAMETER.
-//   delegate<Sig>              non-owning, 2 words. Binds a member function with
-//                              zero indirection: the method is a template
-//                              parameter, so there is no stored pointer-to-member.
+//   delegate<Sig>              non-owning, 2 words. Binds a member function as a
+//                              template parameter: a call is one indirect jump,
+//                              and no pointer-to-member is stored.
 //   fixed_function<Sig, N>     OWNING, N bytes inline. For a member that must
 //                              outlive the caller's expression.
 //   event_dispatcher<Sig, N>   a fixed list of delegates, dispatched together.
@@ -62,7 +62,7 @@ int doubled(int value) noexcept {
 }
 
 // ---------------------------------------------------------------------------
-// delegate: a member function, bound with no indirection
+// delegate: a member function, bound as a template parameter
 // ---------------------------------------------------------------------------
 
 class thermostat {

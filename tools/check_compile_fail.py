@@ -7,11 +7,8 @@ trivially copyable type". For a template library those messages ARE the error
 handling: they are what a caller meets when they misuse the API, and the only
 thing between a misuse and forty lines of instantiation backtrace.
 
-Not one of them was verified to fire.
-
-How many there are is counted, not stated -- see MAX_UNCOVERED below for what
-that cost the first time it was written down as prose, and run this script for
-the current figures.
+How many there are is counted, not stated: run this script for the current
+figures.
 
 A `static_assert` whose condition is accidentally always true is invisible. It
 compiles, it never complains, and the contract quietly stops being enforced --
@@ -69,18 +66,8 @@ WARNS_ON = re.compile(r"^//\s*WARNS-ON:\s*(\w+)\s*$", re.M)
 GUARD = "METL_COMPILE_FAIL"
 
 # ---------------------------------------------------------------------------
-# The census, and why the number is here rather than in prose.
-#
-# This file used to open with "the public headers carry 17 user-facing
-# static_asserts". Counted mechanically there are 94 occurrences carrying 72
-# distinct messages, so the 8 cases below covered a twelfth of the surface where
-# the sentence implied about half. Nobody typed a wrong number on purpose: the
-# figure was true when written, it is DERIVED from the headers, and headers kept
-# arriving. A denominator that only a human can reproduce is not a denominator,
-# which is the lesson fuzz coverage already taught -- read the
-# denominator, not the percentage.
-#
-# So it is counted, and the count is RATCHETED on the gap rather than the total:
+# The census: counted, because the figure is DERIVED from the headers and moves
+# with them, and RATCHETED on the gap rather than the total:
 # UNCOVERED may go down and never up. Adding a static_assert together with a
 # case that pins it changes nothing and passes silently; adding one without a
 # case fails, which is exactly the defect -- a compile-time contract shipping

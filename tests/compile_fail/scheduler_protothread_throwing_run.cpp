@@ -1,7 +1,7 @@
 // EXPECT-ERROR: a protothread's run() must be noexcept
 //
 // The scheduler calls run() from a noexcept poll, so a run() that throws
-// terminates the program. It used to compile anyway (#164).
+// would terminate the program (#164).
 
 #include <metl/coro/protothread.hpp>
 #include <metl/coro/scheduler.hpp>

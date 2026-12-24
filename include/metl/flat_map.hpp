@@ -8,8 +8,9 @@
 ///   | `find`, `find_value`, `contains` | wait-free, `floor(log2(Capacity)) + 2` comparisons |
 ///   | `lower_bound`, `upper_bound` | wait-free, `floor(log2(Capacity)) + 1` comparisons |
 ///   | `equal_range` | wait-free, `2 * floor(log2(Capacity)) + 2` comparisons |
-///   | `try_emplace`, `emplace`, `insert_or_assign`, `erase` | wait-free, bounded by `Capacity` moves |
-///   | `erase(iterator)` | wait-free, bounded by `Capacity` moves |
+///   | `try_emplace`, `emplace` | wait-free, bounded by `Capacity + 1` moves |
+///   | `try_insert_or_assign`, `insert_or_assign` | wait-free, bounded by `Capacity + 1` moves |
+///   | `erase`, `erase(iterator)` | wait-free, bounded by `Capacity` moves |
 ///   | `erase_if` | wait-free, bounded by `Capacity` erases, each bounded by `Capacity` moves |
 ///   | `clear`, iteration, destructor | wait-free, bounded by `size()` |
 ///   | copy and move (construct and assign) | wait-free, `size()` copies or moves, no comparisons |
@@ -23,8 +24,8 @@
 /// whether the position it landed on actually holds the key. `equal_range` is a
 /// `lower_bound` followed by an `upper_bound` searched from that position, so it
 /// pays the binary search twice. `tests/containers/operation_count_test.cpp`
-/// counts `find`'s comparisons and holds them to the first row; the other rows
-/// are measured the same way but not gated.
+/// counts `find`'s comparisons and holds them to the first row; it covers no
+/// other row.
 ///
 /// Two things this header does not bound, and cannot: `Compare` must itself be
 /// bounded -- a comparator that loops on the key makes every operation above
@@ -87,6 +88,12 @@ METL_DETAIL_ABI_BEGIN
 /// find a destroyed element, and erasing can destroy one twice or stop at
 /// METL_HARDEN (#820). A `T` whose move leaves the source with nothing to do is
 /// not affected, so a mapped handle may erase itself in its destructor.
+///
+/// @par Exceptions
+/// If moving an element throws while an insert or `erase` moves elements inside
+/// the array, the map is left empty, as its order is broken. That includes
+/// moving a new element into its slot at the end. A throw before those moves
+/// changes nothing.
 ///
 /// @tparam Key Key type used for ordering and lookup.
 /// @tparam T Mapped value type.
@@ -171,7 +178,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
                           const flat_map&,
                           0> other)
       : flat_map(other.comp_size_.functor()) {
-    // `other` is sorted and unique: append, comparing nothing (#644).
     append_copies_from(other);
   }
 
@@ -180,6 +186,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @note The comparator is copied, not moved, so @p other keeps a working one and
   ///       stays usable (#691); a move-only comparator is moved. Every pointer into
   ///       @p other is invalidated.
+  /// @note If moving an element throws, @p other keeps all its keys; the values
+  ///       moved by then are in their moved-from state.
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   flat_map(detail::gated_param<std::is_move_constructible_v<value_type> &&
@@ -209,7 +217,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     clear();
     comp_size_.functor() = other.comp_size_.functor();
-    // `other` is sorted and unique: append, comparing nothing (#644).
     append_copies_from(other);
     return *this;
   }
@@ -217,7 +224,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The comparator is copied, not moved, as in the move constructor (#691).
-  ///       Every pointer into @p other is invalidated.
+  ///       Every pointer into @p other is invalidated. A throwing move has the same
+  ///       effect on @p other as in the move constructor.
   flat_map& operator=(detail::gated_param<
                       std::is_move_constructible_v<value_type> && detail::functor_move_assignable_v<Compare>,
                       flat_map&&,
@@ -229,9 +237,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     clear();
     comp_size_.functor() = detail::functor_move_assign_source(other.comp_size_.functor());
-    // `other` is already sorted and unique, so its elements are appended in
-    // order: no comparison runs, which is what makes the noexcept above true
-    // for a comparator that can throw.
     append_sorted_from(other);
     other.clear();
     return *this;
@@ -478,6 +483,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @return @c {iterator to the new element, true}; @c {iterator to the element with
   ///         that key, false} if the key is present; @c {end(), false} if the map is full.
   ///         A present key is checked first, so a full map still finds it.
+  /// @note If nothing is inserted, @p value is not moved from; an rvalue key of
+  ///       another type may be, as it is converted first.
   template <typename K,
             typename V,
             typename = std::enable_if_t<std::is_constructible_v<key_type, K&&> &&
@@ -506,7 +513,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   /// @brief Insert @p key/@p value if @p key is absent.
   /// @return @c {iterator to the new element, true}, or @c {iterator to the element with that
   ///         key, false} if the key is present; the value is not assigned then.
-  /// @pre A new key fits; a full map asserts. Use @c try_emplace to handle a full map.
+  /// @pre A new key fits; a full map aborts, at every hardening level. Use @c try_emplace otherwise.
   template <typename K,
             typename V,
             typename = std::enable_if_t<std::is_constructible_v<key_type, K&&> &&
@@ -524,11 +531,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   template <typename K, typename V>
   METL_NODISCARD std::pair<iterator, bool> try_insert_or_assign(K&& key, V&& value) {
     if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
-      // Convert first, so the position, the duplicate check and the stored
-      // key all come from the same value; a narrowing conversion would
-      // otherwise store a key that does not belong where the argument put it.
-      // Direct-initialised, not cast, so a consumer still gets the conversion
-      // warning a narrowing key deserves.
       key_type converted(std::forward<K>(key));
       return try_insert_or_assign(static_cast<key_type&&>(converted), std::forward<V>(value));
     } else {
@@ -547,7 +549,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
   /// @brief Assign @p value to an existing @p key, or insert the pair if absent.
   /// @return Reference to the assigned-to or newly inserted element.
-  /// @pre A new key fits; a full map asserts. Use @c try_insert_or_assign otherwise.
+  /// @pre A new key fits; a full map aborts, at every hardening level. Use @c try_insert_or_assign otherwise.
   template <typename K, typename V>
   reference insert_or_assign(K&& key, V&& value) {
     const std::pair<iterator, bool> result =
@@ -577,9 +579,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   ///         but may name a later element; @c metl::erase_if handles that.
   /// @pre @p pos is a dereferenceable iterator into this map; anything else
   ///      aborts, at every hardening level.
-  /// @note Takes precedence over `erase(key)` for an iterator argument. Before
-  ///       this overload existed, `erase(begin())` on a map whose key converts
-  ///       from a pointer, such as `bool`, erased by the converted key (#313).
+  /// @note Takes precedence over `erase(key)` for an iterator argument, also when
+  ///       the key converts from a pointer, as `bool` does (#313).
   iterator erase(const_iterator pos) noexcept(relocate_cannot_throw) {
     return erase_position(pos.operator->());
   }
@@ -652,7 +653,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       flat_map& shorter = (comp_size_.value < other.comp_size_.value) ? *this : other;
       flat_map& longer = (comp_size_.value < other.comp_size_.value) ? other : *this;
       // Counted into `shorter` as each one exists, so a throw leaves each
-      // owning exactly the elements it holds for the clear below.
+      // owning exactly the elements it holds for swap's handler to destroy.
       for (size_type i = common; i < longer.comp_size_.value; ++i) {
         ::new (shorter.slot_address(i)) value_type(static_cast<value_type&&>(longer.data()[i]));
         ++shorter.comp_size_.value;
@@ -667,7 +668,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // Exchanges the first `common` elements of the two maps by relocating each
   // pair through a local: a const key cannot be swapped in place. A throw can
   // leave one slot dead in either array; the handler destroys every live
-  // element of both and empties them, so swap's own clear finds nothing left.
+  // element of both and empties them, so swap's own handler finds nothing left.
   void swap_common_elements(flat_map& other, size_type common) noexcept(swap_cannot_throw) {
     if constexpr (swap_cannot_throw) {
       for (size_type i = 0; i < common; ++i) {
@@ -715,8 +716,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     }
   }
 
-  // Moves every element of `other` (sorted, unique) onto the end of this empty
-  // container, in order.
   // Copies a sorted, unique map's elements in order. `size()` counts each one
   // as it is built, so a throwing copy leaves the ones before it to the
   // destructor.
@@ -726,6 +725,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
       ++comp_size_.value;
     }
   }
+
+  // Moves the elements of `other` into this empty container, in order.
   void append_sorted_from(flat_map& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
     for (auto& item : other) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(item));
@@ -879,11 +880,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 #endif
   }
 
-  // The index of a dereferenceable iterator, checked: an iterator from another
-  // container, or end(), would make erase_at move and destroy outside the
-  // elements. Compared as addresses, as object_pool::index_of does, since
-  // comparing unrelated pointers is unspecified.
-  // A throwing move empties the container, as in insert_shifting.
   iterator erase_position(const value_type* pos) noexcept(relocate_cannot_throw) {
     const size_type index = position_index(pos);
     erase_at(index);
@@ -891,6 +887,10 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return iterator(data() + (index < comp_size_.value ? index : comp_size_.value));
   }
 
+  // The index of a dereferenceable iterator, checked: an iterator from another
+  // container, or end(), would make erase_at move and destroy outside the
+  // elements. Compared as addresses, as object_pool::index_of does, since
+  // comparing unrelated pointers is unspecified.
   size_type position_index(const value_type* pos) const noexcept {
     const std::uintptr_t offset =
         reinterpret_cast<std::uintptr_t>(pos) - reinterpret_cast<std::uintptr_t>(data());
@@ -901,8 +901,6 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     return static_cast<size_type>(offset / sizeof(value_type));
   }
 
-  // clear() does not relocate first, as this does, so there a destructor may
-  // erase but not insert; its doc says so.
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
     detail::erase_relocating<value_type>(storage_, comp_size_.value, index);
   }
@@ -912,7 +910,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   // (the reasoning is in detail/array_storage.hpp).
   // array_storage::data() goes through a reinterpret_cast, which is never
   // constant-evaluable, so nothing that reaches it is constexpr. The constructor
-  // is, and it does not touch the storage.
+  // is, as it never calls data().
   // At Capacity 0 this is an empty type that answers nullptr for every slot.
   // It still takes a byte as a member: `value_type` is nested here, so no base
   // list can name it (#696).
@@ -924,8 +922,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
 /// @brief Swaps the contents of two flat_maps of the same type, capacity and comparator.
 /// Declared only when the elements are move constructible and the comparator is
-/// swappable, as member swap needs; otherwise `using std::swap; swap(a, b)`
-/// still finds std::swap, which moves both whole containers.
+/// swappable, as member swap needs.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <typename Key,
           typename T,
           std::size_t N,
@@ -949,9 +948,6 @@ inline void swap(flat_map<Key, T, N, Compare>& a,
 // hold them in opposite sequences; a lexicographic comparison of the two would
 // report a difference that says something about the comparators rather than
 // about the contents.
-//
-// value_type is a plain aggregate with no operator== of its own, so the fields
-// are compared directly here rather than through the element type.
 // ---------------------------------------------------------------------------
 
 /// @brief True when both maps hold the same entries in the same order.

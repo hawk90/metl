@@ -6,9 +6,9 @@
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
 ///   | `push_back`, `pop_back`, `emplace_back`, their `try_` forms, `back`, indexing | wait-free, bounded |
-///   | one-element `insert`/`emplace`/`try_insert`/`try_emplace`, `erase(pos)` | wait-free, `size()` moves |
-///   | `insert(pos, n, v)`, range `insert`, and their `try_insert` forms | wait-free, `n * size()` moves |
-///   | `erase(first, last)` | wait-free, bounded by `size()` moves |
+///   | one-element `insert`/`emplace` and their `try_` forms | wait-free, at most `size() + 2` moves |
+///   | inserting `n` elements, `insert` or `try_insert` | wait-free, at most `n * (size() + 2)` moves |
+///   | `erase(pos)`, `erase(first, last)` | wait-free, bounded by `size()` moves |
 ///   | `erase_if` | wait-free, `size()` calls of the predicate and at most `size()` moves |
 ///   | `clear`, copy, destructor | wait-free, bounded by `size()` |
 ///   | `resize`, `try_resize`, `assign`, `try_assign` | wait-free, bounded by `size()` + `n` |
@@ -16,13 +16,8 @@
 ///
 /// Appending and removing at the end are one construction or destruction plus an
 /// index update; they do not depend on `size()`. Inserting or erasing in the middle
-/// shifts the tail, so one element costs `size()` moves of `T` -- at most `Capacity`;
+/// shifts the tail, so one element costs at most `Capacity + 1` moves of `T`;
 /// inserting `n` elements shifts the tail `n` times.
-///
-/// This is `O(n)` with a compile-time-known `n`, which docs/SCOPE.md section 1
-/// accepts and distinguishes from `O(1) amortized` with a reallocation cliff. There
-/// is no reallocation here: the capacity is fixed and an overflowing `push_back`
-/// asserts, while `try_push_back` returns false.
 ///
 /// Single-threaded: this type does not synchronise.
 
@@ -110,6 +105,11 @@ inline constexpr bool is_reverse_iterator_over_pointer_v = is_reverse_iterator_o
 /// shrinking `resize` invalidate the elements they remove and `end()`, and
 /// `clear` and `assign` invalidate all. `swap` exchanges values in place: an iterator keeps
 /// its position, and positions past the new size are invalid.
+///
+/// @par Exceptions
+/// If an element's move or `erase_if`'s predicate throws while elements are being
+/// shifted, the vector stays valid and nothing leaks, but some elements may be
+/// moved-from and the size may have changed.
 ///
 /// @tparam T Element type.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
@@ -413,11 +413,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Inserts `value` (by move) before `pos` if there is room.
   /// @return true on success; false if the container is full (contents unchanged;
   ///         `value` is not moved from).
-  /// @note Spelled `std::move` rather than this file's usual `static_cast<T&&>`
-  ///       (which is the same thing) because clang-tidy's
-  ///       `cppcoreguidelines-rvalue-reference-param-not-moved` only recognises the
-  ///       named form, and a new entry in the analysis budget for a cast style is
-  ///       not worth spending. `spsc_queue`/`mpmc_queue` already spell it this way.
+  // `std::move`, not `static_cast<T&&>`: clang-tidy's rvalue-reference-param-not-moved
+  // recognises only the named form.
   METL_NODISCARD bool try_insert(const_iterator pos, T&& value) { return try_emplace(pos, std::move(value)); }
 
   /// Constructs an element in place before `pos` if there is room.
@@ -447,6 +444,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Inserts the elements in [first, last) before `pos` if they all fit.
   /// @return true on success, including an empty range; false if they do not fit
   ///         (contents unchanged).
+  /// @pre [first, last) is not a range of this vector, as for
+  ///      `insert(pos, first, last)`.
   /// @note Forward iterators only. "Contents unchanged on failure" requires knowing
   ///       the length before writing anything, and a single-pass input iterator
   ///       cannot be measured without consuming it. Use the asserting `insert`, or
@@ -529,10 +528,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Inserts the elements in [first, last) before `pos`.
   /// @pre `pos` in [begin(), end()] and the range fits in the remaining capacity.
-  /// @pre [first, last) is not a range of this vector -- it is shifted or
-  ///      cleared before it is read (std::vector has the same precondition).
+  /// @pre [first, last) is not a range of this vector -- it is shifted before
+  ///      it is read (std::vector has the same precondition).
   ///      Checked: a range of this vector's own pointers or reverse iterators
-  ///      asserts instead of silently copying moved-from or destroyed elements.
+  ///      asserts instead of silently copying moved-from elements.
   ///      Copy it out first.
   /// @pre A destructor run by the insert does not remove elements from this vector.
   ///      The elements go in one at a time, and a `T` without a move constructor
@@ -544,7 +543,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     METL_ASSERT(!aliases_own_storage(first, last));
     const size_type index = static_cast<size_type>(pos - begin());
     iterator out = begin() + index;
-    // Generic forward-iterator path: insert one-by-one.
     size_type offset = 0;
     for (It it = first; it != last; ++it) {
       emplace(begin() + index + offset, *it);
@@ -628,6 +626,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Replaces the contents with the elements in [first, last) if they fit.
   /// @return true on success; false if the range does not fit (contents unchanged).
+  /// @pre [first, last) is not a range of this vector, as for
+  ///      `insert(pos, first, last)`.
   /// @note Forward iterators only, for the reason given on `try_insert`.
   template <typename It, typename = std::enable_if_t<!std::is_integral_v<It>>>
   METL_NODISCARD bool try_assign(It first, It last) {
@@ -686,11 +686,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Replaces the contents with the elements in [first, last).
   /// @pre The range fits within `Capacity`; asserts otherwise.
-  /// @pre [first, last) is not a range of this vector -- it is shifted or
-  ///      cleared before it is read (std::vector has the same precondition).
-  ///      Checked: a range of this vector's own pointers or reverse iterators
-  ///      asserts instead of silently copying moved-from or destroyed elements.
-  ///      Copy it out first.
+  /// @pre [first, last) is not a range of this vector -- it is cleared before
+  ///      it is read. Checked as for `insert(pos, first, last)`.
   template <typename It, typename = std::enable_if_t<!std::is_integral_v<It>>>
   void assign(It first, It last) {
     METL_HARDEN(!aliases_own_storage(first, last));
@@ -701,7 +698,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
   }
 
-  /// Swaps contents with `other` element-wise (no pointer swap; capacity is fixed).
+  /// Swaps contents with `other` element by element: the elements both hold are
+  /// swapped in place, and the longer one's remaining elements are moved across.
+  /// @note If an element's move or swap throws, both stay valid, holding
+  ///       elements of either, and nothing leaks.
   void swap(fixed_vector& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
                                           std::is_nothrow_move_assignable_v<T> &&
                                           std::is_nothrow_swappable_v<T>) {
@@ -727,7 +727,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
       // Move the tail across one element at a time, counting each into
       // `shorter.size_` as soon as it exists. A throwing move then leaves each
       // vector owning exactly the objects it holds; counting only after the
-      // loop leaked every element moved before the throw.
+      // loop would leak every element moved before the throw.
       for (size_type i = old_shorter; i < longer.size_; ++i) {
         ::new (static_cast<void*>(shorter.slot_(i))) T(static_cast<T&&>(longer.data()[i]));
         ++shorter.size_;
@@ -772,11 +772,11 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   }
 
   // Whether [first, last) starts inside this vector's storage -- the self-range
-  // that insert and assign cannot read correctly. Only pointer iterators (this
-  // vector's own iterator type) and reverse iterators over them can point here;
-  // any other iterator type cannot, and answers false. Compared as integers,
-  // like object_pool::index_of, because relational `<` on pointers that may not
-  // share an array is unspecified.
+  // that insert and assign cannot read correctly. Recognises pointers (this
+  // vector's own iterator type) and reverse iterators over them. Another adaptor
+  // over them, such as std::move_iterator, is not detected and answers false.
+  // Compared as integers, like object_pool::index_of, because relational `<` on
+  // pointers that may not share an array is unspecified.
   template <typename It>
   METL_NODISCARD bool aliases_own_storage(It first, It last) const noexcept {
     if constexpr (std::is_pointer_v<It> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<It>>, T>) {

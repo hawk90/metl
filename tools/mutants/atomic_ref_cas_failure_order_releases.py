@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::atomic_ref (#367)
 MUTANT = {
     "name": "atomic_ref_cas_failure_order_releases",
     "file": "include/metl/atomic_ref.hpp",

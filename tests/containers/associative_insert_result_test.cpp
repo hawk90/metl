@@ -7,8 +7,7 @@
 //   untouched by try_emplace and emplace, assigned by try_insert_or_assign;
 // - a new key with no room: {end(), false}, nothing stored. A present key is
 //   still found when the container is full;
-// - emplace answers as try_emplace does for a new and a present key. On a
-//   flat container a present key used to trip an assertion;
+// - emplace answers as try_emplace does for a new and a present key;
 // - the iterator is right where the insert moves things: a flat insert in the
 //   middle shifts the tail;
 // - a converted key (a long into an int map) lands where the iterator says;

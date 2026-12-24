@@ -2,10 +2,7 @@
 """Break the library on purpose and require the gates to notice.
 
 WHY. Coverage says a line RAN. It does not say a test would notice if the line
-were wrong, and this repository had a live example: `flat_set::nth(i)` returning
-element `i+1` survived every ctest target. The line was covered. Nothing checked
-what it returned, until the fuzz harness's oracle was made runnable under ctest
-(replay_fuzz_flat_set) -- see the map below.
+were wrong.
 
 The repository already argues this everywhere else. Every checker under tools/
 carries a `--self-test` because "a gate that cannot fail is not a gate"; the
@@ -18,11 +15,6 @@ catches which class of defect. It is not what anyone would guess.
 
     flat_map::find -> neighbour        killed by unit tests, NOT by the fuzzer
                                        before #82 added a reference model
-    flat_set::nth(i) -> i+1            killed ONLY by the fuzz harness's oracle.
-                                       It survived every other ctest target, and
-                                       was unreachable from here at all until
-                                       fuzz/replay_main.cpp let the harnesses run
-                                       without libFuzzer.
     binary search -> linear scan       killed ONLY by the operation-count test;
                                        results are identical, so correctness
                                        tests and the fuzz oracle both pass
@@ -90,9 +82,7 @@ CTEST_TIMEOUT_SECONDS = 120
 # tool that cannot start cannot pass for a kill.
 #
 # Each mutant lives in its own file, tools/mutants/<name>.py, which defines one
-# dict, MUTANT. One list in this file meant every PR that added a mutant
-# inserted at the same place, so each merge put every other open PR into
-# conflict. One file per mutant cannot collide with another.
+# dict, MUTANT. One file per mutant cannot collide with another.
 MUTANT_DIR = REPO / "tools" / "mutants"
 MUTANT_KEYS = {"name", "file", "why", "kills", "old", "new"}
 

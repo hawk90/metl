@@ -3,11 +3,8 @@
 // Tiny dependency-free micro-benchmark harness, the counterpart to
 // tests/metl_check.hpp.
 //
-// Why not google/benchmark, which the original plan named: it would be the
-// first external dependency in a repo that has none, and pulling it in — even
-// opt-in — costs CI a network fetch and a framework build. This library already
-// made the same call once, choosing a hand-rolled metl_check.hpp over gtest. The
-// methodology that actually matters here is small enough to own:
+// No google/benchmark: METL has no external dependency. The methodology that
+// matters here is small enough to own:
 //
 //   * auto-tune the iteration count until a run is long enough to time
 //   * repeat, and report the MEDIAN rather than the mean, so one descheduled
@@ -20,23 +17,9 @@
 // it invites conclusions the measurement cannot support. Everything here exists
 // to make the spread part of the output.
 //
-// TWO MODES, and the second one is why this file changed.
-//
-// The default mode above measures TIME, and .github/workflows/ci.yml is right
-// that a wall-clock threshold on a shared runner either fires spuriously or
-// never fires. But that argument is about time, and it had quietly been taken
-// to cover performance as a whole. Instruction counts are not time: given the
-// same binary, `valgrind --tool=cachegrind` returns the same number on a loaded
-// runner, an idle one, and a laptop.
-//
-// The obstacle was in this file. Auto-tuning picks the iteration count from how
-// fast the machine is, so the amount of WORK a run performs is not a property of
-// the source -- and an instruction count over it would drift with the runner it
-// landed on. `--fixed N` replaces the tuner with an exact count, which makes the
-// work a deterministic function of the source and the toolchain, the same
-// property tools/check_size.py relies on for `.text`.
-//
-// See tools/check_instructions.py for the ratchet built on top of it.
+// `--fixed N` replaces the auto-tuning with an exact iteration count, so that
+// instructions can be counted instead of time. See tools/check_instructions.py
+// for the ratchet built on top of it.
 
 #include <algorithm>
 #include <chrono>
@@ -104,18 +87,10 @@ struct config {
   /// benchmarks whose names share a prefix, and the counting tool would ratchet
   /// their sum while reporting it under a single name. Names come from `--list`,
   /// so there is nothing to type by hand.
-  ///
-  /// One benchmark per process is deliberate. Cachegrind reports per-process
-  /// totals, and attributing them per function does not survive -O2 inlining:
-  /// every `run` call in bench/ instantiates the SAME template, because the
-  /// bodies all have type `void(&)(std::uint64_t)`, so an inlined body lands in
-  /// a symbol it shares with its neighbours. One process per benchmark needs no
-  /// symbol attribution at all.
   const char* only = nullptr;
 
   /// Print the benchmark names and exit. The counting tool derives its work list
-  /// from this rather than keeping a second copy -- the same reason
-  /// tools/check_docs.py rule D4 exists.
+  /// from this rather than keeping a second copy.
   bool list_only = false;
 
   /// Run no benchmark at all. The counting tool measures this process too, and
@@ -300,7 +275,7 @@ void run_scenario(const char* name, const config& cfg, Scenario&& scenario) {
   detail::report(name, "Mops/s", detail::median_of(mops), min, max);
 }
 
-/// Prints the column header once, before the first result.
+/// Prints a suite's title and column header.
 ///
 /// Silent in every non-timing mode. `--list` output is parsed by
 /// tools/check_instructions.py, and under `--fixed` a printf is instructions the

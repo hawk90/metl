@@ -35,8 +35,8 @@ void test_read_write_u16() {
 }
 
 void test_round_trip_does_not_fold() {
-  // Two consecutive writes through volatile must both be issued; a
-  // subsequent read must see the latest value.
+  // A read sees the latest of two writes. That both are issued is not observable
+  // here.
   metl::write_once<std::uint32_t>(&fake_register_u32, 0x11111111u);
   metl::write_once<std::uint32_t>(&fake_register_u32, 0x22222222u);
   CHECK_EQ(metl::read_once<std::uint32_t>(&fake_register_u32), 0x22222222u);

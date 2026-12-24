@@ -1,9 +1,7 @@
 // event_dispatcher: subscribe and unsubscribe from inside a listener.
 //
 // dispatch() calls the listeners subscribed when the event began, and only
-// those still subscribed when their turn comes. Before this was stated, whether
-// a listener subscribed mid-dispatch heard the current event depended on which
-// slot it landed in: a later slot was called, an earlier free one was not.
+// those still subscribed when their turn comes.
 #include "metl_check.hpp"
 
 #include <metl/event_dispatcher.hpp>
@@ -75,8 +73,8 @@ int main() {
   // global pointing at a local is what GCC's -Wdangling-pointer reports.
   static dispatcher_t dispatcher;
 
-  // The newcomer lands in a LATER slot than the listener that subscribed it.
-  // It used to be called for the current event; now it is not.
+  // The newcomer lands in a LATER slot than the listener that subscribed it: it
+  // is not called for the current event.
   {
     reset(dispatcher);
     CHECK(dispatcher.try_subscribe(delegate_t::from_function<&subscriber>()).has_value());  // slot 0
@@ -87,8 +85,7 @@ int main() {
     CHECK_EQ(g_newcomer_last, 2);
   }
 
-  // The newcomer lands in an EARLIER free slot. It was never called for the
-  // current event, and still is not: both placements now agree.
+  // The newcomer lands in an EARLIER free slot: not called either.
   {
     reset(dispatcher);
     const auto hole = dispatcher.try_subscribe(delegate_t::from_function<&filler>());       // slot 0

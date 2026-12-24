@@ -3,9 +3,7 @@
 MUTANT = {
     "name": "lookup_table_index_returns_first",
     "file": "include/metl/lookup_table.hpp",
-    "why": "nth() returns entry 0 whatever the index. The constexpr "
-           "checks never call it, and the one other call reads a "
-           "character entry 0 happens to share.",
+    "why": "nth() returns entry 0 whatever the index.",
     "kills": "ctest:lookup_table_test",
     "old": """    METL_ASSERT(index < Size);
     if constexpr (Size > 0) {

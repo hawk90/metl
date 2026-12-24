@@ -29,8 +29,7 @@ class blink_task : public metl::coro::protothread {
   bool run() noexcept {
     METL_PT_BEGIN();
     for (blinks_ = 0; blinks_ < kMaxBlinks; ++blinks_) {
-      // Wait 3 ticks with the LED on, then 3 ticks off. deadline_ is a member
-      // so it survives the yields inside METL_PT_WAIT_UNTIL.
+      // Wait 3 ticks with the LED on, then 3 ticks off.
       led_ = true;
       ++transitions_;
       deadline_ = tick_ + 3;

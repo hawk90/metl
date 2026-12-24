@@ -4,9 +4,9 @@
 //
 // Hardware timers are 16-, 24- or 32-bit counters that roll over: a 32-bit
 // cycle counter at 100 MHz wraps every 43 s, a 16-bit timer at 1 MHz every
-// 65 ms. `coro::deadline_scheduler` refuses a wrapping tick (a heap needs a
-// strict weak ordering, which wrap-around comparison is not) and tells the
-// caller to widen the counter first. This is that widening.
+// 65 ms. `coro::deadline_scheduler` needs a tick that does not wrap (a heap
+// needs a strict weak ordering, which wrap-around comparison is not) and cannot
+// check it: the caller must widen the counter first. This is that widening.
 //
 // THE ARITHMETIC IS ONE LINE; THE RACE IS THE REASON THIS TYPE EXISTS. Each
 // call adds `(raw - last) mod 2^Bits` to a 64-bit total. The trap is that the
@@ -62,8 +62,9 @@ METL_DETAIL_ABI_BEGIN
 /// std::uint64_t now_us = ticks.now(read);   // never goes backwards
 /// @endcode
 ///
-/// A down-counter (SysTick counts down) is read as `mask - value`. The epoch is
-/// the first call: the first `now` returns the raw reading itself.
+/// A down-counter (SysTick counts down) is read as `mask - value`. The first
+/// `now` returns the raw reading itself, so tick 0 is where the counter last read
+/// 0 before that call, not the call.
 ///
 /// @tparam Bits Width of the hardware counter, 1 to 63. The counter must wrap
 ///         from `2^Bits - 1` to `0`; a counter that reloads at any other value
@@ -122,10 +123,6 @@ class tick_extender {
         std::is_integral_v<raw_type> && std::is_unsigned_v<raw_type> && !std::is_same_v<raw_type, bool>,
         "tick_extender read() must return an unsigned integer: a hardware counter is "
         "unsigned, and a signed result would sign-extend past the counter's width");
-    // The other mismatch is silent at run time, so it is refused here. A reading
-    // narrower than Bits wraps at its own width, and each of those wraps would be
-    // taken as a step of nearly 2^Bits -- the clock leaps ahead with no assert,
-    // because every value it sees is within `mask`.
     static_assert(
         !std::is_unsigned_v<raw_type> || static_cast<int>(Bits) <= std::numeric_limits<raw_type>::digits,
         "tick_extender Bits is wider than the type read() returns: that reading wraps "

@@ -4,8 +4,8 @@
 //
 // Branch-prediction and cache-line helpers. Every macro has a portable
 // fallback: the branch-prediction macros collapse to the plain boolean value,
-// and the cache-line helpers use standard `alignas`. Nothing here changes
-// program semantics — only the code the compiler is allowed to generate.
+// and the cache-line helpers use standard `alignas`. The branch hints change
+// only the generated code; the cache-line macros set alignment, and so layout.
 
 #include "metl/compiler.hpp"
 
@@ -14,10 +14,9 @@
 // METL_PREDICT_TRUE(expr) / METL_PREDICT_FALSE(expr)
 //   Hint the likely value of a boolean expression to the optimizer. These are
 //   expressions that evaluate to the same bool as `expr`; only the generated
-//   branch layout differs. Do not place side effects in `expr` and assume they
-//   are elided — they are not; the expression is evaluated exactly once.
+//   branch layout differs. `expr` is evaluated exactly once.
 /// @brief Branch hint: the boolean `expr` is likely true. Value-equal to `expr`;
-///        only branch layout changes. Keep `expr` side-effect free.
+///        only branch layout changes.
 #if METL_HAS_BUILTIN(__builtin_expect) || METL_COMPILER_GCC || METL_COMPILER_CLANG
 #define METL_PREDICT_TRUE(expr) (__builtin_expect(static_cast<bool>(expr), true))
 /// @brief Branch hint: the boolean `expr` is likely false. Value-equal to `expr`.
@@ -65,9 +64,6 @@
 #define METL_CACHELINE_SIZE 64
 #endif
 
-// METL_CACHELINE_ALIGNED — align a variable/member to METL_CACHELINE_SIZE. Uses
-// standard `alignas`, so it is portable to every C++17 compiler. Like the size,
-// it is not a setting.
 /// @brief Align a variable/member to a full cache line (portable `alignas`).
 #ifdef METL_CACHELINE_ALIGNED
 #error \

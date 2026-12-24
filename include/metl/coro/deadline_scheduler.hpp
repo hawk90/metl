@@ -53,6 +53,8 @@ using deadline_poll_fn = optional<Tick> (*)(void* task, Tick now) noexcept;
 /// so that a task re-arming at a deadline that is already due cannot spin
 /// forever.
 ///
+/// Does not synchronise: do not call `try_schedule` from an interrupt.
+///
 /// @tparam Capacity Maximum number of simultaneously scheduled tasks.
 /// @tparam Tick Monotonic, non-wrapping time unit. See the header note. The
 ///         default, `std::uint32_t`, suits only an uptime under 2^32 ticks
@@ -82,9 +84,6 @@ class deadline_scheduler {
   deadline_scheduler() noexcept = default;
   deadline_scheduler(const deadline_scheduler&) = delete;
   deadline_scheduler& operator=(const deadline_scheduler&) = delete;
-  // Stated rather than left implicit: deleting the copy operations already
-  // suppresses the moves, but saying so is what makes "this type does not
-  // relocate" a decision a reader can see.
   deadline_scheduler(deadline_scheduler&&) = delete;
   deadline_scheduler& operator=(deadline_scheduler&&) = delete;
 
@@ -106,8 +105,9 @@ class deadline_scheduler {
   }
 
   /// @brief Schedule @p task to be polled at or after @p deadline.
-  /// @pre The scheduler is not full; a full scheduler asserts and aborts. Use
-  ///      `try_schedule` where "full" is a recoverable outcome.
+  /// @pre The scheduler is not full; a full one asserts and aborts, or, where the
+  ///      assert is compiled out, does not schedule the task. Use `try_schedule`
+  ///      where "full" is a recoverable outcome.
   void schedule(void* task, poll_type fn, Tick deadline) {
     const bool scheduled = try_schedule(task, fn, deadline);
     METL_ASSERT(scheduled);
@@ -135,6 +135,8 @@ class deadline_scheduler {
 
   /// @brief The earliest pending deadline, or `nullopt` if nothing is scheduled.
   /// @note This is the number an idle loop wants: sleep until it, then `run_due`.
+  ///       With a `metl::tick_extender`, also wake often enough that calls to its
+  ///       `now()` are less than one counter period apart.
   METL_NODISCARD optional<Tick> next_deadline() const noexcept {
     if (queue_.empty()) {
       return nullopt;
@@ -153,11 +155,13 @@ class deadline_scheduler {
   ///
   /// **Reentrancy contract.** A task's poll may `try_schedule` and `cancel`,
   /// including itself. Its own entry has already been popped before the poll runs,
-  /// so cancelling itself from inside its poll affects only entries it added; to
-  /// stop after this run, return `nullopt` instead. One slot is reserved for the
-  /// running task's re-arm while its poll is on the stack, so a poll that fills the
-  /// scheduler cannot make the re-arm fail — `try_schedule` reports full one slot
-  /// early instead, which is the recoverable half of the pair.
+  /// so cancelling itself removes only its other pending entries; to stop after
+  /// this run, return `nullopt` instead. For the same reason `is_scheduled` and
+  /// `size` do not count the running entry, and `clear` does not stop the task if
+  /// its poll returns a deadline. One slot is reserved for the running task's
+  /// re-arm while its poll is on the stack, so a poll that fills the scheduler
+  /// cannot make the re-arm fail — `try_schedule` reports full one slot early
+  /// instead, which is the recoverable half of the pair.
   size_type run_due(Tick now, size_type max_dispatches = 1024) {
     size_type dispatched = 0;
     while (dispatched < max_dispatches && !queue_.empty() && !(now < queue_.top().deadline)) {

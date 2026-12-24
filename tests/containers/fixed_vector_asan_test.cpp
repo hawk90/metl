@@ -44,10 +44,9 @@ bool poisoned(const vec& v, std::size_t slot) {
 }
 
 // #321: an element whose destructor re-enters its vector. pop_back shrinks
-// first and then destroys, so the destructor may clear() the vector; that
-// nested clear used to poison the tail, including the slot whose destructor
-// was still running, and the destructor's own later write was reported as a
-// use-after-poison.
+// first and then destroys, so the destructor may clear() the vector; that nested
+// clear must not poison the slot whose destructor is still running, or the
+// destructor's own later write is reported as a use-after-poison.
 struct reentrant;
 metl::fixed_vector<reentrant, 4>& reentrant_vec();
 struct reentrant {

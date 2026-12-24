@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::detail::hash_key, used by static_unordered_map/set (#643)
 MUTANT = {
     "name": "hash_key_drops_high_word",
     "file": "include/metl/hash.hpp",

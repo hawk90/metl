@@ -1,20 +1,11 @@
 // Associative containers given a key of another type, and their moves.
 //
-//   * The insert paths took a template K, found the position (or bucket) with
-//     K itself, then stored Key(K). With a narrowing or converting K the stored
-//     key was not the one that chose the slot: static_unordered_set held the
-//     same uint32 twice, and flat_set<uint8_t, ..., std::less<>> stored 300 as
-//     44 after 200, out of order. The key is now converted first.
-//   * Moving re-inserted every element through emplace, which runs the hasher
-//     or comparator, while the move was noexcept whenever the elements' moves
-//     were: a throwing hasher ended in std::terminate. flat_map / flat_set now
-//     append the already-sorted source without comparing, and the unordered
-//     containers' noexcept includes the hasher and key comparison.
-//   * The maps' inserts are constrained on direct-initialization of the mapped
-//     value but built it with braces, so a narrowing value and an explicit
-//     constructor passed the constraint and failed inside the header (#750).
-//   * static_unordered_map compiled its rebuild for every mapped type, so one
-//     that cannot move did not compile at all (#751).
+//   * A key of another type is converted before the position is found, so the
+//     stored key is the one that chose the slot.
+//   * A move is noexcept only when nothing it runs, a hasher or comparator
+//     included, can throw.
+//   * A narrowing value or an explicit constructor compiles on the maps (#750),
+//     and so does a mapped type that cannot move (#751).
 
 // This test passes narrowing and converting keys on purpose; a consumer's
 // -Wconversion would report the very conversion it exists to check.
@@ -96,8 +87,7 @@ void converting_keys() {
     CHECK_EQ(map.size(), std::size_t{1});
   }
   // A narrowing key the enable_if accepts compiles on the maps as on the sets
-  // (#592). The maps used to brace-initialize the converted key, which clang
-  // rejects for a run-time long; every insert path is instantiated here.
+  // (#592); every insert path is instantiated here.
   {
     const long key = 7;
     metl::flat_map<int, int, 8> flat;

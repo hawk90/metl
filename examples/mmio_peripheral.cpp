@@ -2,8 +2,9 @@
 //
 // Driving a memory-mapped peripheral with METL's zero-cost register helpers:
 //
-//   - metl::mmio_ptr / metl::read_once / metl::write_once — volatile-correct,
-//     un-reorderable, un-elidable register access.
+//   - metl::mmio_ptr / metl::read_once / metl::write_once — volatile register
+//     access the compiler does not drop, kept in order with other volatile
+//     accesses (not with ordinary memory).
 //   - metl::bitfield — compile-time typed field mask/extract/insert so control
 //     and status bits are named, not magic numbers.
 //
@@ -11,7 +12,8 @@
 // !!! normal RAM that this program pokes to *simulate* device behaviour. On a
 // !!! real MCU you would instead point mmio_ptr at the fixed peripheral base
 // !!! address (e.g. 0x4001'3800 for USART1 on an STM32) and delete the
-// !!! software model. The driver code below would be identical.
+// !!! software model. Apart from the hw_react() calls and the TX_EMPTY writes,
+// !!! the driver stays the same.
 //
 // Modeled peripheral: a tiny UART with three 32-bit registers.
 
@@ -62,7 +64,7 @@ void hw_react(uart_regs& regs) {
   }
 }
 
-// ---- The driver: written exactly as it would be for real MMIO --------------
+// ---- The driver ------------------------------------------------------------
 class uart_driver {
  public:
   explicit uart_driver(uart_regs* regs) noexcept

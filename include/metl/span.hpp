@@ -9,8 +9,7 @@
 ///
 /// A span is a pointer and a length. Constructing, subspanning, indexing, and
 /// iterating touch only those two values -- no element is copied, nothing is
-/// searched, and nothing is owned. `first`, `last`, and `subspan` return a new span
-/// rather than moving data.
+/// searched, and nothing is owned.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -45,7 +44,6 @@ struct remove_cvref {
 template <typename T>
 using remove_cvref_t = typename remove_cvref<T>::type;
 
-// Detect data() and size() member functions on container-like types.
 template <typename C, typename = void>
 struct has_data_size : std::false_type {};
 
@@ -112,7 +110,8 @@ struct span_storage<T, dynamic_extent> {
 
 }  // namespace detail
 
-/// Non-owning view over a contiguous sequence of `T`, like std::span (C++17).
+/// Non-owning view over a contiguous sequence of `T`: C++20's std::span, for
+/// C++17 code.
 ///
 /// Stores only a pointer (and, for dynamic extent, a length); owns NO storage
 /// and performs NO allocation. The viewed range must outlive the span. Element
@@ -213,7 +212,6 @@ class span {
   ///      not compile.
   /// @note Implicit for a dynamic extent or a matching std::array, as std::span;
   ///       explicit otherwise, since only a run-time check can catch a mismatch.
-  // Container constructor: enabled for types exposing data()/size() with compatible element type.
   template <
       typename C,
       std::enable_if_t<detail::has_data_size<C&>::value && !std::is_same_v<detail::remove_cvref_t<C>, span> &&
@@ -223,9 +221,6 @@ class span {
                            detail::extent_compatible_v<Extent, C> &&
                            detail::implicit_extent_v<Extent, detail::static_extent_of<C>::value>,
                        int> = 0>
-  // METL_LIFETIME_BOUND: the span views `container`'s storage; the container
-  // must outlive the span. clang flags obvious dangling (e.g. a span bound to a
-  // temporary container).
   constexpr span(C& container METL_LIFETIME_BOUND) noexcept(noexcept(std::declval<C&>().data()) &&
                                                             noexcept(std::declval<C&>().size()))
       : storage_(container.data(), container.size()) {}
@@ -423,7 +418,6 @@ class span {
   detail::span_storage<T, Extent> storage_;
 };
 
-// Deduction guides (CTAD).
 template <typename T, std::size_t N>
 span(T (&)[N]) -> span<T, N>;
 
@@ -443,7 +437,6 @@ span(T*, std::size_t) -> span<T>;
 template <typename T>
 span(T*, T*) -> span<T>;
 
-// as_bytes / as_writable_bytes.
 namespace detail {
 template <std::size_t Extent, std::size_t ElemSize>
 struct bytes_extent {
@@ -472,8 +465,7 @@ METL_DETAIL_ABI_END
 
 // A span views storage it does not own, so an iterator from a temporary span is
 // still valid, and copying one is cheap: it is a borrowed range and a view, as
-// std::span is. Without these, std::ranges::find(get_span(), x) returned
-// std::ranges::dangling and views could not take a span by value (#316).
+// std::span is (#316).
 #if defined(__has_include) && (__cplusplus >= 202002L || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L))
 #if __has_include(<ranges>)
 #include <ranges>

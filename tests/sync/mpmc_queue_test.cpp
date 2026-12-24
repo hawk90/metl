@@ -39,8 +39,7 @@ int tracker::constructions = 0;
 int tracker::destructions = 0;
 
 // A source that marks itself moved-from, and an element whose constructor from
-// it is not noexcept: the case where the queue used to build the element before
-// it knew a slot was free (#575).
+// it is not noexcept: a failed try_emplace must leave the source alone (#575).
 struct source {
   int value;
   explicit source(int input) noexcept : value(input) {}
@@ -195,7 +194,7 @@ int main() {
       CHECK(queue.try_pop(out));
       CHECK_EQ(out.value, 1);
 
-      // The remaining element is drained by the destructor.
+      // The remaining element is destroyed by the destructor.
     }
     // Every construction (in-queue plus the moves through `out`) is matched.
     CHECK_EQ(tracker::constructions, tracker::destructions);

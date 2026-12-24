@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 """Hold commit subjects and pull-request titles to Conventional Commits.
 
-WHY. CONTRIBUTING.md has asked for Conventional Commits since the start, and
-nothing checked it. Of the first 197 commits on main, 191 followed it -- but
-they used fifteen different types, seven of them invented on the spot
-(`deps`, `fuzz`, `harden`, `audit`, `security`, `github`, `release`), and the
-type used most, `ci`, was not on CONTRIBUTING's list at all. A convention that
-drifts like that cannot drive a changelog or a release note, which is the
-point of having one.
-
 THE RULE.
 
     <type>[(<scope>)][!]: <description>

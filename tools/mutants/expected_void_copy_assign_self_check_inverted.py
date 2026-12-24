@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::expected (#202)
 MUTANT = {
     "name": "expected_void_copy_assign_self_check_inverted",
     "file": "include/metl/expected.hpp",

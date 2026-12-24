@@ -25,8 +25,8 @@
 //   METL_HARDENING_FAST  (1) — all preconditions (METL_ASSERT) on, including
 //        bounds/accessor checks; only the (rare) expensive debug DCHECKs
 //        (METL_DASSERT) are stripped. The default — safe, low overhead.
-//   METL_HARDENING_DEBUG (2) — everything on, including METL_DASSERT. Opt in
-//        with -DMETL_HARDENING=2 for development builds.
+//   METL_HARDENING_DEBUG (2) — everything on, including METL_DASSERT, for
+//        development builds.
 //
 // Set it once for the project, in the build system: METL_HARDENING_LEVEL in
 // CMake, Kconfig (Zephyr, ESP-IDF) or Conan (README, "Hardening level"). A
@@ -38,14 +38,14 @@
 // SDK built from the same headers, which is the ODR violation described below.
 //
 // ODR: METL_HARDENING and METL_NO_EXCEPTIONS change the bodies of inline and
-// template functions (which checks compile in; 35 sites differ with and without
-// exceptions). Since 2.0 the ABI tag (<metl/detail/abi.hpp>, #344) puts each
-// configuration's code under its own namespace, so translation units built at
-// different levels keep their own checks, and a function that takes a METL type
-// from the other fails to link instead of running the other's code. One that
-// only returns a METL type still links (<metl/detail/abi.hpp> says why).
-// Set the level once, project-wide, all the same: a program that links two
-// configurations carries two copies of what both use.
+// template functions (which checks and which exception paths compile in). The
+// ABI tag (<metl/detail/abi.hpp>, #344) puts each configuration's code under
+// its own namespace, so translation units built at different levels keep their
+// own checks, and a function that takes a METL type from the other fails to
+// link instead of running the other's code. One that only returns a METL type
+// still links (<metl/detail/abi.hpp> says why). Set the level once,
+// project-wide, all the same: a program that links two configurations carries
+// two copies of what both use.
 //
 // The C++ standard is part of the same constraint. Every translation unit must
 // be compiled with the same -std: under C++20 some headers change the bodies of
@@ -53,8 +53,14 @@
 // and arena_allocator and monotonic_buffer change the type of their storage
 // member. A C++17 TU and a C++20 TU that share one of those types define it
 // twice, an ODR violation that nothing detects at link time.
-// ---------------------------------------------------------------------------
-// METL_CRC_TABLE — how the CRC-8/16/32 helpers trade flash for speed.
+
+// The message every container and vocabulary type gives for a T it cannot hold,
+// as the first statement of the class: without it, T = int&, void, void() or
+// int[3] stops the build with errors from deep inside the header.
+#define METL_DETAIL_OBJECT_TYPE_MESSAGE \
+  "a METL container or vocabulary type holds objects: T must not be a reference, function, array or void"
+
+// METL_CRC_TABLE — how the CRC-8/16/32 helpers trade flash for work per byte.
 //
 //   0  bit-at-a-time: eight shift-and-conditional-xor steps per byte, zero
 //      table.
@@ -62,20 +68,13 @@
 //      16 bytes of flash for CRC-8, 32 for CRC-16, 64 for CRC-32 — and only for
 //      the widths a program actually uses.
 //
-// The default is 1 because the bit-at-a-time loop measures ~8 ns per byte,
-// which is a poor trade for the tens of bytes the table costs. Set
-// -DMETL_CRC_TABLE=0 to select the table-free loop on a genuinely
-// flash-starved target; the results are byte-for-byte identical either way, and
-// a test pins that.
+// The default is 1: the bit-at-a-time loop takes about 1.7 times as long (crc32
+// on an arm64 host), a poor trade for the tens of bytes a table costs. Set
+// -DMETL_CRC_TABLE=0 on a flash-starved target. The results are byte-for-byte
+// identical either way, and a test pins that.
 //
 // ODR: like METL_HARDENING, this changes the bodies of inline functions and must
 // be uniform across every TU in a program.
-// The message every container and vocabulary type gives for a T it cannot hold,
-// as the first statement of the class: without it, T = int&, void, void() or
-// int[3] stopped the build with errors from deep inside the header.
-#define METL_DETAIL_OBJECT_TYPE_MESSAGE \
-  "a METL container or vocabulary type holds objects: T must not be a reference, function, array or void"
-
 #ifndef METL_CRC_TABLE
 #define METL_CRC_TABLE 1
 #endif
@@ -113,9 +112,7 @@
 // allocator overflow, ...). Active at FAST and above, so it stays on in release
 // by default; compiled out only at METL_HARDENING_NONE. A failure routes through
 // the [[noreturn]] assert path in <metl/assert.hpp>; the failing branch is
-// METL_PREDICT_FALSE so the success path stays straight-line. This is the right
-// macro for essentially every runtime precondition — reserve METL_DASSERT for
-// checks too expensive to keep in a shipping build.
+// METL_PREDICT_FALSE so the success path stays straight-line.
 #ifdef METL_ASSERT
 #error \
     "METL_ASSERT must not be predefined: it is METL's precondition check. Use METL_HARDENING to choose the level and metl::set_assert_handler to act on a failure"
@@ -147,8 +144,8 @@
 //      to address 0, which on Cortex-M is the vector table);
 //   5. form a misaligned mmio or atomic_ref pointer.
 // METL_ASSERT for the CALLER's side of an access -- operator[], front()/back(),
-// value(), get<>() -- which at NONE behaves like the unchecked std accessor it
-// mirrors, and for asserting forms whose stripped result stays in bounds.
+// operator*, value() -- which at NONE is unchecked, and for asserting forms whose
+// stripped result stays in bounds.
 // tools/check_source_rules.py (S2) holds the line between the two.
 #ifdef METL_HARDEN
 #error \
@@ -165,10 +162,10 @@
 // triggers unused warnings.
 //
 // Use METL_DASSERT ONLY for checks too EXPENSIVE to keep in a shipping build
-// (e.g. an O(n) invariant scan, a whole-container consistency sweep). Ordinary
-// preconditions — including cheap hot-path bounds/non-empty checks on accessors
-// like operator[]/front/back — should use METL_ASSERT so they stay on in release
-// (metl is checked-by-default). METL_DASSERT is deliberately rare.
+// (e.g. an extra load, or 32 bytes of code at every call site of a hot path).
+// Ordinary preconditions — including cheap hot-path bounds/non-empty checks on
+// accessors like operator[]/front/back — should use METL_ASSERT so they stay on
+// in release (metl is checked-by-default). METL_DASSERT is deliberately rare.
 #ifdef METL_DASSERT
 #error \
     "METL_DASSERT must not be predefined: it is METL's debug check. Use METL_HARDENING to choose the level and metl::set_assert_handler to act on a failure"
@@ -184,9 +181,6 @@
 #define METL_PANIC(message) (::metl::panic((message), METL_DETAIL_CHECK_FILE, __LINE__))
 #endif
 
-// The library version: METL_VERSION_MAJOR, _MINOR and _PATCH are defined in
-// <metl/detail/abi.hpp>, where a release changes them, and the constants below
-// carry the same values for C++ code.
 namespace metl {
 METL_DETAIL_ABI_BEGIN
 

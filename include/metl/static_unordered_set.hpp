@@ -8,13 +8,14 @@
 ///   | `find`, `contains` | wait-free, bounded by `size()` key comparisons |
 ///   | `emplace`, `try_emplace` (new key) | the same; moves no other element |
 ///   | `erase` | the same; moves nothing |
-///   | `erase(iterator)` | wait-free, one hash, no key comparison; moves nothing |
-///   | `clear`, `erase_if`, iteration, destructor | wait-free, bounded by `Capacity` elements |
+///   | `erase(iterator)` | wait-free, one hash and a walk of its chain, no key comparison; moves nothing |
+///   | `erase_if` | wait-free, bounded by `Capacity` erases, each as `erase(iterator)` |
+///   | `clear`, iteration, destructor | wait-free, bounded by `Capacity` elements |
 ///   | `swap` | wait-free, bounded by `Capacity`; no hashing |
 ///   | copy, move (construct and assign) | wait-free, one insert per element |
 ///
 /// The elements sit in an array of `Capacity` slots. Each hash bucket has a chain
-/// of the elements that fall into it, linked by one- or two-byte slot numbers
+/// of the elements that fall into it, linked by small slot numbers
 /// (`detail/chained_index.hpp`). There are at least as many buckets as
 /// `Capacity`, so with a hash that spreads the keys a chain holds about one
 /// element even when the container is full. The bound in the table is for a hash
@@ -34,7 +35,7 @@
 ///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates
-/// an element that has no counterpart in the other set: it is moved to its new
+/// an element whose slot is free in the other set: it is moved to its new
 /// slot, then the original is destroyed. A `Key` without a move constructor is
 /// copied instead, so the original is a complete object, and its destructor runs
 /// while both sets are half way through. **In `swap` such a destructor must not
@@ -53,8 +54,9 @@
 /// defined, and an iterator never equals one of another container's.
 ///
 /// @par Memory footprint
-/// `Capacity` elements, plus for each element a link and a live bit, plus
-/// a link per bucket. A link is one byte up to capacity 255, then two. The bucket
+/// `Capacity` elements, plus for each element a link, a live bit and, for a key
+/// that is not an integer, an enum or a pointer, a hash byte, plus a link per bucket.
+/// A link is one byte up to capacity 255, two up to 65535, then four. The bucket
 /// count is `Capacity` rounded up to a power of two, so only the links jump
 /// there, not the elements. On a 32-bit target 128 elements of `uint32_t` take 792
 /// bytes, 512 of them the elements. For keys that are small numbers a
@@ -212,8 +214,8 @@ class static_unordered_set
   /// @brief Construct an empty set with no elements.
   /// @note noexcept exactly when default-constructing `Hash` and `KeyEqual` is.
   /// Constant-initialized at namespace scope since C++20 (see
-  /// detail/constant_init.hpp): the empty state is all zeros, so the constant image
-  /// lands in `.bss`.
+  /// detail/constant_init.hpp): for a non-zero `Capacity` the empty state is all
+  /// zeros, so the constant image lands in `.bss`.
   constexpr static_unordered_set() noexcept(std::is_nothrow_default_constructible_v<Hash> &&
                                             std::is_nothrow_default_constructible_v<KeyEqual>)
       : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
@@ -249,10 +251,6 @@ class static_unordered_set
   /// @note If moving or hashing an element throws, @p other is emptied before the exception
   ///       propagates: some of its elements are already moved from, and those no
   ///       longer sit where their value belongs.
-  //
-  // The elements are re-inserted, which runs the hasher and key comparison, and
-  // the Hash and KeyEqual are copied first, so the move is noexcept only when all
-  // of those are (a throw from one used to end in std::terminate).
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   static_unordered_set(
@@ -296,7 +294,7 @@ class static_unordered_set
   ///        (self-assignment safe).
   /// @note The hasher and key-equal are copied, not moved, as in the move constructor
   ///       (#691). Every pointer into @p other is invalidated. A throw while the
-  ///       elements move empties @p other, as there.
+  ///       elements move empties @p other, as in the move constructor.
   static_unordered_set& operator=(
       detail::gated_param<std::is_move_constructible_v<value_type> &&
                               detail::functor_move_assignable_v<Hash> &&
@@ -382,9 +380,9 @@ class static_unordered_set
 
   /// @brief Erase one element equal to @p key, for a key of another type.
   /// @return @c true if an element was erased; @c false if none matched.
-  /// @note One element, even when the key comparison matches several to @p key, such as
-  ///       a prefix. `std` erases all of them and returns how many (#785). To do
-  ///       that here: `while (set.erase(key)) {}`, or `metl::erase_if`.
+  /// @note One element, even when several with @p key's hash compare equal to it.
+  ///       `std` erases all of them and returns how many (#785). To erase by
+  ///       another rule, such as a prefix, use `metl::erase_if`.
   template <typename K,
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type> &&
@@ -432,7 +430,7 @@ class static_unordered_set
   /// @brief Insert @p key if it is absent.
   /// @return @c {iterator to the new element, true}, or @c {iterator to the equal element,
   ///         false} if the key is present.
-  /// @pre A new key fits; a full set asserts. Use @c try_emplace to handle a full set.
+  /// @pre A new key fits; a full set aborts, at every hardening level. Use @c try_emplace otherwise.
   template <typename K>
   std::pair<iterator, bool> emplace(K&& key) {
     const std::pair<iterator, bool> result = try_emplace(std::forward<K>(key));
@@ -691,8 +689,9 @@ class static_unordered_set
 
 /// @brief Swaps the contents of two static_unordered_sets of the same type and capacity.
 /// Declared only when the elements, the hasher and the key comparison are
-/// swappable; otherwise `using std::swap; swap(a, b)` still finds std::swap,
-/// which moves both whole containers.
+/// swappable.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <
     typename Key,
     std::size_t N,

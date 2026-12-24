@@ -253,18 +253,21 @@ using optional_base = enable_copy_move<optional_move_assign<T>,
 /// @brief A fixed-storage nullable value wrapper (in-place, no heap).
 ///
 /// Stores an optional `T` inside the object itself using an internal union; it
-/// never allocates. Copyable when `T` is. Each copy and move operation and the
-/// destructor is trivial when `T`'s is, as for `std::optional`, so
-/// `optional<int>` is trivially copyable and returns in registers. On C++20 it is a literal
-/// type, and these are usable in constant expressions: the empty, value and
-/// `in_place` constructors, `reset`, the destructor, `has_value` / `operator
-/// bool`, the const overloads of `operator*`, `operator->` and `value()`, and
-/// the comparisons. Copy, move, assignment, `emplace`, `value_or` and the
-/// non-const observers are not.
+/// never allocates. Copyable when `T` is. Each copy and move constructor and the
+/// destructor is trivial when `T`'s is, and an assignment is trivial when `T`'s
+/// is and `T`'s matching constructor and destructor are too, as for
+/// `std::optional`, so `optional<int>` is trivially copyable. On C++20 it is a
+/// literal type, and these are usable in constant expressions: the empty, value
+/// and `in_place` constructors, `reset`, the destructor, `has_value` /
+/// `operator bool`, `operator*` on a const lvalue, the const overloads of
+/// `operator->` and `value()`, the comparisons, `and_then` and `transform` on a
+/// const optional when the callable is, and copy, move and assignment where they
+/// are trivial. `emplace`, `value_or` and the non-const observers are not.
 /// @par Reference invalidation
 /// A reference to the value stays valid until that object ends: `reset`,
-/// `= nullopt`, `emplace` (which replaces it), assigning an empty optional, or
-/// destruction. Assigning a value while engaged assigns to the same object.
+/// `= nullopt`, `emplace` (which replaces it), assigning an empty optional, `swap`
+/// with an empty one, or destruction. Assigning a value while engaged assigns to
+/// the same object.
 /// Like `std::optional`, an optional is assignable only when `T` is both
 /// constructible and assignable from the source: `optional<const int>` is not;
 /// use `emplace` or `= nullopt`.
@@ -308,8 +311,9 @@ class optional : detail::optional_base<T> {
   /// @brief Constructs an empty optional from the nullopt tag.
   constexpr optional(nullopt_t) noexcept {}
 
-  // Converting forwarding constructor. SFINAE prevents hijacking copy/move and
-  // in_place_t overloads (e.g. `optional<optional<T>>` should not bind here).
+  // Converting forwarding constructor. SFINAE leaves copy, move and the tags to
+  // their own overloads. An optional<int> does bind here for an
+  // optional<optional<int>>, which is then engaged even if the source is empty.
   //
   // Not for `optional<bool>` from another optional (LWG 3836): `bool` is
   // constructible from `optional<U>` through its explicit operator bool, so the
@@ -347,7 +351,6 @@ class optional : detail::optional_base<T> {
   /// @brief Constructs an engaged optional, building `T` in place.
   /// @tparam Args Constructor argument types forwarded to `T`.
   /// @param args Arguments forwarded to `T`'s constructor.
-  // in_place_t constructor.
   template <typename... Args>
   constexpr explicit optional(in_place_t, Args&&... args) {
     construct(std::forward<Args>(args)...);
@@ -674,9 +677,6 @@ class optional : detail::optional_base<T> {
   template <typename F>
   METL_NODISCARD constexpr optional or_else(F&& f) && {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
-    // The same type, as std::optional mandates: another optional would be
-    // converted, and an optional<U> that T is built from would become an
-    // engaged *this holding it, even when it is empty.
     static_assert(std::is_same_v<result_t, optional>,
                   "optional::or_else(F): F must return this same optional type");
     if (engaged) {
@@ -772,7 +772,6 @@ constexpr auto operator>=(const optional<T>& lhs, const optional<U>& rhs) -> dec
 
 // ---- Comparison: optional vs nullopt ---------------------------------------
 
-/// @brief Compares an optional against nullopt (empty state check).
 #if METL_DETAIL_HAS_THREE_WAY
 // clang-format off
 /// Three-way comparison (C++20), as std::optional's: an empty optional orders
@@ -794,6 +793,7 @@ constexpr std::strong_ordering operator<=>(const optional<T>& lhs, nullopt_t) no
 // clang-format on
 #endif
 
+/// @brief Compares an optional against nullopt (empty state check).
 template <typename T>
 constexpr bool operator==(const optional<T>& lhs, nullopt_t) noexcept {
   return !lhs.has_value();
@@ -926,8 +926,9 @@ namespace detail {
 
 // std::hash<optional<T>> is enabled exactly when std::hash<remove_const_t<T>>
 // is, as for std::optional. A disabled specialization has no call operator and
-// cannot be constructed, so detection (is_invocable, is_default_constructible)
-// says no instead of picking it and failing inside the body (#316).
+// is not default constructible, so detection (is_invocable,
+// is_default_constructible) says no instead of picking it and failing inside
+// the body (#316).
 template <typename T, typename = void>
 struct optional_hash {
   optional_hash() = delete;

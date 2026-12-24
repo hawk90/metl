@@ -1,10 +1,5 @@
 // libFuzzer harness for metl::parse.hpp.
 //
-// This is the header that most needs one. Every other target in fuzz/ is driven
-// with an opcode stream the harness constructs; parse.hpp is the only part of
-// METL whose *documented job* is to accept bytes somebody else chose. It landed
-// without a harness, and the fuzzing coverage report is what said so.
-//
 // The fuzz input is copied into an exact-size heap buffer with NO NUL
 // terminator, deliberately. The header's central claim is that it is bounded by
 // the span and never scans for a terminator; against an ASan-poisoned exact
@@ -149,8 +144,6 @@ void check_signed_width(metl::span<const char> text) {
     metl::span<const char> rest;
     metl::span<const char> wide_rest;
     const auto with_rest = metl::try_parse_int<Narrow>(text, rest);
-    // Its own statement: the order of a call's arguments is unspecified, and
-    // MSVC would copy wide_rest before this sets it.
     const auto wide_with_rest = metl::try_parse_int<std::int64_t>(text, wide_rest);
     check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
     check_rest(text, narrow, with_rest, rest, wide_rest);
@@ -200,8 +193,6 @@ void check_hex_width(metl::span<const char> text) {
     metl::span<const char> rest;
     metl::span<const char> wide_rest;
     const auto with_rest = metl::try_parse_hex<Narrow>(text, rest);
-    // Its own statement: the order of a call's arguments is unspecified, and
-    // MSVC would copy wide_rest before this sets it.
     const auto wide_with_rest = metl::try_parse_hex<std::uint64_t>(text, wide_rest);
     check_rest(text, wide, wide_with_rest, wide_rest, wide_rest);
     check_rest(text, narrow, with_rest, rest, wide_rest);
@@ -267,9 +258,6 @@ void check_round_trip(metl_fuzz::byte_reader& reader) {
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  // An exact-size copy with no terminator. Under ASan the byte one past the end
-  // is poisoned, so a parser that scanned for a NUL would crash here instead of
-  // reading whatever happened to follow the fuzz buffer.
   char* text_storage = size > 0 ? new char[size] : nullptr;
   for (std::size_t i = 0; i < size; ++i) {
     text_storage[i] = static_cast<char>(data[i]);

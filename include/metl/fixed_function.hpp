@@ -5,8 +5,8 @@
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
-///   | construct, assign, `reset`, `swap` | wait-free, bounded by `Capacity` bytes **plus the target's copy,
-///   move and destructor** | | `operator()` | one indirect call **plus the target's own cost** |
+///   | construct, assign, `reset`, `swap` | wait-free, bounded by `Capacity` **plus the target's own cost** |
+///   | `operator()` | one indirect call **plus the target's own cost** |
 ///
 /// The callable lives in `Capacity` bytes of inline storage, so storing one moves
 /// at most that many bytes. What does the moving is the target's own copy or move
@@ -26,24 +26,10 @@
 #include <type_traits>
 #include <utility>
 
-// fixed_function<Sig, Capacity>
-//   - SBO-based type-erased callable, copyable+movable.
-//   - Specialized for both `R(Args...)` and `R(Args...) noexcept` signatures.
-//
-// fixed_any_invocable<Sig, Capacity>
-//   - Move-only counterpart that accepts non-copyable callables.
-//   - Specialized for both `R(Args...)` and `R(Args...) noexcept`.
-//
 // Notes:
 //   - No exceptions, no heap, no RTTI.
 //   - target<T>() / target_type() are intentionally omitted because they
 //     require RTTI to be useful in the general case.
-//   - Storage is aligned to alignof(std::max_align_t). A callable with
-//     stricter alignment, or whose move constructor can throw (so that the
-//     wrappers' own moves are noexcept), is rejected: the converting
-//     constructors and assignments do not take it, so the error reads "no
-//     matching constructor", and assign() names the condition in a
-//     static_assert.
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -88,8 +74,7 @@ struct moveonly_ops {
 };
 
 // The storage pointer points at the buffer's first byte, not at the F built
-// there, so each access goes through std::launder ([basic.life]/8): an F with
-// a const or reference member, such as most capturing lambdas, needs it.
+// there, so each access goes through std::launder, whatever F is.
 template <typename F, typename R, typename... Args>
 R invoke_object(void* storage, Args&&... args) {
   auto* function = std::launder(static_cast<F*>(storage));
@@ -153,9 +138,8 @@ struct is_storable_callable
 template <typename F, std::size_t Capacity>
 struct fits_capacity : std::bool_constant<sizeof(F) <= Capacity> {};
 
-// Per-callable ops tables, specialized on noexcept-ness because a function
-// pointer of `R(...) noexcept` is not convertible to `R(...)` in initializer
-// lists.
+// Per-callable ops tables. The noexcept one needs invoke_object_nx: a pointer
+// to a function that may throw does not convert to a noexcept one.
 template <typename F, bool IsNoexcept, typename R, typename... Args>
 struct copyable_ops_for_t;
 
@@ -308,7 +292,10 @@ class callable_storage {
   }
 
   // Stores `function`, whose operations are `ops`. The caller has checked that
-  // it can be stored.
+  // it can be stored: `assign` static_asserts what a callable needs, except for a
+  // pointer of the exact signature, which goes straight to `assign_callable`.
+  // Its move must not throw, because the wrapper's own move, move-assignment and
+  // swap are noexcept whatever it holds, and relocate it.
   template <typename F>
   void store(F&& function, const Ops& ops) {
     using decayed_type = std::decay_t<F>;
@@ -456,15 +443,21 @@ class fixed_any_invocable_impl : public callable_storage<moveonly_ops<IsNoexcept
 /// The target lives inside the wrapper. Assigning a new target, `= nullptr`,
 /// moving from the wrapper, `swap` and destruction end or move it, so nothing
 /// may keep a reference into it across those.
+/// A target may reset or replace its own wrapper while it runs, but that ends the
+/// target: it must not touch its captures or members afterwards.
+///
+/// Assignment is not atomic: mask an interrupt that may call this wrapper while
+/// assigning to it.
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
 /// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
 ///          answers the question at compile time. A callable aligned more
-///          strictly than `std::max_align_t` is rejected too (see the next note).
+///          strictly than `std::max_align_t` is rejected too.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
-///       another signature or capacity gives an empty one, as `std::function`
-///       does; an engaged one is stored as a callable like any other.
+///       another signature or capacity, `delegate` or `function_ref` gives an
+///       empty one, as `std::function` does; an engaged one is stored as a
+///       callable like any other.
 /// @note The stored callable must be nothrow move constructible: moving,
 ///       move-assigning and swapping the wrapper are `noexcept` and relocate
 ///       it. Every lambda whose captures move without throwing qualifies. One
@@ -549,7 +542,7 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const {
     METL_HARDEN(this->ops_ != nullptr);
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
@@ -559,12 +552,6 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
   /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
   void assign(F&& function) {
-    // Every public way of storing a callable comes through here. The wrapper's
-    // own move, move-assignment and swap are noexcept and relocate the callable
-    // through a type-erased move; a callable whose move throws there would
-    // terminate the program. The wrapper cannot make its
-    // noexcept depend on what it holds, so the callable is refused instead.
-    // Lambdas whose captures move without throwing -- nearly all -- are fine.
     static_assert(!std::is_member_pointer_v<std::decay_t<F>>,
                   "fixed_function / fixed_any_invocable cannot store a member pointer: they call "
                   "their target as f(args...). Wrap it in a lambda");
@@ -587,7 +574,9 @@ class fixed_function<R(Args...), Capacity> : public detail::fixed_function_impl<
 // ---- noexcept signature -----------------------------------------------------
 
 /// @brief fixed_function specialization for a `R(Args...) noexcept` signature.
-/// @note Requires a noexcept-invocable callable (enforced by static_assert).
+/// @note Requires a noexcept-invocable callable: the converting constructors and
+///       assignments do not take another one, and `assign` says why in a
+///       static_assert.
 template <typename R, typename... Args, std::size_t Capacity>
 class fixed_function<R(Args...) noexcept, Capacity>
     : public detail::fixed_function_impl<true, Capacity, R, Args...> {
@@ -657,7 +646,7 @@ class fixed_function<R(Args...) noexcept, Capacity>
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const noexcept {
     METL_HARDEN(this->ops_ != nullptr);
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
@@ -667,12 +656,6 @@ class fixed_function<R(Args...) noexcept, Capacity>
   /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
   void assign(F&& function) {
-    // Every public way of storing a callable comes through here. The wrapper's
-    // own move, move-assignment and swap are noexcept and relocate the callable
-    // through a type-erased move; a callable whose move throws there would
-    // terminate the program. The wrapper cannot make its
-    // noexcept depend on what it holds, so the callable is refused instead.
-    // Lambdas whose captures move without throwing -- nearly all -- are fine.
     static_assert(!std::is_member_pointer_v<std::decay_t<F>>,
                   "fixed_function / fixed_any_invocable cannot store a member pointer: they call "
                   "their target as f(args...). Wrap it in a lambda");
@@ -731,14 +714,20 @@ inline void swap(fixed_function<Sig, Cap>& lhs, fixed_function<Sig, Cap>& rhs) n
 /// The target lives inside the wrapper. Assigning a new target, `= nullptr`,
 /// moving from the wrapper, `swap` and destruction end or move it, so nothing
 /// may keep a reference into it across those.
+/// A target may reset or replace its own wrapper while it runs, but that ends the
+/// target: it must not touch its captures or members afterwards.
+///
+/// Assignment is not atomic: mask an interrupt that may call this wrapper while
+/// assigning to it.
 ///
 /// @tparam Signature The call signature, e.g. `int(float)` or `void() noexcept`.
 /// @tparam Capacity Inline storage size in bytes (default 32).
 /// @warning A callable larger than `Capacity` fails to compile; `fits<F>`
 ///          answers the question at compile time.
 /// @note Converting from an empty `fixed_function` or `fixed_any_invocable` of
-///       another signature or capacity gives an empty one, as `std::function`
-///       does; an engaged one is stored as a callable like any other.
+///       another signature or capacity, `delegate` or `function_ref` gives an
+///       empty one, as `std::function` does; an engaged one is stored as a
+///       callable like any other.
 /// @note The stored callable must be nothrow move constructible: moving,
 ///       move-assigning and swapping the wrapper are `noexcept` and relocate
 ///       it. Every lambda whose captures move without throwing qualifies. One
@@ -820,7 +809,7 @@ class fixed_any_invocable<R(Args...), Capacity>
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const {
     METL_HARDEN(this->ops_ != nullptr);
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
@@ -830,12 +819,6 @@ class fixed_any_invocable<R(Args...), Capacity>
   /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
   void assign(F&& function) {
-    // Every public way of storing a callable comes through here. The wrapper's
-    // own move, move-assignment and swap are noexcept and relocate the callable
-    // through a type-erased move; a callable whose move throws there would
-    // terminate the program. The wrapper cannot make its
-    // noexcept depend on what it holds, so the callable is refused instead.
-    // Lambdas whose captures move without throwing -- nearly all -- are fine.
     static_assert(!std::is_member_pointer_v<std::decay_t<F>>,
                   "fixed_function / fixed_any_invocable cannot store a member pointer: they call "
                   "their target as f(args...). Wrap it in a lambda");
@@ -859,7 +842,9 @@ class fixed_any_invocable<R(Args...), Capacity>
 // ---- noexcept signature -----------------------------------------------------
 
 /// @brief fixed_any_invocable specialization for a `R(Args...) noexcept` signature.
-/// @note Requires a noexcept-invocable callable (enforced by static_assert).
+/// @note Requires a noexcept-invocable callable: the converting constructors and
+///       assignments do not take another one, and `assign` says why in a
+///       static_assert.
 template <typename R, typename... Args, std::size_t Capacity>
 class fixed_any_invocable<R(Args...) noexcept, Capacity>
     : public detail::fixed_any_invocable_impl<true, Capacity, R, Args...> {
@@ -929,7 +914,7 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
   }
 
   /// @brief Invokes the stored callable.
-  /// @pre A target must be stored (has_value() is true); else asserts.
+  /// @pre A target must be stored (has_value() is true); else aborts at every hardening level.
   R operator()(Args... args) const noexcept {
     METL_HARDEN(this->ops_ != nullptr);
     return this->ops_->invoke(this->storage_ptr(), std::forward<Args>(args)...);
@@ -939,12 +924,6 @@ class fixed_any_invocable<R(Args...) noexcept, Capacity>
   /// The callable must fit `Capacity` (`fits<F>`); one that does not fails to compile.
   template <typename F>
   void assign(F&& function) {
-    // Every public way of storing a callable comes through here. The wrapper's
-    // own move, move-assignment and swap are noexcept and relocate the callable
-    // through a type-erased move; a callable whose move throws there would
-    // terminate the program. The wrapper cannot make its
-    // noexcept depend on what it holds, so the callable is refused instead.
-    // Lambdas whose captures move without throwing -- nearly all -- are fine.
     static_assert(!std::is_member_pointer_v<std::decay_t<F>>,
                   "fixed_function / fixed_any_invocable cannot store a member pointer: they call "
                   "their target as f(args...). Wrap it in a lambda");

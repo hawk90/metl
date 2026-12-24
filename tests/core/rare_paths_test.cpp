@@ -1,7 +1,6 @@
 // Paths each type documents but no other test takes: a stepper polled again
-// after it failed, a message queue popped while empty and filled past its last
-// slot, an arena asked for an alignment its storage cannot reach, and the
-// assert and panic handlers reset to their defaults with null.
+// after it failed, an arena asked for an alignment its storage cannot reach, and
+// the assert and panic handlers reset to their defaults with null.
 
 #include "metl_check.hpp"
 

@@ -7,8 +7,7 @@
 // elsewhere the file still builds and its runtime smoke still runs, so the test
 // is green in every configuration in the matrix.
 //
-// Which means it is green when it verified nothing, so it says which. Until the
-// C++20 CI leg existed, nothing ever compiled the asserts at all.
+// That also means it is green when it verified nothing, so it prints which.
 
 #include "metl_check.hpp"
 
@@ -21,21 +20,11 @@
 // feature-test macro for construct.hpp and hide exactly the bug below.
 #include <version>
 
-// Gate on the macro the LIBRARY gates on, not on __cplusplus.
-//
-// The two are not the same condition, and assuming they were is what broke this
-// test the first time it was ever compiled. detail/construct.hpp turns the
-// constexpr-lifetime path on only when the standard LIBRARY also provides a
-// constexpr std::construct_at (__cpp_lib_constexpr_dynamic_alloc). A toolchain
-// can be in C++20 mode with a standard library that does not, and there
-// METL_DETAIL_CONSTEXPR20 is empty, optional's destructor is not constexpr, optional is
-// therefore not a literal type -- and static_asserts written against __cplusplus
-// demand constexpr from a type the library never claimed was constexpr.
-//
-// The opposite mistake is caught here too: when the library DOES advertise
-// the feature, the path must be on. It once was off under libstdc++ because
-// construct.hpp tested the macro before including the header that defines it,
-// and this test then skipped itself in every GCC and Linux-clang C++20 build.
+// Gate on what the library gates on (detail/construct.hpp), not __cplusplus:
+// C++20 mode with a standard library that has no constexpr construct_at cannot
+// build a value in a constant expression. When the library does have it, the
+// path must be on. It once was off under libstdc++, because construct.hpp
+// tested the macro before including the header that defines it.
 #if defined(__cpp_lib_constexpr_dynamic_alloc) && __cpp_lib_constexpr_dynamic_alloc >= 201907L && \
     defined(__cpp_constexpr) && __cpp_constexpr >= 201907L
 static_assert(METL_DETAIL_CONSTEXPR_LIFETIME == 1,
@@ -54,8 +43,6 @@ constexpr int constexpr_roundtrip() {
 }
 static_assert(constexpr_roundtrip() == 42, "optional must be constant-evaluable in C++20");
 
-// A constexpr variable with a non-trivial (but constexpr) destructor — requires
-// constant destruction, which only works with the C++20 lifetime path.
 constexpr metl::optional<int> kGlobal{7};
 static_assert(kGlobal.has_value(), "constexpr optional variable must hold a value");
 static_assert(*kGlobal == 7, "constexpr optional operator* must be usable in constant evaluation");

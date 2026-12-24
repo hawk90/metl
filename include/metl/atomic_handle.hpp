@@ -20,12 +20,10 @@ METL_DETAIL_ABI_BEGIN
 /// in the interim (the ABA problem) -- unless that slot is recycled so often
 /// that its generation wraps back to the same value in the meantime: 32768
 /// recycles with the default 16-bit generation, since `handle_pool` issues odd
-/// generations only, about 0.15 ms at a few nanoseconds each, which a thread preempted mid-operation on
-/// another core can sleep through. See handle_pool's wraparound warning; a wider generation makes the handle
-/// 64 bits, which is not lock-free on ARMv7-M. The usual answers are a double-width CAS (64-bit only, needs
-/// `cmpxchg16b`/`CASP`) or stuffing a counter into a pointer's spare bits (breaks under AArch64 PAC/MTE,
-/// x86-64 LA57/LAM). A handle needs neither: the counter is already in the word, and the word is 32 bits, so
-/// a plain single-word CAS suffices on a 32-bit MCU.
+/// generations only, about 0.15 ms at a few nanoseconds each, which a thread
+/// preempted mid-operation on another core can sleep through. See handle_pool's
+/// wraparound warning; a wider generation makes the handle 64 bits, which is not
+/// lock-free on ARMv7-M.
 ///
 /// **Tier 1 — capability-gated.** Instantiating `atomic_handle` requires the
 /// packed type to be *always* lock-free, which means a hardware CAS. ARMv7-M and
@@ -73,9 +71,9 @@ inline constexpr bool has_lock_free_handle_atomic_v = has_lock_free_handle_atomi
 /// LDREX/STREX targets `exchange` and the strong CAS are retry loops (see
 /// `atomic_ref.hpp`). A retry loop built from them is
 /// lock-free, not wait-free, because another thread can always win the race.
-/// That distinction is why this is **not** usable for ISR↔main-loop
-/// synchronisation on a single core: an ISR that preempts a retry loop and
-/// spins waiting for it will deadlock. Mask interrupts there instead.
+/// So use only `load` and `store` between an ISR and the main loop on a single
+/// core. There, each interrupt that lands inside a retry loop costs the main
+/// loop another attempt, without a bound: mask interrupts instead.
 ///
 /// @tparam Handle A `versioned_handle` instantiation.
 ///

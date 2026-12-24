@@ -15,8 +15,8 @@
 // !!! metl::optional::value() / metl::optional::operator* all call
 // !!! METL_ASSERT on the empty/error case, which aborts by default (there is
 // !!! no std::bad_optional_access / bad_expected_access). So you must branch
-// !!! on has_value() / operator bool FIRST, and on std::holds_alternative()
-// !!! before std::get, exactly as this example does. value_or() is the safe
+// !!! on has_value() / operator bool FIRST, and read a variant with
+// !!! std::get_if or std::visit, as this example does. value_or() is the safe
 // !!! default-path.
 
 #include <cstdint>

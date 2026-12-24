@@ -18,29 +18,7 @@
 
 // Stackless cooperative thread, modeled after Adam Dunkels' Protothreads
 // (https://dunkels.com/adam/pt/). Uses Duff's-device style yield via a
-// `switch` over `__LINE__` markers. State is a single `int` (`pt_line_`):
-//
-//     0   = initial / start
-//    -1   = finished
-//   else  = `__LINE__` where the thread suspended
-//
-// Convention:
-//   - Derive from `metl::coro::protothread`.
-//   - Implement `bool run() noexcept`.
-//   - Inside `run()`, wrap the body with `METL_PT_BEGIN()` / `METL_PT_END()`.
-//   - `run()` returns `false` on yield (still running) and `true` on completion.
-//
-// Limitation (inherited from the Protothreads design):
-//   - Yield macros expand to `case __LINE__:` labels. Therefore no two yield
-//     sites may appear on the same source line. Put each yield on its own line.
-//   - Locals are not preserved across yields: store state in class members.
-//   - No yield inside a `switch` of your own. The `case __LINE__:` label then
-//     belongs to that inner switch, and the outer one cannot jump back to it.
-//     Resuming there reaches METL_PT_BEGIN's `default:`, which aborts through
-//     METL_HARDEN rather than reporting the task done with its body skipped.
-//
-// All operations are noexcept; the type has no virtuals, no allocations, and
-// is freestanding-safe.
+// `switch` over `__LINE__` markers.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -57,9 +35,9 @@ namespace coro {
 /// on yield (still running) and true on completion. Runs on a single-threaded
 /// cooperative loop; the body must be non-blocking.
 /// @note Locals are not preserved across yields — store state in members. No two
-///       yield sites may share a source line (each expands to a `case` label),
-///       and no yield may sit inside a `switch` of your own (resuming there
-///       aborts).
+///       yield sites may share a source line (each expands to a `case` label):
+///       put each yield on its own line. No yield may sit inside a `switch` of
+///       your own (resuming there aborts).
 class protothread {
  public:
   protothread() noexcept = default;
@@ -74,6 +52,8 @@ class protothread {
   /// @brief Whether the task has finished. @return true once the body ran to end.
   METL_NODISCARD bool is_done() const noexcept { return pt_line_ < 0; }
   /// @brief Restart the task from the beginning on the next `run()`.
+  /// @note Not from inside `run()`: the next yield overwrites it. Use
+  ///       `METL_PT_RESTART()` there.
   void reset() noexcept { pt_line_ = 0; }
 
  protected:
@@ -115,7 +95,10 @@ METL_DETAIL_ABI_END
     case __LINE__:;            \
   } while (0)
 
-/// @brief Suspend and resume repeatedly until `cond` becomes true, then continue.
+/// @brief Continue at once if `cond` is true; otherwise suspend, and test it again
+///        on each `run()`.
+/// @note It does not yield when `cond` already holds. A loop that may find it true
+///       every time needs a `METL_PT_YIELD()` too.
 #define METL_PT_WAIT_UNTIL(cond) \
   do {                           \
     this->pt_line_ = __LINE__;   \
@@ -126,7 +109,7 @@ METL_DETAIL_ABI_END
       }                          \
   } while (0)
 
-/// @brief Suspend and resume repeatedly while `cond` stays true, then continue.
+/// @brief `METL_PT_WAIT_UNTIL` with the condition negated: waits while `cond` is true.
 #define METL_PT_WAIT_WHILE(cond) METL_PT_WAIT_UNTIL(!(cond))
 
 /// @brief Restart the body from the beginning and yield (keeps the task running).

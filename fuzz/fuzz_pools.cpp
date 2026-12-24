@@ -14,11 +14,11 @@
 //   cleared. And a handle that was not destroyed must ALWAYS resolve, to its
 //   own value and nobody else's.
 //
-// The harness keeps every handle it has ever been given, live or dead, and
-// re-checks all of them after every operation. That is what makes it a test of
-// the generation counter rather than of the happy path: a stale handle only
-// becomes dangerous once its slot has been handed to somebody else, which is
-// many operations after the erase that made it stale.
+// The harness keeps the first 64 handles it is given, live or dead, and re-checks
+// all of them after every operation. That is what makes it a test of the
+// generation counter rather than of the happy path: a stale handle only becomes
+// dangerous once its slot has been handed to somebody else, which is many
+// operations after the destroy that made it stale.
 //
 // As in fuzz_sequence, the payload counts its own live instances, because these
 // pools hold elements in inline storage where a missed destructor is invisible
@@ -52,7 +52,7 @@ struct payload {
 using pool_type = metl::handle_pool<payload, kCapacity>;
 using handle_type = pool_type::handle_type;
 
-/// Every handle the pool has ever issued, with what we believe about it.
+/// A handle the pool issued, with what we believe about it.
 struct record {
   handle_type handle{};
   std::uint32_t value = 0;
@@ -83,8 +83,6 @@ void drive_handle_pool(metl_fuzz::byte_reader& in) {
           METL_FUZZ_TRAP();
         }
       } else {
-        // THE POINT OF THE TYPE. A destroyed handle must never resolve again,
-        // however many times its slot has been recycled since.
         if (resolved != nullptr || pool.contains(r.handle)) {
           METL_FUZZ_TRAP();
         }

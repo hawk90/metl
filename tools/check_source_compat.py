@@ -83,13 +83,13 @@ _BITFIELD_CONSTANT = ("it checks in a constant expression that bitfield::encode 
                       "the field; #167 makes a too-wide constant value a compile error (it is still masked "
                       "at run time)")
 
-# {tag: {old test source or ctest name: "why it may break (#issue)"}}
 _VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
-                   "spelled once, as metl::version_* and METL_VERSION_* in config.hpp")
+                   "spelled once, as METL_VERSION_* in detail/abi.hpp, which metl::version_* in config.hpp repeat")
 _CHAINED = ("it asserts how the unordered containers were built before #699: twice as many slots as "
             "elements, and a table rebuilt in place")
 _HOME_BUCKET = ("its conformance.hpp calls metl::detail::compute_bucket_count, which is not public (README "
                 "Status: metl::detail is not covered) and which #699 removed")
+# {tag: {old test source or ctest name: "why it may break (#issue)"}}
 EXPECTED_BREAKS = {
     "v1.3.0": {
         "metl_umbrella_complete": "it requires the umbrella to include every header under metl/, but "
@@ -384,7 +384,7 @@ def stage(tag, root):
 def restamp(tree):
     """Give the staged tree the version of the headers it now holds (#403).
 
-    tests/core/version_test.cpp checks that metl::version matches the
+    tests/core/version_test.cpp checks that metl::version_* matches the
     CMakeLists project(VERSION), and the CMakeLists checks the ESP-IDF manifest
     against it. Left at the tag's version, the old test fails on every release
     PR, though the version stamps are no API promise.

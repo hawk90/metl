@@ -60,20 +60,7 @@ class byte_reader {
   /// Consumes a length-prefixed slice into `out`, NUL-terminated. Returns the
   /// number of characters copied; the result is always a valid C string.
   ///
-  /// Takes the array BY REFERENCE rather than a pointer and a length, so `N` is
-  /// a compile-time constant. That is not only tidier -- it is what makes the
-  /// bound provable.
-  ///
-  /// With a runtime `capacity`, Ubuntu's gcc vectorises the copy, loses the
-  /// clamp, and reports
-  ///
-  ///   error: writing 16 bytes into a region of size 15
-  ///   note: at offset [50, 65] into destination object 'buf' of size 65
-  ///
-  /// on a 65-byte buffer whose highest written index is 64. Restating the bound
-  /// in the loop condition did not help; the analysis has to stop being a range
-  /// problem. It also removes a caller mistake the old signature allowed --
-  /// passing a length that does not match the array.
+  /// Takes the array BY REFERENCE, so the length always matches the array.
   template <std::size_t N>
   std::size_t c_string(char (&out)[N]) noexcept {
     static_assert(N > 0, "c_string needs room for at least the NUL terminator");

@@ -1,14 +1,5 @@
 // expected's copy, move and destructor are trivial when T's and E's are (#163),
 // and a throwing copy or move destroys nothing it did not build (#685).
-//
-// Each copy and move used to be user-provided for every T and E, so
-// expected<int, int> was not trivially copyable: on AAPCS a function returning
-// one passed it through a hidden pointer instead of r0. Now each operation is
-// trivial when both members' are, and user-provided otherwise.
-//
-// The copy and move constructors used to set the state first and build the
-// member in their body. When that build threw, the already complete base ran
-// its destructor and ended a member that was never built.
 
 #include "metl_check.hpp"
 
@@ -205,7 +196,7 @@ int main() {
   CHECK(failed_copy.error() == 3);
 
 #if !METL_NO_EXCEPTIONS
-  // #685: a throwing copy or move used to destroy the member it never built.
+  // #685: a throwing copy or move must not destroy the member it never built.
   CHECK((balanced<metl::expected<throws_on_copy, int>>(metl::in_place)));
   CHECK((balanced<metl::expected<int, throws_on_copy>>(metl::unexpect)));
   CHECK((balanced<metl::expected<void, throws_on_copy>>(metl::unexpect)));

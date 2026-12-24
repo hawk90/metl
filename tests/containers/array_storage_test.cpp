@@ -1,9 +1,9 @@
 // The contiguous containers reach their elements as one array
-// (include/metl/detail/array_storage.hpp). This test exercises what that
-// change must keep working: indexing and iteration through data() + i across
-// heavy churn (elements destroyed and re-created in place), element types with
-// a const member, an empty container's data(), and Capacity == 0. It runs
-// freestanding, so it means the same thing on QEMU.
+// (include/metl/detail/array_storage.hpp). This test covers indexing and
+// iteration through data() + i across heavy churn (elements destroyed and
+// re-created in place), element types with a const member, an empty
+// container's data(), and Capacity == 0. It runs freestanding, so it means
+// the same thing on QEMU.
 
 #include "metl_check.hpp"
 
@@ -15,8 +15,8 @@
 
 namespace {
 
-// A const member: every re-creation in a slot is a new object the old pointer
-// arithmetic had to reach (see the residual note in array_storage.hpp).
+// A const member: every re-creation in a slot is a new object (see the residual
+// note in array_storage.hpp).
 struct tagged {
   const int id;
   int value;
@@ -107,7 +107,7 @@ int main() {
     CHECK(v.data() == &v[0]);
   }
 
-  // Capacity 0 still instantiates (the storage keeps one slot it never uses).
+  // Capacity 0 still instantiates.
   {
     metl::fixed_vector<int, 0> v;
     CHECK(v.empty());

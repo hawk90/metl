@@ -8,8 +8,8 @@
 ///   | `find`, `contains` | wait-free, `floor(log2(Capacity)) + 2` comparisons |
 ///   | `lower_bound`, `upper_bound` | wait-free, `floor(log2(Capacity)) + 1` comparisons |
 ///   | `equal_range` | wait-free, `2 * floor(log2(Capacity)) + 2` comparisons |
-///   | `try_emplace`, `emplace`, `erase` | wait-free, bounded by `Capacity` moves |
-///   | `erase(iterator)` | wait-free, bounded by `Capacity` moves |
+///   | `try_emplace`, `emplace` | wait-free, bounded by `Capacity + 1` moves |
+///   | `erase`, `erase(iterator)` | wait-free, bounded by `Capacity` moves |
 ///   | `erase_if` | wait-free, bounded by `Capacity` erases, each bounded by `Capacity` moves |
 ///   | `clear`, iteration, destructor | wait-free, bounded by `size()` |
 ///   | copy and move (construct and assign) | wait-free, `size()` copies or moves, no comparisons |
@@ -21,8 +21,8 @@
 ///
 /// Two things this header does not bound, and cannot: `Compare` must itself be
 /// bounded -- a comparator that loops on the key makes every operation above
-/// inherit that loop -- and so must `Key`'s move and destroy operations, which the
-/// shifting runs `size()` times.
+/// inherit that loop -- and so must `Key`'s move, move assignment and destroy
+/// operations, which the shifting runs `size()` times.
 ///
 /// Single-threaded: this type does not synchronise.
 
@@ -67,16 +67,22 @@ METL_DETAIL_ABI_BEGIN
 /// gives.)
 ///
 /// @par Constructors and destructors that use the set
-/// A constructor of the new element must not insert into or erase from the set: that aborts,
-/// at every hardening level (#839).
+/// A constructor of the new element must not insert into or erase from the set:
+/// that aborts, at every hardening level (#839).
 ///
-/// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is moved to
-/// its new slot, then the original is destroyed. A `Key` without a move
-/// constructor is copied instead, so the original is a complete object, and its
-/// destructor runs while the set is half way through. **Such a destructor must
-/// not use the set, not even to look**: it can find a destroyed element, and
-/// erasing can destroy one twice or stop at METL_HARDEN (#820). A `Key` whose
-/// move leaves the source with nothing to do is not affected.
+/// `erase`, `erase_if` and `swap` relocate elements, and so does inserting when `Key`
+/// cannot be move-assigned: each is moved to its new slot, then the original is destroyed.
+/// A `Key` without a move constructor is copied instead, so the original is a complete
+/// object, and its destructor runs while the set is half way through. **Such a destructor
+/// must not use the set, not even to look**: it can find a destroyed element, and erasing
+/// can destroy one twice or stop at METL_HARDEN (#820). A `Key` whose move leaves the
+/// source with nothing to do is not affected.
+///
+/// @par Exceptions
+/// If moving an element throws while an insert or `erase` moves elements inside
+/// the array, the set is left empty. One exception: with a `Key` that can be
+/// move-assigned, an insert whose first such move throws leaves it unchanged.
+/// A throw before those moves changes nothing.
 ///
 /// @tparam Key Element/key type used for ordering and lookup.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
@@ -148,7 +154,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                           const flat_set&,
                           0> other)
       : flat_set(other.comp_size_.functor()) {
-    // `other` is sorted and unique: append, comparing nothing (#644).
     append_copies_from(other);
   }
 
@@ -188,7 +193,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 
     clear();
     comp_size_.functor() = other.comp_size_.functor();
-    // `other` is sorted and unique: append, comparing nothing (#644).
     append_copies_from(other);
     return *this;
   }
@@ -196,8 +200,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The comparator is copied, not moved, as in the move constructor (#691).
-  ///       Every pointer into @p other is invalidated. A throwing element move
-  ///       empties @p other, as there.
+  ///       Every pointer into @p other is invalidated. A throwing move
+  ///       empties @p other, as in the move constructor.
   flat_set& operator=(detail::gated_param<
                       std::is_move_constructible_v<value_type> && detail::functor_move_assignable_v<Compare>,
                       flat_set&&,
@@ -209,9 +213,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 
     clear();
     comp_size_.functor() = detail::functor_move_assign_source(other.comp_size_.functor());
-    // `other` is already sorted and unique, so its elements are appended in
-    // order: no comparison runs, which is what makes the noexcept above true
-    // for a comparator that can throw.
     take_elements_from(other);
     return *this;
   }
@@ -438,7 +439,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @brief Insert @p key if it is absent.
   /// @return @c {iterator to the new element, true}, or @c {iterator to the equal element,
   ///         false} if the key is present.
-  /// @pre A new key fits; a full set asserts. Use @c try_emplace to handle a full set.
+  /// @pre A new key fits; a full set aborts, at every hardening level. Use @c try_emplace otherwise.
   template <typename K>
   std::pair<iterator, bool> emplace(K&& key) {
     const std::pair<iterator, bool> result = try_emplace(std::forward<K>(key));
@@ -467,9 +468,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   ///         but may name a later element; @c metl::erase_if handles that.
   /// @pre @p pos is a dereferenceable iterator into this set; anything else
   ///      aborts, at every hardening level.
-  /// @note Takes precedence over `erase(key)` for an iterator argument. Before
-  ///       this overload existed, `erase(begin())` on a set whose key converts
-  ///       from a pointer, such as `bool`, erased by the converted key (#313).
+  /// @note Takes precedence over `erase(key)` for an iterator argument, also when
+  ///       the key converts from a pointer, as `bool` does (#313).
   iterator erase(const_iterator pos) noexcept(relocate_cannot_throw) {
     return erase_position(pos.operator->());
   }
@@ -541,7 +541,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       flat_set& shorter = (comp_size_.value < other.comp_size_.value) ? *this : other;
       flat_set& longer = (comp_size_.value < other.comp_size_.value) ? other : *this;
       // Counted into `shorter` as each one exists, so a throw leaves each
-      // owning exactly the elements it holds for the clear below.
+      // owning exactly the elements it holds for swap's handler to destroy.
       for (size_type i = common; i < longer.comp_size_.value; ++i) {
         ::new (shorter.slot_address(i)) value_type(static_cast<value_type&&>(longer.data()[i]));
         ++shorter.comp_size_.value;
@@ -553,8 +553,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     }
   }
 
-  // Moves every element of `other` (sorted, unique) onto the end of this empty
-  // container, in order.
   // Copies a sorted, unique set's elements in order. `size()` counts each one
   // as it is built, so a throwing copy leaves the ones before it to the
   // destructor.
@@ -583,6 +581,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 #endif
     other.clear();
   }
+
+  // Moves every element of `other` (sorted, unique) onto the end of this empty
+  // container, in order.
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
     for (size_type i = 0; i < other.comp_size_.value; ++i) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
@@ -742,9 +743,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // Relocates [index, size()) one slot right by construct-then-destroy, for an
   // element that cannot be move-assigned. A throw while constructing slot `i`
   // leaves [0, i) live, slot i dead and (i, size()] holding relocated elements;
-  // the handler destroys exactly those and empties the container, the same
-  // outcome as the assignable path. Slot i is skipped: it is already dead, and
-  // destroying it again would be a double destroy.
+  // the handler destroys exactly those and empties the container. Slot i is
+  // skipped: it is already dead, and destroying it again would be a double
+  // destroy.
   void shift_right_from(size_type index) {
     size_type i = comp_size_.value;
 #if !METL_NO_EXCEPTIONS
@@ -762,11 +763,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 #endif
   }
 
-  // The index of a dereferenceable iterator, checked: an iterator from another
-  // container, or end(), would make erase_at move and destroy outside the
-  // elements. Compared as addresses, as object_pool::index_of does, since
-  // comparing unrelated pointers is unspecified.
-  // A throwing move empties the container, as in insert_shifting.
   iterator erase_position(const value_type* pos) noexcept(relocate_cannot_throw) {
     const size_type index = position_index(pos);
     erase_at(index);
@@ -774,6 +770,10 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     return iterator(data() + (index < comp_size_.value ? index : comp_size_.value));
   }
 
+  // The index of a dereferenceable iterator, checked: an iterator from another
+  // container, or end(), would make erase_at move and destroy outside the
+  // elements. Compared as addresses, as object_pool::index_of does, since
+  // comparing unrelated pointers is unspecified.
   size_type position_index(const value_type* pos) const noexcept {
     const std::uintptr_t offset =
         reinterpret_cast<std::uintptr_t>(pos) - reinterpret_cast<std::uintptr_t>(data());
@@ -784,8 +784,6 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     return static_cast<size_type>(offset / sizeof(value_type));
   }
 
-  // clear() does not relocate first, as this does, so there a destructor may
-  // erase but not insert; its doc says so.
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
     // By value at Capacity 0, where the storage takes no room.
     auto&& storage = this->storage();
@@ -797,8 +795,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // in-array arithmetic (the reasoning is in detail/array_storage.hpp), and
   // nothing at all at Capacity 0 (#696). array_storage::data() goes through a
   // reinterpret_cast, which is never constant-evaluable, so nothing that
-  // reaches it is constexpr. The constructor is, and it does not touch the
-  // storage.
+  // reaches it is constexpr. The constructor is, as it never calls data().
   //
   // The comparator shares a member with the size, so an empty one takes no
   // room (detail/ebo_pair.hpp, #318).
@@ -806,9 +803,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 };
 
 /// @brief Swaps the contents of two flat_sets of the same type, capacity and comparator.
-/// Declared only when the elements and the comparator are swappable; otherwise
-/// `using std::swap; swap(a, b)` still finds std::swap, which moves both whole
-/// containers.
+/// Declared only when the elements and the comparator are swappable.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <typename Key,
           std::size_t N,
           typename Compare,
@@ -824,14 +821,7 @@ inline void swap(flat_set<Key, N, Compare>& a, flat_set<Key, N, Compare>& b) noe
 // same entries compare equal whatever their declared capacities are, since
 // capacity is a storage decision and not part of the value.
 //
-// The comparator type must match, and that restriction is deliberate rather than
-// an oversight. Compare determines the ORDER the entries are stored in, so a
-// flat_set<K, less> and a flat_set<K, greater> holding the same entries
-// hold them in opposite sequences; a lexicographic comparison of the two would
-// report a difference that says something about the comparators rather than
-// about the contents.
-//
-// Elements are the keys themselves, so they are compared directly.
+// The comparator type must match, as it decides the order the entries are in.
 // ---------------------------------------------------------------------------
 
 /// @brief True when both sets hold the same entries in the same order.

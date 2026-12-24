@@ -2,9 +2,8 @@
 //
 // With each table a `constexpr` local, GCC 16 at -O2 and -O3 copied it onto the
 // stack inside the per-byte loop: a 64-byte frame and four vector stores per
-// byte for CRC-32, 32 bytes for CRC-16, 16 for CRC-8. The results were right,
-// so no test noticed. -Os was not affected, which is why the ARM stack probe,
-// built at -Os, could not see it either.
+// byte for CRC-32, 32 bytes for CRC-16, 16 for CRC-8. -Os was not affected, so
+// the ARM stack probe, built at -Os, cannot see it.
 //
 // cmake/CheckStackFrames.cmake reads this TU's .su file. It is compiled at -O2,
 // not linked, and not instrumented, so each frame is the loop's own: a few

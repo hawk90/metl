@@ -64,7 +64,9 @@ class event_dispatcher<R(Args...), Capacity> {
   ///
   /// Only the dispatcher makes a valid one. A default-constructed id is the
   /// invalid id, which no listener has and `unsubscribe` ignores. Ids compare
-  /// with `==` and `!=` and carry nothing else.
+  /// with `==` and `!=` and carry nothing else. An id means something only to the
+  /// dispatcher that returned it: each numbers its listeners from 1, so another
+  /// dispatcher may remove its own listener with the same number.
   class listener_id {
    public:
     constexpr listener_id() noexcept = default;
@@ -87,8 +89,8 @@ class event_dispatcher<R(Args...), Capacity> {
 
   /// Neither copyable nor movable (#319). A copy would keep listeners the
   /// source later unsubscribes, and its ids would name unrelated listeners on
-  /// the other; a move would leave every `listener_id` and RAII subscription
-  /// pointing at the old address. Hold the dispatcher where it is used.
+  /// the other; a move would leave every pointer or reference kept for
+  /// `unsubscribe` naming the old object. Hold the dispatcher where it is used.
   event_dispatcher(const event_dispatcher&) = delete;
   event_dispatcher& operator=(const event_dispatcher&) = delete;
   event_dispatcher(event_dispatcher&&) = delete;
@@ -113,9 +115,8 @@ class event_dispatcher<R(Args...), Capacity> {
   ///        the subscription.
   /// @pre `listener` is not empty; an empty one asserts, as in `subscribe`.
   /// @return The new listener's id, or nullopt if the dispatcher is at capacity.
+  ///         Where the assert is compiled out, an empty listener gives nullopt too.
   METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
-    // An empty listener is a programming error, not "full": nullopt means only
-    // that the dispatcher is full.
     METL_ASSERT(static_cast<bool>(listener));
     if (!listener) {
       return nullopt;
@@ -182,7 +183,9 @@ class event_dispatcher<R(Args...), Capacity> {
   METL_NODISCARD bool empty() const noexcept { return size() == 0; }
 
   /// @brief Invokes every active listener with the given arguments.
-  /// @note Listeners are called in slot order; any return values are discarded.
+  /// @note Listeners are called in slot order, not subscription order: a new
+  ///       listener takes the first free slot, so it may be called before older
+  ///       ones. Any return values are discarded.
   /// @note A listener may subscribe and unsubscribe, on this dispatcher too.
   ///       The event goes to the listeners subscribed when `dispatch` began
   ///       that are still subscribed when their turn comes: one subscribed
@@ -204,8 +207,8 @@ class event_dispatcher<R(Args...), Capacity> {
 
  private:
   // No separate `active` flag: id 0 is never issued, so it marks a free slot.
-  // That keeps a slot at id + delegate (16 B on ARM32, as before the ids went
-  // 64-bit) instead of paying 8-byte-alignment padding after a bool.
+  // That keeps a slot at id + delegate (16 B on ARM32) instead of paying
+  // 8-byte-alignment padding after a bool.
   struct slot {
     listener_id id;
     delegate_type listener;

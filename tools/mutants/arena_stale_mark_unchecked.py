@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::arena_allocator (#637)
 MUTANT = {
     "name": "arena_stale_mark_unchecked",
     "file": "include/metl/arena_allocator.hpp",

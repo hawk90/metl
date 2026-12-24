@@ -2,7 +2,7 @@
 // policy that excludes them all, as a multi-core user supplies one. Run under
 // ThreadSanitizer by the TSAN job: the initializer writes plain data, and every
 // thread that is told "done" reads it, so a missing acquire or release on the
-// state is a data race there and a wrong value anywhere.
+// state is a data race there and may be a wrong value.
 
 #include "metl_check.hpp"
 

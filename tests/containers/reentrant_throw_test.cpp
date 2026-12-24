@@ -2,10 +2,8 @@
 //
 // The containers claim a slot before running T's constructor, so a
 // constructor that pushes into the same container gets the next slot, and
-// they undo the claim if the constructor throws. Doing both in one insert used
-// to leave the slot whose constructor never finished counted as live, and the
-// element the constructor inserted outside the live range. The undo now stops
-// at a METL_HARDEN instead: the claim cannot be taken back without moving the
+// they undo the claim if the constructor throws. After both in one insert the
+// undo stops at a METL_HARDEN: the claim cannot be taken back without moving the
 // inner element, and METL does not move elements behind the caller's back.
 //
 // The handler longjmps out of the undo, which runs while the exception

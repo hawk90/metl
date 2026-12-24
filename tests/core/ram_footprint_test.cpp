@@ -1,19 +1,16 @@
 // What a METL container costs in RAM, asserted rather than assumed.
 //
-// WHY THIS EXISTS. METL's flash cost is gated: tools/check_size.py ratchets
-// `.text` on the linked cross probe. Its RAM cost was gated by nothing at all.
-// `.bss` and `.data` are parsed out of that same ELF and discarded, and stack
-// depth is not measured anywhere in the repository.
+// WHY THIS EXISTS. tools/check_size.py gates the static storage of a probe, and
+// tools/check_stack.py the stack frames. Neither says which container grew: this
+// pins `sizeof` per type.
 //
-// That gap is not incidental to the design, it is created by it. Invariant I1
-// ("no heap") is enforced by proving `malloc` is absent from the image, which
-// says nothing about what replaced it. What replaced it is inline storage sized
-// by the caller's template argument -- so METL did not remove the memory, it
-// moved it somewhere nothing was watching. And the place it moved it to is
-// worse in one specific way: the heap answers "did it fit" (`malloc` returns
-// null, and METL's whole recoverable-API contract is built on that question),
-// while a `fixed_vector` that does not fit in the frame is a stack overflow,
-// which on an MCU without an MMU quietly rewrites `.bss`.
+// Invariant I1 ("no heap") is enforced by proving `malloc` is absent from the
+// image, which says nothing about what replaced it: inline storage sized by the
+// caller's template argument. That is worse in one specific way: the heap answers
+// "did it fit" (`malloc` returns null, and METL's whole recoverable-API contract
+// is built on that question), while a `fixed_vector` that does not fit in the
+// frame is a stack overflow, which on an MCU without an MMU quietly rewrites
+// `.bss`.
 //
 // WHAT IS ASSERTED, and why in this form. Not raw byte counts: `sizeof` depends
 // on the ABI (`size_type` is 8 bytes on the host and 4 on ARM32), so a table of
@@ -67,20 +64,16 @@ constexpr std::size_t align_slack() {
 }
 
 /// An EMPTY comparator, hasher or key equality takes no room: each shares a
-/// member with a count through detail/ebo_pair.hpp (#318). Before that, a
-/// `std::less` with no members cost a whole alignment unit, 8 bytes in
-/// `flat_map<u32, u64, 256>`, and this file charged a slot for it. That slot
-/// is gone, so a functor that takes room again fails these budgets.
+/// member with a count through detail/ebo_pair.hpp (#318). A functor that takes
+/// room fails these budgets.
 
 /// `sizeof(C)` is at most the payload, plus `words` bookkeeping words, plus
 /// what alignment can add. Empty functors are charged nothing.
 ///
 /// Deliberately `<=`: a container that gets SMALLER is not a regression, and
 /// this must not be the reason somebody cannot shrink one. The cost of `<=` is
-/// a few bytes of slack -- three on ARM32, seven on the host -- which is still
-/// tight enough that adding one `size_type` member to any container below
-/// breaks the build on both. That is the regression this is here to catch, and
-/// it is verified by mutation rather than assumed: see the commit message.
+/// a few bytes of slack: up to alignof(C) - 1. On ARM32 a container aligned to 8
+/// can hide one more `size_type` member in it; the host build catches that.
 template <typename C>
 constexpr bool fits(std::size_t payload, std::size_t words) {
   return sizeof(C) <= payload + (words * kWord) + align_slack<C>();
@@ -143,7 +136,7 @@ static_assert(fits<metl::flat_set<u32, 256>>(256 * sizeof(u32), 1),
 //
 // It stores `value_type` -- a pair -- so `pair<u32, u64>` is 16 bytes, not 12:
 // four bytes of padding between the key and the eight-byte-aligned value. A
-// caller who budgets 256 * (4 + 8) = 3072 bytes gets 4112. That is a property
+// caller who budgets 256 * (4 + 8) = 3072 bytes gets 4104. That is a property
 // of the layout, not of METL's bookkeeping, which is why the assertion is
 // written against `value_type` and the arithmetic is spelled out.
 // ---------------------------------------------------------------------------
@@ -199,7 +192,7 @@ static_assert(sizeof(wide_set) >= 64 * sizeof(wide_key) + index_bytes(64, 64, 1,
 // ---------------------------------------------------------------------------
 // NO CLIFF. The bucket count still doubles past a power of two, but a bucket is
 // one link, not an element: one more element costs itself and 128 bytes of
-// links. Before #699 it doubled the container (4184 -> 8344 bytes here).
+// links.
 // ---------------------------------------------------------------------------
 using map_128 = metl::static_unordered_map<u32, u64, 128>;
 using map_129 = metl::static_unordered_map<u32, u64, 129>;
@@ -225,15 +218,9 @@ static_assert(!fits<too_fat>(256 * sizeof(u32), 1),
 static_assert(fits<too_fat>(256 * sizeof(u32), 3),
               "fits<> rejected a container that is exactly within its budget");
 
-// #17 shrank function_ref to a two-pointer union layout ("perf(function_ref):
-// shrink to 2-pointer union layout (P0792)"). That is a claim about sizeof, and
-// it is the only claim of its kind in the log that nothing here was holding --
-// this file pins eleven containers and did not pin the type whose whole commit
-// was about its size.
-//
-// Stated as an exact equality rather than a bound: two pointers is the design,
-// and one more word would be a regression worth a conversation even though it
-// would still "fit".
+// function_ref, stated as an exact equality rather than a bound: two pointers is
+// the design, and one more word would be a regression worth a conversation even
+// though it would still "fit".
 static_assert(sizeof(metl::function_ref<void()>) == 2 * sizeof(void*),
               "function_ref is a two-pointer union (P0792); #17 shrank it to this");
 static_assert(sizeof(metl::function_ref<int(int, int)>) == 2 * sizeof(void*),

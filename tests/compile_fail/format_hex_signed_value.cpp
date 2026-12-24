@@ -1,9 +1,9 @@
 // EXPECT-ERROR: try_format_hex takes an UNSIGNED value
 //
 // A hex field is a bit pattern, and a negative signed value is sign-extended
-// before it is printed -- so -1 as an int8_t formats as FFFFFFFF rather than
-// FF. The output is well-formed hex of the wrong width, which is exactly the
-// kind of wrong a log line does not reveal.
+// before it is printed -- so -1 as an int8_t would format as FFFFFFFFFFFFFFFF
+// rather than FF. The output is well-formed hex of the wrong width, which is
+// exactly the kind of wrong a log line does not reveal.
 
 #include <cstdint>
 

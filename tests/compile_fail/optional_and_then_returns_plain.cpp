@@ -4,10 +4,6 @@
 // return an optional. A callable returning a plain value is the natural mistake
 // -- that is `transform` -- and without this assertion the chain would compile
 // and the "empty" case would be a value nobody produced.
-//
-// #12 added this constraint. Nothing pinned it: a unit test can only exercise
-// the callables the constraint ACCEPTS, so a constraint gone always-true stays
-// green in every test that exists.
 
 #include <metl/optional.hpp>
 

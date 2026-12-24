@@ -1,6 +1,6 @@
 // Semihosting link+run smoke test for a real embedded C library.
 //
-// Unlike tests/embedded_smoke.cpp (a compile-only archive), this translation
+// Unlike tests/embedded/embedded_smoke.cpp (a compile-only archive), this translation
 // unit has a main() and is LINKED against a bare-metal libc (picolibc for the
 // QEMU run, or newlib-nano for the link-only fallback) and, under picolibc +
 // QEMU semihosting, actually RUN on an emulated Cortex-M. It exercises a

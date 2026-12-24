@@ -2,15 +2,7 @@
 
 /// @file
 /// @brief Shared CRC machinery for the CRC-8/16/32 headers: nibble tables,
-///        per-byte update steps and the span / C-string fold adapters.
-///
-/// The three public CRC widths (crc8/crc16/crc32) differ only in polynomial,
-/// shift direction and register width. This file holds everything they share,
-/// parameterized on those: the compile-time nibble lookup table
-/// (`crc_nibble_table`), the reflected and forward per-byte update steps built
-/// on it, the NUL scan, and the adapters that fold a byte span or a
-/// NUL-terminated string through an update step. A width header supplies only
-/// its parameters.
+///        per-byte update steps and the span / character fold adapters.
 
 #include "metl/config.hpp"
 #include "metl/span.hpp"
@@ -42,7 +34,6 @@ struct crc_nibble_table {
   Crc entries[16];
 };
 
-/// Builds the reflected (LSB-first) nibble table.
 template <typename Crc, Crc Polynomial>
 constexpr crc_nibble_table<Crc, Polynomial, true> make_crc_nibble_table_reflected() noexcept {
   crc_nibble_table<Crc, Polynomial, true> table{};
@@ -57,7 +48,6 @@ constexpr crc_nibble_table<Crc, Polynomial, true> make_crc_nibble_table_reflecte
   return table;
 }
 
-/// Builds the forward (MSB-first) nibble table.
 template <typename Crc, Crc Polynomial>
 constexpr crc_nibble_table<Crc, Polynomial, false> make_crc_nibble_table_forward() noexcept {
   constexpr unsigned width = sizeof(Crc) * 8u;
@@ -83,7 +73,6 @@ inline constexpr auto crc_nibble_table_reflected_v = make_crc_nibble_table_refle
 template <typename Crc, Crc Polynomial>
 inline constexpr auto crc_nibble_table_forward_v = make_crc_nibble_table_forward<Crc, Polynomial>();
 
-/// One byte through a reflected nibble table.
 template <typename Crc, Crc Polynomial>
 constexpr Crc crc_update_byte_reflected(Crc crc, std::uint8_t byte) noexcept {
   constexpr const auto& table = crc_nibble_table_reflected_v<Crc, Polynomial>;
@@ -93,7 +82,6 @@ constexpr Crc crc_update_byte_reflected(Crc crc, std::uint8_t byte) noexcept {
   return crc;
 }
 
-/// One byte through a forward nibble table.
 template <typename Crc, Crc Polynomial>
 constexpr Crc crc_update_byte_forward(Crc crc, std::uint8_t byte) noexcept {
   constexpr unsigned width = sizeof(Crc) * 8u;
@@ -118,8 +106,6 @@ inline constexpr bool is_crc_char_pointer_v = std::is_same_v<S, const char*> || 
 template <typename S>
 inline constexpr bool crc_text_refused_v = false;
 
-// A pointer has no bound: a scan for its NUL reads past a buffer that has
-// none. An array is scanned only up to its extent.
 #define METL_DETAIL_CRC_TEXT_MESSAGE                                                             \
   "metl::crc8/crc16/crc32 do not take a char pointer: give the length, as crc32(text, length), " \
   "or pass a span<const std::uint8_t>. A NUL scan reads past an unterminated buffer."

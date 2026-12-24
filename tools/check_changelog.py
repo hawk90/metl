@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """Changelog fragments: one file per change, assembled at release (#272).
 
-Every fix PR used to add a bullet to the same `## [Unreleased]` list in
-CHANGELOG.md, so any two open fix PRs conflicted there. Each merge forced the
-next PR to merge main, resolve the list, rerun pre_push.py and rerun CI. Now
-each change adds its own file, and two PRs never touch the same one:
+Each change adds its own file, so two PRs never conflict in CHANGELOG.md:
 
     changelog.d/<slug>.<type>.md
 

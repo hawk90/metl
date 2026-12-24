@@ -17,7 +17,8 @@ namespace detail {
 // which is why only Clang showed it.
 //
 // An aligned word load or store is single-copy atomic on ARMv6-M, and DMB
-// orders memory accesses, so load/store with acquire and release need neither.
+// orders memory accesses, so an acquire load and a release store need neither
+// an exclusive access nor a library call.
 #if defined(__ARM_ARCH_6M__) || \
     (defined(__ARM_ARCH) && __ARM_ARCH == 6 && defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M')
 #define METL_DETAIL_WORD_ATOMIC_ARMV6M 1
@@ -57,9 +58,9 @@ inline void word_atomic_store(volatile T* object, T value, std::memory_order ord
 }
 #endif
 
-/// @brief A word-sized index shared with an interrupt or another core, with
-///        only atomic `load` and `store`: what the SPSC rings need, and nothing
-///        that would need a compare-exchange.
+/// @brief A word-sized index or state shared with an interrupt or another core,
+///        with only atomic `load` and `store`: what the SPSC rings and
+///        `once_flag` need, and nothing that would need a compare-exchange.
 ///
 /// Everywhere but ARMv6-M this is `std::atomic<T>`, and it static_asserts that
 /// the atomic is lock-free: an ISR-shared index must never take a lock. On

@@ -1,4 +1,4 @@
-// The memory-safety floor at METL_HARDENING_NONE.
+// The memory-safety floor at METL_HARDENING_NONE (#241).
 //
 // This TU strips METL_ASSERT. Each case below is a precondition violation that,
 // with only METL_ASSERT guarding it, wrote out of bounds:
@@ -186,8 +186,7 @@ int main() {
     CHECK(ok != nullptr);
   }
 
-  // Empty pops on the ring containers: destroyed a dead slot and wrapped
-  // size_ to SIZE_MAX; a fixed_queue destructor then looped ~2^64 times.
+  // Empty pops on the ring containers.
   {
     metl::ring_buffer<int, 4> ring;
     g_fired = false;
@@ -237,8 +236,7 @@ int main() {
     metl::fixed_vector<int, 0> none;
     CHECK(guarded_against([&] { (void)none.emplace_back(1); }));
 
-    // The ring containers had no such guard: emplacing into a full zero-capacity
-    // ring or deque returned back()/front(), a reference to no object.
+    // The ring containers too: a full zero-capacity one has no element to return.
     metl::ring_buffer<int, 0> no_ring;
     CHECK(guarded_against([&] { (void)no_ring.emplace_back(1); }));
     CHECK_EQ(no_ring.size(), 0u);
@@ -330,8 +328,7 @@ int main() {
   }
 
   // static_unordered_map / static_unordered_set: a new key into a full table.
-  // At this level nothing used to stop it, so size() passed Capacity and full()
-  // answered false (#579).
+  // size() must not pass Capacity (#579).
   {
     using map_type = metl::static_unordered_map<int, int, 2>;
     map_type map;
@@ -383,9 +380,9 @@ int main() {
     CHECK_EQ(copy_counted::copies, copies);
   }
 
-  // flat_map / flat_set: a duplicate key is not a precondition violation any
-  // more. emplace hands back the stored element, as the unordered containers
-  // do, and stores nothing twice at any level.
+  // flat_map / flat_set: a duplicate key is not a precondition violation.
+  // emplace hands back the stored element, as the unordered containers do, and
+  // stores nothing twice at any level.
   {
     metl::flat_map<int, int, 4> map;
     (void)map.emplace(1, 10);
@@ -459,7 +456,7 @@ int main() {
     CHECK(stale.used() > invalidated.offset);
   }
 
-  // monotonic_buffer: the same zero-byte cases, which it already got right.
+  // monotonic_buffer: the same zero-byte cases.
   {
     metl::monotonic_buffer<64> buffer;
     CHECK(guarded_against([&] { (void)buffer.try_allocate(0, 3); }));

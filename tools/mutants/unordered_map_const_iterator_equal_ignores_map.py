@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# static_unordered_map::const_iterator (#780)
 MUTANT = {
     "name": "unordered_map_const_iterator_equal_ignores_map",
     "file": "include/metl/static_unordered_map.hpp",

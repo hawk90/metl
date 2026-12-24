@@ -2,10 +2,9 @@
 // the target's must be refused like an exact-signature one.
 //
 // `int (*)(long)` into `fixed_function<int(int)>` takes the generic callable
-// path, not the exact-signature overload that asserts non-null, so it used to
-// be stored as an engaged target -- `has_value()` true, and calling it jumped
-// to address 0. The assert is observed with a handler that longjmps out before
-// the abort, as tests/core/hardening_common.h does, so this runs on QEMU too.
+// path, not the exact-signature overload, and must assert non-null there too.
+// The assert is observed with a handler that longjmps out before the abort, as
+// tests/core/hardening_common.h does, so this runs on QEMU too.
 
 #include "metl_check.hpp"
 
@@ -70,8 +69,7 @@ int main() {
   }
 
   // An empty wrapper of another capacity, signature or kind converts to an
-  // empty one. It used to be wrapped as a callable: `if (f)` held, and the
-  // call asserted inside the empty inner wrapper.
+  // empty one, not to a wrapper that holds an empty callable.
   {
     const metl::fixed_function<int(int), 16> empty_small;
     const metl::fixed_function<int(int) noexcept, 16> empty_noexcept;

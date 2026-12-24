@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::coro::scheduler (#367)
 MUTANT = {
     "name": "scheduler_exhausted_numbers_reissue_one",
     "file": "include/metl/coro/scheduler.hpp",

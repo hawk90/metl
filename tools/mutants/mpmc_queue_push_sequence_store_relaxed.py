@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::mpmc_queue (#341)
 MUTANT = {
     "name": "mpmc_queue_push_sequence_store_relaxed",
     "file": "include/metl/mpmc_queue.hpp",

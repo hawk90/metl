@@ -304,8 +304,7 @@ int main() {
 
   // ---------------------------------------------------------------------
   // Equal deadlines run in scheduling order, re-arms included: four tasks due
-  // at 0 that each re-arm at `now` take strict turns. Ties broken by heap
-  // position gave 50 0 0 50 over 100 dispatches.
+  // at 0 that each re-arm at `now` take strict turns.
   // ---------------------------------------------------------------------
   {
     scheduler_type scheduler;

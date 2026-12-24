@@ -1,8 +1,8 @@
 // EXPECT-ERROR: try_format_uint takes an UNSIGNED value
 //
 // A negative signed value converted to unsigned is a huge positive number, so
-// -1 would print as 4294967295 rather than failing. The output is a plausible
-// reading of a counter that has simply gone the other way.
+// -1 would print as 18446744073709551615 rather than failing. The output is a
+// plausible reading of a counter that has simply gone the other way.
 
 #include <cstdint>
 

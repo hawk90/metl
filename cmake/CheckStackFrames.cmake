@@ -1,7 +1,7 @@
 # CheckStackFrames.cmake
 #
 # Builds an object target compiled with -fstack-usage, then fails if any frame
-# in its .su files exceeds MAX_BYTES. Run as a standalone script:
+# in its .su files exceeds MAX_BYTES or is not of static size. Run as a script:
 #
 #   cmake -D BUILD_DIR=<build> -D TARGET=<target> -D SU_DIR=<dir> \
 #         -D MAX_BYTES=<n> [-D CONFIG=<cfg>] [-D IGNORE=<regex>] \

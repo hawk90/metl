@@ -1,10 +1,11 @@
 // mpmc_queue throughput, and what it costs relative to spsc_queue.
 //
-// The comparison is the point. spsc_queue is wait-free per operation and touches
-// no shared counter; mpmc_queue pays a compare-exchange per operation on a
-// counter every thread contends for. Anyone choosing between them should be able
-// to see that price rather than guess at it — and with one producer and one
-// consumer, spsc is the right answer whenever the roles really are fixed.
+// The comparison is the point. spsc_queue is wait-free per operation and has no
+// compare-exchange and no counter that two threads write; mpmc_queue pays a
+// compare-exchange per operation on a counter every thread contends for. Anyone
+// choosing between them should be able to see that price rather than guess at
+// it — and with one producer and one consumer, spsc is the right answer whenever
+// the roles really are fixed.
 //
 // Contended numbers are noisy by nature: the harness reports the spread, and a
 // difference is only real when the ranges do not overlap.

@@ -1,8 +1,7 @@
 // EXPECT-ERROR: delegate::bind cannot take a temporary
 //
-// delegate::bind for a const member function took `const T&`, which binds a
-// temporary too; the delegate then called through a destroyed object. Only
-// clang warned (METL_LIFETIME_BOUND). The rvalue overload now refuses it.
+// A `const T&` parameter would bind a temporary and leave the delegate calling
+// a destroyed object. The rvalue overload refuses it.
 
 #include <metl/delegate.hpp>
 

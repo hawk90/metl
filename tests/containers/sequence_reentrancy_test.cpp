@@ -1,16 +1,9 @@
 // Sequence containers when an element's constructor or destructor calls back
 // into the container that holds it.
 //
-//   * Removal ran ~T() before shrinking, so a destructor that looked itself up
-//     to unregister still found itself and was destroyed twice; one that
-//     cleared the container wrapped size_ to SIZE_MAX.
-//   * Insertion built the element before claiming its slot, so a constructor
-//     that pushed into the same container got the same slot -- the outer
-//     element was overwritten -- and emplace returned back()/front(), which by
-//     then was the inner element.
-//
-// Removal now shrinks first; insertion claims the slot first and returns the
-// element it built.
+// Removal shrinks first, so a destructor that unregisters itself is not
+// destroyed twice. Insertion claims the slot first and returns the element it
+// built, so a constructor that pushes gets a slot of its own.
 
 #include "metl_check.hpp"
 

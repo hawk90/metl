@@ -4,10 +4,10 @@
 // or drain it in place instead of byte at a time.
 //
 // Why this is not `ring_buffer<std::byte, N>` or `spsc_queue<std::byte, N>`:
-// both are element-oriented, and `detail/ring_core.hpp` says outright that a
-// ring's elements are not contiguous, so neither can hand out a pointer and a
-// length. That is exactly what a UART/SPI/CAN receive path needs -- a region to
-// pass to a peripheral, then a single "I wrote n bytes" call.
+// `spsc_queue` moves one element at a time, and `ring_buffer::as_spans` shows
+// only the bytes already in the ring and is not safe between two contexts. A
+// UART/SPI/CAN receive path needs the FREE region to pass to a peripheral, then
+// a single "I wrote n bytes" call.
 //
 // WHAT THIS DOES NOT DO: cache maintenance. If a DMA engine is not coherent with
 // the CPU cache on your part, you must invalidate the region before reading what
@@ -49,12 +49,12 @@ METL_DETAIL_ABI_BEGIN
 /// move, bounded by `Capacity`. No allocation, no retry loop, no CAS.
 ///
 /// **Concurrency contract.** Exactly one producer thread/ISR calls
-/// `writable_span` / `commit_write` / `try_write` / `write`. Exactly one consumer
-/// calls `readable_span` / `consume` / `read`. Anything else is undefined. This is
-/// the same contract as `spsc_queue`, and it is what makes the span protocol safe:
-/// the producer only ever adds readable bytes and the consumer only ever frees
-/// writable ones, so each side's own view of the ring can grow underneath it but
-/// never shrink.
+/// `writable_size` / `writable_span` / `commit_write` / `try_write` / `write`.
+/// Exactly one consumer calls `readable_size` / `readable_span` / `consume` /
+/// `read`. Anything else is undefined. This is the same contract as `spsc_queue`,
+/// and it is what makes the span protocol safe: the producer only ever adds
+/// readable bytes and the consumer only ever frees writable ones, so each side's
+/// own view of the ring can grow underneath it but never shrink.
 ///
 /// **Each side's own size query is conservative, never optimistic.**
 /// `writable_size()` on the producer and `readable_size()` on the consumer may
@@ -67,11 +67,11 @@ METL_DETAIL_ABI_BEGIN
 /// return the FIRST CONTIGUOUS RUN, which stops at the physical end of the buffer.
 /// So `writable_span().size()` can be smaller than `writable_size()` — that is the
 /// wrap, not a full ring. A caller that needs the rest calls again after
-/// committing/consuming. The alternative (returning two spans) pushes the same
-/// two-step onto every caller including the ones that never wrap; the alternative
-/// after that (mapping the pages twice) needs an MMU and an OS, which I1/I4 rule
-/// out. What is guaranteed: **an empty span means full (or empty) and nothing
-/// else** — if there is any room at all, the contiguous run is non-empty.
+/// committing/consuming. Returning two spans, as `ring_buffer::as_spans` does,
+/// would push the wrap onto every caller, including those that never meet it, and
+/// mapping the pages twice needs an MMU and an OS. What is guaranteed: **an empty span means full (or
+/// empty) and nothing else** — if there is any room at all, the contiguous run is
+/// non-empty.
 ///
 /// @tparam Capacity Ring size in bytes. Power of two, at least 2, so the index
 ///         wrap is a mask rather than a division.
@@ -133,8 +133,9 @@ class spsc_byte_ring {
   }
 
   /// @brief Producer: publish @p count bytes written into `writable_span()`.
-  /// @pre @p count is at most the size of the span `writable_span()` returns now;
-  ///      a larger value asserts and aborts.
+  /// @pre The producer has written the first @p count bytes of its span. @p count
+  ///      is at most the size of the span `writable_span()` returns now; a larger
+  ///      value asserts and aborts.
   /// @note No `try_commit_write`: this cannot fail because the ring is full —
   ///       `writable_span()` already told the caller the exact room. Over-committing
   ///       is a programming error, not a recoverable outcome (SCOPE.md section 9
@@ -182,7 +183,8 @@ class spsc_byte_ring {
 
   /// @brief Producer: copy @p source in.
   /// @pre It fits; overflow asserts and aborts. Use `try_write` where "does not
-  ///      fit" is a normal outcome.
+  ///      fit" is a normal outcome. At `METL_HARDENING_NONE` the check is gone
+  ///      and nothing is written.
   void write(span<const std::byte> source) noexcept {
     const bool written = try_write(source);
     METL_ASSERT(written);
@@ -231,9 +233,6 @@ class spsc_byte_ring {
 
   /// @brief Consumer: copy out into @p destination and release what was copied.
   /// @return How many bytes were copied: `min(readable_size(), destination.size())`.
-  /// @note Returns a count, not a success flag — a short read is the normal case,
-  ///       not a failure, so this keeps its plain name (SCOPE.md section 9, R4).
-  ///       It is still `[[nodiscard]]`: dropping the count loses data silently.
   METL_NODISCARD size_type read(span<std::byte> destination) noexcept {
     const size_type tail = tail_.load(std::memory_order_acquire);
     const size_type head = head_.load(std::memory_order_relaxed);

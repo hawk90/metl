@@ -11,8 +11,7 @@
 ///   | `swap` | wait-free, bounded by the larger `size()` |
 ///
 /// The stack is an index into inline storage, so a push or pop is one construction
-/// or destruction plus an increment -- independent of depth. `clear` runs one
-/// destructor per live element, at most `Capacity` of them.
+/// or destruction plus an increment -- independent of depth.
 ///
 /// Single-threaded: this type does not synchronise.
 

@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Keep the documentation's checkable claims checked.
 
-docs/COOKBOOK.md opens with "Every section links a compiled, CI-run example
-under examples/". That is a claim about CI, and until now nothing in CI
-tested it -- the same shape of problem as a benchmark that asserts nothing or a
-checklist item nobody measures. This script tests the parts of it that a machine
-can settle:
+docs/COOKBOOK.md opens with "Every recipe links a compiled, CI-run example
+under examples/". That is a claim about CI. This script tests the parts of such
+claims that a machine can settle:
 
   D1  every `metl::Name` used in the docs exists in a public header.
       Catches an API that was renamed or removed while the prose kept using it.
@@ -27,9 +25,7 @@ can settle:
       8, and the table names no checker that has been deleted or renamed.
   D7  README.md states no test-suite size ("N tests"). It states the rule
       instead -- every test except a reasoned deny-list -- which does not move
-      when a test is added. A stated figure went stale (71 and 68 where the
-      runner produced 76 and 72), and checking it made every PR that added a
-      test edit the same README line.
+      when a test is added.
   D8  every tests/**/*_test.cpp is registered in CMakeLists.txt -- in
       set(_metl_tests) or as a metl_cc_test SRCS -- and the list names no file
       that is gone. The QEMU runner and the amalgamation check glob tests/, so
@@ -37,16 +33,10 @@ can settle:
       sanitizer, MSVC or coverage leg ever builds it.
 
 D5 is a different shape from the others and the difference is the point. D1-D4
-check that two things agree; D5 forbids the second thing from existing. It was
-added after the size budgets were raised in #66 and the figures quoted in
-.github/workflows/ci.yml and a planning note were not, so the repository stated
-three answers to "what is the Cortex-M0 budget" and two of them were a
-measurement that no longer existed. Nothing failed, because nothing was
-checking; the ratchet itself was correct the whole time.
-
-A checker that verified the copies matched would have caught it. It would also
-have institutionalised the copies. tools/check_size.py holds BUDGETS, that is
-where the number is, and prose points at it -- so there is nothing to drift.
+check that two things agree; D5 forbids the second thing from existing. A checker
+that verified the copies matched would institutionalise the copies.
+tools/check_size.py holds BUDGETS, that is where the number is, and prose points
+at it -- so there is nothing to drift.
 
 What this deliberately does NOT do is compile the snippets. They are excerpts:
 they interleave top-level definitions with statements, call functions the prose
@@ -98,27 +88,15 @@ SIZE_BUDGET_EXEMPT = {
     SIZE_BUDGET_SOURCE: "holds BUDGETS -- it is the single source",
     "tools/check_docs.py": "must contain the pattern to test for it: the regex "
                            "above and the self-test fixture below",
-    # Listed rather than relied upon. Its `"cortex-m0": 136,` happens not to
-    # match, because the quote sits where the regex wants whitespace -- which is
-    # luck, not a decision, and a comment in that file written any other way
-    # would fail a rule it is not the subject of. It holds the STACK budgets,
-    # which are its own single source for the same reason.
+    # It holds the STACK budgets, a single source of their own. A three-digit
+    # budget there would match.
     "tools/check_stack.py": "holds the stack-depth BUDGETS -- the single source "
                             "for those, as check_size.py is for code size",
 }
 SIZE_SCANNED_SUFFIXES = (".md", ".yml", ".yaml", ".py", ".txt", ".sh")
 
-# D7: a test-suite size stated in prose. README said "71 tests per core" and
-# "68 tests" for the M0 build; the real figures were 76 and 72 and had been for
-# some time. Nothing was wrong with the runner -- the number is DERIVED from a
-# glob over tests/, so it moves every time a test is added.
-#
-# The first remedy checked the figure against `run_qemu_tests.py --plan`. That
-# kept it true, but every PR that added a test then edited the same README line,
-# and each merge put the other open PRs into conflict; a figure the check could
-# not see ("106 for an ARMv6-M build") still went stale. So the README states the
-# rule the runner follows -- every test except its reasoned deny-list -- and no
-# figure at all. The exact count is in the qemu-conformance job's log.
+# D7: a test-suite size stated in prose. The exact count is in the
+# qemu-conformance job's log.
 TEST_COUNT_FIGURE = re.compile(r"(?<![-\w.])(\d+)\s+(?:tests?|test files)\b")
 
 QUALIFIED = re.compile(r"\bmetl::([a-zA-Z_][a-zA-Z_0-9]*)")

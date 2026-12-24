@@ -13,11 +13,7 @@ copy back -- is correct, passes every test here and every fuzz harness, and puts
 probe, on parts that have 8 KB of SRAM in total. Nothing else in this repository
 would see that happen.
 
-Measured before this was written, so the claim is not theoretical: today the
-largest frame in the probe is small. This gate has nothing to catch right now. That is the normal
-state of a ratchet -- `check_size.py` found no bug either -- and is different
-from a gate that *cannot* fail, which is what the canary below exists to
-disprove.
+A `--self-test` canary proves the gate can fail.
 
 TWO CHECKS, and the second is the one that cannot be argued with:
 
@@ -40,37 +36,15 @@ import argparse
 import pathlib
 import sys
 
-# Budgets in bytes for the LARGEST single frame in the stack probe, per CPU,
-# measured by the `invariants` CI job itself.
+# Budgets in bytes for the LARGEST single frame in the stack probe, per CPU.
 #
-# These started empty on purpose, exactly as check_size.py's did. There is no ARM
-# toolchain on the development machine, and local figures have disagreed with CI
-# repeatedly -- a clang-tidy count with 3.7x slack, a delta with the wrong sign,
-# a header that read clean locally and reported two findings on CI. The job
-# prints the measured maxima with --report, and the numbers were set from THAT
-# output in a follow-up commit.
+# A budget goes DOWN with the change that shrinks the frame. It goes UP only when
+# the probe was deliberately given more to do, with what and why in the commit
+# message -- never to make a red job green. The tolerance is larger than this
+# budget, so only growth past budget + tolerance is caught.
 #
-# A budget goes DOWN with the change that shrinks the frame: a frame under it by
-# more than the tolerance fails. It goes UP only when the probe was deliberately
-# given more to do, and the commit that raises it has to say what and why --
-# never to make a red job green.
-#
-# Measured by the `invariants` job on PR #79, run 32583708742. All four targets
-# agreed on 136 bytes over 39 frames, which is itself worth reading: the deepest
-# frame is the probe's OWN `churn_text`, which declares a 64-byte output buffer
-# because that is how `try_format_uint` works -- the caller supplies the span.
-# METL's own deepest frame was the unordered map's in-place rebuild (removed by
-# #699) at 72 bytes; rewriting it to build into a local array took the same
-# measurement to 8784.
-#
-# Lowered to the nightly on e5e2d972b (run 40227568570): 64 bytes on cortex-m0
-# and 72 on the others, both in the probe's churn functions. The deepest frame
-# fell from 136 with the GCC 13 -> 15 move in #131 and the budget stayed, which
-# left room for a frame to double unseen. A frame under the budget by more than
-# the tolerance now fails, so the change that shrinks it records the budget.
-#
-# Lowered to 48 by #699 (ARM GCC 14.2.rel1): the deepest frame was the unordered
-# map's rebuild, now gone; it is the probe's own churn_text again.
+# The deepest frame is the probe's own churn_text, which declares the output
+# buffer that try_format_uint fills.
 BUDGETS = {
     "cortex-m0": 48,
     "cortex-m3": 48,
@@ -258,8 +232,8 @@ def self_test():
             if not any("I3" in line for line in out):
                 failures.append("S2 fired without naming the invariant it enforces")
 
-            # ...and --report does not excuse it, or the two-step measuring
-            # commit would quietly ship an unbounded allocation.
+            # ...and --report does not excuse it, or a measuring run would let
+            # an unbounded allocation through.
             code, _ = check(collect(root), "self-test-cpu", report=True)
             if code == 0:
                 failures.append("S2 was skipped under --report")

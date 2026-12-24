@@ -34,6 +34,8 @@ class function_ref;
 /// @warning Rvalue callables are rejected — the rvalue-binding constructor is
 ///          deleted to prevent dangling references to temporaries. Bind only to
 ///          lvalues that outlive the function_ref. Function pointers are exempt.
+/// @note Assignment is not atomic: mask an interrupt that may call this
+///       function_ref while assigning to it.
 template <typename R, typename... Args>
 class function_ref<R(Args...)> {
  public:
@@ -51,8 +53,8 @@ class function_ref<R(Args...)> {
   /// @brief Binds a function pointer of another signature that is callable as
   ///        this one, such as `int (*)(long)` for `function_ref<int(int)>`.
   /// @param function Non-null function pointer to reference.
-  /// @note A lambda with that signature binds, and so does `fixed_function`;
-  ///       a plain function did not (#316).
+  /// @note A lambda of that signature binds too, and `fixed_function` accepts
+  ///       both (#316).
   template <
       typename Fp,
       typename = std::enable_if_t<std::is_pointer_v<Fp> && std::is_function_v<std::remove_pointer_t<Fp>> &&
@@ -67,10 +69,6 @@ class function_ref<R(Args...)> {
     METL_HARDEN(function != nullptr);
   }
 
-  // Bind an lvalue callable (const or non-const). Only lvalue references are
-  // accepted: F&& is a forwarding reference, so `is_lvalue_reference<F>` is true
-  // exactly when the argument is an lvalue. `Referenced` carries the callable's
-  // cv-qualification, so the correct (const or non-const) operator() is invoked.
   template <typename F,
             typename Referenced = std::remove_reference_t<F>,
             typename Decayed = std::decay_t<F>,
@@ -86,11 +84,6 @@ class function_ref<R(Args...)> {
   ///       `function_ref`, as with std::function_ref: it refers to the object,
   ///       which may be given a target before the call. Calling it while the
   ///       object is empty fails that object's own check.
-  // METL_LIFETIME_BOUND: function_ref stores a pointer to `function`; the bound
-  // callable must outlive this function_ref. clang diagnoses obvious dangling
-  // (a callable that dies before the function_ref) at the call site. This
-  // complements the deleted rvalue-binding overload below, which already
-  // rejects temporaries outright.
   function_ref(F&& function METL_LIFETIME_BOUND) noexcept
       : storage_(const_cast<void*>(static_cast<const void*>(detail::addressof(function)))),
         callback_(&invoke_object<Referenced>) {}
@@ -99,17 +92,16 @@ class function_ref<R(Args...)> {
   /// @warning Rejects temporaries to prevent dangling references. Bind
   ///          only to lvalues that outlive the function_ref. To pass a lambda
   ///          as an argument, name it first: `auto f = [&] {...}; call(f);`.
-  // Reject rvalue callables: function_ref would store a pointer to a temporary
-  // destroyed at the end of the full-expression (a dangling reference). This is
-  // STRICTER than std::function_ref (P0792), which accepts temporaries. Function
-  // pointers are unaffected — they use the dedicated pointer constructor above.
+  // This is STRICTER than std::function_ref (P0792), which accepts temporaries.
+  // Function pointers are unaffected — they use the dedicated pointer
+  // constructor above.
   //
   // Accepting rvalues would make `call([] {...})` work, and would rely on
   // METL_LIFETIME_BOUND to catch `function_ref<R()> f = [] {...};`. It does not
-  // catch it reliably enough to replace this overload: Clang 21 warns
-  // (-Wdangling) for a local variable, a member of a local aggregate and a
-  // return, but not for an assignment (`f = [] {...};`), and GCC 16 and MSVC
-  // have no such attribute, so there the dangling binding would compile silently.
+  // catch it reliably enough to replace this overload: Clang 21 warns for a
+  // local variable, a member of a local aggregate and a return, but not for an
+  // assignment (`f = [] {...};`), and METL_LIFETIME_BOUND is empty on GCC and
+  // MSVC, so there the dangling binding would compile silently.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<!std::is_lvalue_reference_v<F>>,
@@ -124,7 +116,7 @@ class function_ref<R(Args...)> {
 
   /// @brief Invokes the referenced callable.
   /// @pre A callable must be bound (has_value() is true); invoking an empty
-  ///      function_ref asserts.
+  ///      function_ref aborts at every hardening level.
   R operator()(Args... args) const {
     METL_HARDEN(callback_ != nullptr);
     return callback_(storage_, std::forward<Args>(args)...);
@@ -132,15 +124,17 @@ class function_ref<R(Args...)> {
 
  private:
   // Two-pointer layout à la std::function_ref (P0792): a single word holding
-  // EITHER the bound object's address OR a free-function pointer, plus the
-  // thunk. The thunk selects the active union member per binding kind, so the
-  // two cases never share storage and no dead slot is threaded through calls.
+  // EITHER the bound object's address OR a function pointer (of the exact
+  // signature, or a converted one), plus the thunk. The thunk selects the
+  // active union member per binding kind, so the cases never share storage and no
+  // dead slot is threaded through calls.
   //
   // A union (not a shared `void*`) is required: casting between an object
   // `void*` and a function-pointer type is not portable. The active member is
   // always read back through the SAME member it was written through
-  // (invoke_function reads `function`, invoke_object reads `object`), so this
-  // is well-defined — no cross-member type punning.
+  // (invoke_function reads `function`, invoke_converted reads `converted`,
+  // invoke_object reads `object`), so this is well-defined — no cross-member
+  // type punning.
   // `void (*)()` is the conventional "any function" pointer: the compilers do
   // not warn on a cast to or from it, as they do between two other signatures.
   using generic_function = void (*)();
@@ -182,8 +176,6 @@ class function_ref<R(Args...)> {
     }
   }
 
-  // Referenced carries cv-qualification, so a const callable dispatches to its
-  // const operator() and a non-const callable to its non-const operator().
   template <typename Referenced>
   static R invoke_object(storage bound, Args&&... args) {
     auto* function = static_cast<Referenced*>(bound.object);

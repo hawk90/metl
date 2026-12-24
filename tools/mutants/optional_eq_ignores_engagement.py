@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::optional (#365)
 MUTANT = {
     "name": "optional_eq_ignores_engagement",
     "file": "include/metl/optional.hpp",

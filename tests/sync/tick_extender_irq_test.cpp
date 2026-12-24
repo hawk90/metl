@@ -12,7 +12,7 @@
 // mid-period, then keeps reading until the counter has wrapped and moved on,
 // and only then returns the first reading. That stretches the one window that
 // matters, between reading the counter and updating the total, from a few
-// instructions to most of a period, so the outcome is deterministic.
+// instructions to about half a period, so the outcome is deterministic.
 //
 // What is measured is the step between consecutive ISR readings, which should
 // be one period. With `null_lock` -- the control -- the ISR runs inside the
@@ -22,9 +22,9 @@
 // scenario stopped reproducing the race and the irq_lock result proves nothing,
 // so the control is checked first.
 //
-// Target-only, like irq_masking_test: on a host there is no SysTick, the test
-// reports that and passes. ARMv6-M has no VTOR and is skipped for the same
-// reason irq_masking_test gives.
+// Target-only, like irq_masking_test: on a host there is no SysTick, so the test
+// reports a skip. ARMv6-M has no VTOR and is skipped for the same reason
+// irq_masking_test gives.
 
 #include "metl_check.hpp"
 

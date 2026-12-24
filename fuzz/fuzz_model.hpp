@@ -1,33 +1,16 @@
 // Reference models for the metl fuzz harnesses.
 //
-// WHY THIS EXISTS. Every harness under fuzz/ was, until this file, a
-// MEMORY-SAFETY oracle and not a CORRECTNESS one. fuzz_flat_map.cpp says so in
-// its own header comment: the operations are "bool/return-based (never
-// assert)", and what it checks afterwards is sorted order, `size()`, and that
-// `find` and `contains` agree with each other.
-//
-// All of that is true of a map that returns the wrong value. Shift every stored
-// value by one slot and the keys stay sorted, the size stays right, find and
-// contains still agree -- and 2,400 lines of harness, ASan, UBSan and every
-// ClusterFuzzLite run come back clean. There was nothing anywhere in the
-// repository that could tell a correct answer from a plausible one.
-//
-// A reference model closes that. After every operation the METL container is
-// compared against a std:: container that is known to implement the same
-// semantics, in BOTH directions -- every model entry must be findable in the
-// container with the same value, and every container entry must be in the
-// model. Together with equal sizes that is exact equality, not a spot check.
-//
-// ON THE HEAP, before anyone asks: std::map allocates, and this header is used
-// ONLY by fuzz/, which builds and runs on the host. Invariant I1 ("no heap") is
-// enforced by tools/check_invariants.py against a cross-compiled ARM image
-// built from tests/embedded/invariant_probe.cpp, which does not include this
-// file and never will. Nothing here relaxes I1; it is not in I1's subject.
+// After every operation the METL container is compared with a std:: container in
+// both directions. With equal sizes that is exact equality. Checks of order and
+// size alone also pass for a map that returns the wrong value.
 //
 // WHAT THE MODEL IS NOT. It is not a second implementation to test against on
 // equal terms -- when the two disagree, std:: is right by definition and METL
 // is the thing under test. The model's job is to be obviously correct, so it is
 // written to be dull.
+//
+// std::map allocates. Only host builds include this header, so invariant I1 (no
+// heap) is not affected.
 
 #ifndef METL_FUZZ_FUZZ_MODEL_HPP
 #define METL_FUZZ_FUZZ_MODEL_HPP
@@ -53,10 +36,8 @@ inline void require(bool condition) noexcept {
 ///
 /// `Ordered` says whether the container's iteration order is part of its
 /// contract. flat_map keeps its elements sorted and that IS the contract, so
-/// its iteration is compared position by position against the model. An open-
-/// addressed map has no defined order, so only the contents are compared --
-/// asserting an order there would be testing the hash function, and the harness
-/// would start failing for a change that broke nothing.
+/// its iteration is compared position by position against the model. A hashed
+/// map promises no order, so only its contents are compared.
 template <typename Map, typename Key, typename Value, bool Ordered>
 class map_oracle {
  public:
@@ -115,8 +96,6 @@ class map_oracle {
 
     require((found != nullptr) == (entry != model_.end()));
     require(map_.contains(key) == (entry != model_.end()));
-    // The check the old harness could not make: not just THAT the key is there,
-    // but that the value stored under it is the one that was put there.
     if (found != nullptr) {
       require(*found == entry->second);
     }

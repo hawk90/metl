@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# the rest of the METL_HARDEN floor (#241)
 MUTANT = {
     "name": "atomic_ref_alignment_harden_removed",
     "file": "include/metl/atomic_ref.hpp",

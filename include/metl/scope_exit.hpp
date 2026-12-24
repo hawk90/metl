@@ -86,7 +86,8 @@ class METL_NODISCARD scope_exit {
   /// @note As P0052's `scope_exit`: the callable is moved only when that
   ///       cannot throw, and otherwise copied, so a throw leaves `other` armed
   ///       with its callable intact. A callable that can only be moved, by a
-  ///       move that can throw, leaves the guard without a move constructor.
+  ///       move that can throw, leaves the guard without a move constructor,
+  ///       and cannot be passed to the constructor above either.
   // The gated move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   scope_exit(detail::gated_param<movable, scope_exit&&, 1> other) noexcept(

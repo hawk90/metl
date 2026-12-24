@@ -5,14 +5,14 @@
 // A driver does not want to push bytes one at a time. It wants a REGION: an
 // address and a length it can hand to the peripheral, and then a single "I moved
 // n bytes" call. That is what `writable_span()` / `commit_write(n)` are, and it
-// is the one thing `ring_buffer` cannot do -- its elements are deliberately not
-// contiguous (see detail/ring_core.hpp), so it has no pointer to give out.
+// is the one thing `ring_buffer` cannot do: `as_spans()` shows the elements it
+// holds, not its free space, so it has no region for a peripheral to fill.
 //
 // The interesting part is the SEAM. The span stops at the physical end of the
 // buffer, so a transfer near the end gets a short region even when plenty of
 // space is free. That is not a bug to work around, it is the ring; the loop
-// below simply asks again. This example is sized so the seam is crossed many
-// times, because code that only ever runs on an empty ring never meets it.
+// below simply asks again. This example is sized so that the traffic reaches the
+// seam, because code that only ever runs on an empty ring never meets it.
 //
 // Modelled with a fake peripheral so the whole thing is deterministic and
 // self-checking: it asserts the exact bytes and line boundaries, and returns

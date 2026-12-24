@@ -57,8 +57,12 @@ struct fsm_state_hook {
 /// linear table. On a match it runs the exit hook, commits the new state, runs
 /// the transition action, then runs the entry hook. See `dispatch` for the
 /// important commit-before-action ordering. A transition to the same state runs
-/// all of these too. Of two rules for the same state and event, or two hooks for
-/// the same state, the first in the table is used and the other never is.
+/// all of these too. Of two rules for the same state and event, the first in
+/// the table is used and the other never is; of two hooks for the same state, the
+/// first with a non-empty handler.
+///
+/// Does not synchronise: a `dispatch` in an interrupt is a data race with any use
+/// of the machine in the main loop. Queue the event instead.
 /// @tparam State The state type (comparable with `==`).
 /// @tparam Event The event type (comparable with `==`).
 /// @tparam TransitionCount Number of transition rules in the table.
@@ -176,11 +180,12 @@ class fsm {
   ///         does not report a failure.
   /// @note The new state is committed BEFORE the transition action runs, so a
   ///       reentrant `dispatch()` from within the action observes the updated
-  ///       state and cannot re-fire this same transition. Such a dispatch
-  ///       chains: the state it leaves was never entered, so its exit hook is
-  ///       skipped, and this call's entry hook is skipped because the machine
-  ///       has moved on. `a -> b` whose action dispatches `b -> c` runs
-  ///       `exit a, enter c`.
+  ///       state and cannot re-fire this same transition, unless it is a
+  ///       self-transition: there, dispatching the same event from the action
+  ///       recurses without end. Any other such dispatch chains: the state it leaves
+  ///       was never entered, so its exit hook is skipped, and this call's
+  ///       entry hook is skipped because the machine has moved on. `a -> b`
+  ///       whose action dispatches `b -> c` runs `exit a, enter c`.
   /// @note Not `noexcept`: a transition action that throws propagates out of
   ///       `dispatch`. An entry or exit hook that throws still terminates:
   ///       hooks are invoked from a `noexcept` helper. After a throwing action

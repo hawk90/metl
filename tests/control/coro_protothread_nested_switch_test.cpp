@@ -1,11 +1,9 @@
 // A yield inside a switch of the caller's own.
 //
 // METL_PT_YIELD expands to `case __LINE__:`, and inside a nested switch that
-// label belongs to the nested switch. On resume the protothread's own switch
-// found no matching case, skipped the rest of the body, and run() reported the
-// task done: `steps` stopped at 1 of 3, with no diagnostic. Resuming there now
-// reaches METL_PT_BEGIN's default and aborts through METL_HARDEN, so this holds
-// at every hardening level. The handler longjmps out, so it also runs on QEMU.
+// label belongs to the nested switch. Resuming there aborts through METL_HARDEN
+// at every hardening level, rather than reporting the task done with its body
+// skipped. The handler longjmps out, so this also runs on QEMU.
 
 #include "metl_check.hpp"
 

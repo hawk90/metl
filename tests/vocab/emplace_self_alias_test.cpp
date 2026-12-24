@@ -1,6 +1,5 @@
-// Regression tests for `emplace` whose arguments refer into
-// the object's own current value. Each block failed against the
-// unfixed headers, which destroyed the current member before reading `args`.
+// Regression tests for `emplace` whose arguments refer into the object's own
+// current value: `args` must be read before the current member is destroyed.
 //
 // `poisoned` writes -1 into itself on destruction and -2 when moved from, so a
 // read of a dead or moved-from object shows up as a wrong value without a

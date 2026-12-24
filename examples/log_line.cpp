@@ -35,8 +35,9 @@ struct reading {
 
 /// The scratch buffer is the CALLER's, on purpose: a hidden one inside the
 /// formatter would have to be `static` (not reentrant -- and this kind of code
-/// runs from ISRs) or a stack temporary the caller cannot size. 24 characters
-/// hold any 64-bit value in decimal or hex, sign included.
+/// runs from ISRs) or a stack temporary the caller cannot size. This one is
+/// global, so these helpers are not reentrant either. 24 characters hold any
+/// 64-bit value in decimal or hex, sign included.
 char g_scratch[24];
 
 /// Appends a decimal integer. `append` (rather than `try_append`) is right here

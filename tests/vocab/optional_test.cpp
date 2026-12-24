@@ -371,8 +371,6 @@ int main() {
   }
 
   // `o = {}` resets a scalar optional, as it does in std::optional.
-  // It used to bind `{}` to `U = T` and engage the
-  // optional with `T{}`.
   {
     metl::optional<int> a{5};
     a = {};

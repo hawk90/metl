@@ -4,12 +4,9 @@
 /// @brief Object-lifetime helpers: `metl::detail::construct_at` / `destroy_at`
 ///        and the `METL_DETAIL_CONSTEXPR20` marker. Internal.
 
-// Internal object-lifetime helpers: metl::detail::construct_at / destroy_at.
-//
-// Placement-new and an explicit `->~T()` are NEVER usable in constant
-// evaluation (C++17 or C++20), so a `constexpr` label on a constructor/accessor
-// that routes through them is non-functional — the type cannot actually be
-// constant-initialized.
+// Placement-new is not usable in constant evaluation in C++17 or C++20, and an
+// explicit `->~T()` is not in C++17, so a `constexpr` label on a member that
+// routes through them has no effect there.
 //
 // std::construct_at / std::destroy_at, by contrast, are `constexpr` since C++20
 // (feature-test macro __cpp_lib_constexpr_dynamic_alloc). Types that want to be
@@ -44,7 +41,6 @@
     defined(__cpp_constexpr) && __cpp_constexpr >= 201907L
 #include <memory>  // std::construct_at, constexpr std::destroy_at
 #define METL_DETAIL_CONSTEXPR_LIFETIME 1
-/// @brief `constexpr` when the C++20 constexpr-lifetime path is active, else empty.
 #define METL_DETAIL_CONSTEXPR20 constexpr
 #else
 #define METL_DETAIL_CONSTEXPR_LIFETIME 0

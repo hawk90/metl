@@ -1,10 +1,8 @@
 // Exit reporter for the Cortex-M conformance runner.
 //
 // Linked into every test with -Wl,--wrap=main, so crt0's call to main lands here
-// first. That matters because the tests are not uniform: only 30 of the 75 use
-// tests/metl_check.hpp and its exit_code(); the other 45 return raw status codes
-// from main. A sentinel emitted by the shared helper would therefore have
-// covered 40% of the suite. Wrapping main covers all of it and touches no test.
+// first. Not every test uses tests/metl_check.hpp and its exit_code(); the others
+// return raw status codes. Wrapping main covers all of them and touches no test.
 //
 // The line this prints is what the runner grades on, rather than QEMU's exit
 // status: semihosting SYS_EXIT does not propagate cleanly on every machine +

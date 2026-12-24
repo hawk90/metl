@@ -5,7 +5,8 @@
 ///
 ///   | Operation                    | Guarantee                                            |
 ///   |------------------------------|------------------------------------------------------|
-///   | `attach*`, `try_attach*`     | wait-free, bounded by `Capacity` squared             |
+///   | `attach*`, `try_attach*`     | wait-free, bounded by `Capacity` squared; cubed      |
+///   |                              | inside nested rounds                                 |
 ///   | `detach`, `is_attached`      | wait-free, bounded by `Capacity`                     |
 ///   | `run_once`                   | bounded: O(n^2) in the n tasks attached, plus each   |
 ///   |                              | task's own poll cost                                 |
@@ -14,9 +15,9 @@
 /// The task table is a flat array searched linearly, so attaching, detaching and
 /// lookup are `Capacity`-bounded rather than constant -- attaching searches first,
 /// because a task is attached at most once. Attaching also picks an attachment
-/// number no live entry uses, which is up to `2 * Capacity + 1` such searches. The
-/// array is small and fixed, which is the trade this type makes for having no free
-/// list to corrupt.
+/// number no live entry uses, which is up to `2 * Capacity + 1` such searches,
+/// each also over the snapshot of every running round. The array is small and
+/// fixed, which is the trade this type makes for having no free list to corrupt.
 ///
 /// `run_once` visits each attached task once. Its own work is O(n^2) in the n
 /// tasks attached: before polling each entry of its snapshot it searches the live
@@ -30,17 +31,6 @@
 /// otherwise spin, and SCOPE.md section 2 rejects unbounded retry.
 ///
 /// Single-threaded: this scheduler does not synchronise.
-
-// Fixed-capacity round-robin scheduler for `protothread` and `stepper` tasks.
-//
-// Storage policy: non-owning. The scheduler holds raw pointers; the caller
-// keeps tasks alive for as long as they are attached.
-//
-// Polling policy: each `run_once()` polls every attached task exactly once
-// in attachment order, except, in a round run from inside a poll, the tasks
-// whose polls are still running. Tasks that report completion (their poll function
-// returns `false`) are removed in place. `run_until_idle()` repeatedly calls
-// `run_once()` until no task is attached or `max_rounds` is reached.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -78,7 +68,7 @@ namespace coro {
 /// @brief Fixed-capacity, single-threaded cooperative round-robin scheduler.
 ///
 /// Non-owning: holds raw task pointers; the caller keeps tasks alive while
-/// attached. Each `run_once()` polls every attached task exactly once in
+/// attached. Each `run_once()` polls every attached task once in
 /// attachment order and removes completed tasks in place. A round run from
 /// inside a poll leaves out every task whose poll is still running, so no task
 /// is entered while it runs. This is a cooperative
@@ -123,8 +113,8 @@ class scheduler {
   METL_NODISCARD bool try_attach(void* task, poll_fn fn) noexcept { return try_attach_impl(task, fn); }
 
   /// @brief `try_attach_protothread`, where "full" is a programming error.
-  /// @pre The scheduler has room, as `try_attach` describes; otherwise it asserts
-  ///      and aborts. Use `try_attach_protothread` where full is recoverable.
+  /// @pre The scheduler has room; otherwise as `attach`. Use
+  ///      `try_attach_protothread` where full is recoverable.
   template <typename Protothread>
   void attach_protothread(Protothread& t) noexcept {
     static_assert(noexcept(std::declval<Protothread&>().run()),
@@ -133,13 +123,14 @@ class scheduler {
   }
 
   /// @brief `try_attach_stepper`, where "full" is a programming error.
-  /// @pre The scheduler has room, as `try_attach` describes; otherwise it asserts
-  ///      and aborts. Use `try_attach_stepper` where full is recoverable.
+  /// @pre The scheduler has room; otherwise as `attach`. Use `try_attach_stepper`
+  ///      where full is recoverable.
   void attach_stepper(stepper& s) noexcept { attach_checked(static_cast<void*>(&s), &stepper_poll); }
 
   /// @brief `try_attach`, where "full" is a programming error.
   /// @pre The scheduler has room, as `try_attach` describes; otherwise it asserts
-  ///      and aborts. Use `try_attach` where full is recoverable.
+  ///      and aborts, or, where the assert is compiled out, does not attach the
+  ///      task. Use `try_attach` where full is recoverable.
   void attach(void* task, poll_fn fn) noexcept { attach_checked(task, fn); }
 
   /// @brief Detach a task (linear search, O(N)).
@@ -188,13 +179,17 @@ class scheduler {
   /// @note A poll may run `run_once` itself. That nested round leaves out the
   ///       task whose poll called it, and every task an outer round is in the
   ///       poll of, attached again or not: they are still running, and are not
-  ///       counted in its result. The outer round polls them as usual.
+  ///       counted in its result. The outer round then goes on: a task the nested
+  ///       round polled is polled again if its turn is still to come.
   size_type run_once() noexcept;
 
   /// @brief Repeatedly `run_once()` until no task is attached or `max_rounds`
   ///        rounds have run.
   /// @note A task attached during a round, such as the next step a completing
   ///       task hands off to, is polled in a later round of the same call.
+  /// @note Do not call it from a poll: the calling task stays attached and is
+  ///       skipped, so unless it detached itself the call uses all `max_rounds`.
+  ///       Use `run_once` there.
   /// @param max_rounds Upper bound on rounds, guaranteeing termination.
   /// @return The total number of rounds executed.
   size_type run_until_idle(size_type max_rounds = 1024) noexcept;
@@ -323,10 +318,10 @@ class scheduler {
   // the next 2 * Capacity + 1; only rounds nested inside polls can use them all,
   // and then attaching reports false, as when full.
   //
-  // A counter that only wraps was not enough (#310): after 2^32 attaches on a
+  // A counter that only wraps is not enough (#310): after 2^32 attaches on a
   // 32-bit target, a new attachment could share its number with a long-lived
-  // one, and the first to complete removed the other. Cycling a small range
-  // also makes the reuse happen in every test, not after 49 days of uptime.
+  // one, and the first to complete would remove the other. Cycling a small range
+  // also exercises the reuse in every test.
   static constexpr size_type attachment_numbers = (2 * Capacity) + 1;
 
   METL_NODISCARD bool try_take_attachment(size_type& out) noexcept {

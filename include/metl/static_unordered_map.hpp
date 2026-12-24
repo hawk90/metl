@@ -8,13 +8,14 @@
 ///   | `find`, `find_value`, `contains` | wait-free, bounded by `size()` key comparisons |
 ///   | new key, incl. `operator[]` | the same; moves no other element |
 ///   | `erase` | the same; moves nothing |
-///   | `erase(iterator)` | wait-free, one hash, no key comparison; moves nothing |
-///   | `clear`, `erase_if`, iteration, destructor | wait-free, bounded by `Capacity` elements |
+///   | `erase(iterator)` | wait-free, one hash and a walk of its chain, no key comparison; moves nothing |
+///   | `erase_if` | wait-free, bounded by `Capacity` erases, each as `erase(iterator)` |
+///   | `clear`, iteration, destructor | wait-free, bounded by `Capacity` elements |
 ///   | `swap` | wait-free, bounded by `Capacity`; no hashing |
 ///   | copy, move (construct and assign) | wait-free, one insert per element |
 ///
 /// The elements sit in an array of `Capacity` slots. Each hash bucket has a chain
-/// of the elements that fall into it, linked by one- or two-byte slot numbers
+/// of the elements that fall into it, linked by small slot numbers
 /// (`detail/chained_index.hpp`). There are at least as many buckets as
 /// `Capacity`, so with a hash that spreads the keys a chain holds about one
 /// element even when the container is full. The bound in the table is for a hash
@@ -54,8 +55,9 @@
 /// defined, and an iterator never equals one of another container's.
 ///
 /// @par Memory footprint
-/// `Capacity` elements, plus for each element a link and a live bit, plus
-/// a link per bucket. A link is one byte up to capacity 255, then two. The bucket
+/// `Capacity` elements, plus for each element a link, a live bit and, for a key
+/// that is not an integer, an enum or a pointer, a hash byte, plus a link per bucket.
+/// A link is one byte up to capacity 255, two up to 65535, then four. The bucket
 /// count is `Capacity` rounded up to a power of two, so only the links jump
 /// there, not the elements. On a 32-bit target 128 elements of two `uint32_t` take
 /// 1304 bytes, 1024 of them the elements.
@@ -288,8 +290,8 @@ class static_unordered_map
   /// @brief Construct an empty map with no elements.
   /// @note noexcept exactly when default-constructing `Hash` and `KeyEqual` is.
   /// Constant-initialized at namespace scope since C++20 (see
-  /// detail/constant_init.hpp): the empty state is all zeros, so the constant image
-  /// lands in `.bss`.
+  /// detail/constant_init.hpp): for a non-zero `Capacity` the empty state is all
+  /// zeros, so the constant image lands in `.bss`.
   constexpr static_unordered_map() noexcept(std::is_nothrow_default_constructible_v<Hash> &&
                                             std::is_nothrow_default_constructible_v<KeyEqual>)
       : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
@@ -322,10 +324,8 @@ class static_unordered_map
   /// @note The hasher and key-equal are copied, not moved, so @p other keeps working ones
   ///       and stays usable (#691); a move-only one is moved. Every pointer into @p other
   ///       is invalidated.
-  //
-  // The elements are re-inserted, which runs the hasher and key comparison, and
-  // the Hash and KeyEqual are copied first, so the move is noexcept only when all
-  // of those are (a throw from one used to end in std::terminate).
+  /// @note If moving or hashing an element throws, @p other keeps all its keys; the
+  ///       values moved by then are in their moved-from state.
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   static_unordered_map(
@@ -371,7 +371,8 @@ class static_unordered_map
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The hasher and key-equal are copied, not moved, as in the move constructor
-  ///       (#691). Every pointer into @p other is invalidated.
+  ///       (#691). Every pointer into @p other is invalidated. A throwing move
+  ///       has the same effect on @p other as in the move constructor.
   static_unordered_map& operator=(
       detail::gated_param<std::is_move_constructible_v<value_type> &&
                               detail::functor_move_assignable_v<Hash> &&
@@ -492,9 +493,9 @@ class static_unordered_map
 
   /// @brief Erase one element equal to @p key, for a key of another type.
   /// @return @c true if an element was erased; @c false if none matched.
-  /// @note One element, even when the key comparison matches several to @p key, such as
-  ///       a prefix. `std` erases all of them and returns how many (#785). To do
-  ///       that here: `while (map.erase(key)) {}`, or `metl::erase_if`.
+  /// @note One element, even when several with @p key's hash compare equal to it.
+  ///       `std` erases all of them and returns how many (#785). To erase by
+  ///       another rule, such as a prefix, use `metl::erase_if`.
   template <typename K,
             typename = std::enable_if_t<detail::is_transparent_v<Hash, KeyEqual> &&
                                         !std::is_same_v<std::decay_t<K>, key_type> &&
@@ -515,6 +516,8 @@ class static_unordered_map
   /// @return @c {iterator to the new element, true}; @c {iterator to the element with
   ///         that key, false} if the key is present; @c {end(), false} if the map holds
   ///         @c Capacity elements. A present key is checked first, so a full map still finds it.
+  /// @note If nothing is inserted, @p value is not moved from; an rvalue key of
+  ///       another type may be, as it is converted first.
   template <typename K,
             typename V,
             typename = std::enable_if_t<std::is_constructible_v<key_type, K&&> &&
@@ -545,7 +548,7 @@ class static_unordered_map
   /// @brief Insert @p key/@p value if @p key is absent.
   /// @return @c {iterator to the new element, true}, or @c {iterator to the element with that
   ///         key, false} if the key is present; the value is not assigned then.
-  /// @pre A new key fits; a full map asserts. Use @c try_emplace to handle a full map.
+  /// @pre A new key fits; a full map aborts, at every hardening level. Use @c try_emplace otherwise.
   template <typename K,
             typename V,
             typename = std::enable_if_t<std::is_constructible_v<key_type, K&&> &&
@@ -563,11 +566,6 @@ class static_unordered_map
   template <typename K, typename V>
   METL_NODISCARD std::pair<iterator, bool> try_insert_or_assign(K&& key, V&& value) {
     if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
-      // Convert first, so the position, the duplicate check and the stored
-      // key all come from the same value; a narrowing conversion would
-      // otherwise store a key that does not belong where the argument put it.
-      // Direct-initialised, not cast, so a consumer still gets the conversion
-      // warning a narrowing key deserves.
       key_type converted(std::forward<K>(key));
       return try_insert_or_assign(static_cast<key_type&&>(converted), std::forward<V>(value));
     } else {
@@ -587,7 +585,7 @@ class static_unordered_map
 
   /// @brief Assign @p value to an existing @p key, or insert the pair if absent.
   /// @return Reference to the assigned-to or newly inserted element.
-  /// @pre A new key fits; a full map asserts. Use @c try_insert_or_assign otherwise.
+  /// @pre A new key fits; a full map aborts, at every hardening level. Use @c try_insert_or_assign otherwise.
   template <typename K, typename V>
   reference insert_or_assign(K&& key, V&& value) {
     const std::pair<iterator, bool> result =
@@ -600,7 +598,7 @@ class static_unordered_map
   /// @brief Key-based subscript: return the mapped value for @p key, default-constructing and
   ///        inserting it if the key is absent (like @c std::unordered_map::operator[]).
   /// @return Reference to the mapped value.
-  /// @pre The map is not full when the key is absent; a violation asserts.
+  /// @pre The map is not full when the key is absent; a violation aborts, at every hardening level.
   mapped_type& operator[](const key_type& key) {
     const size_type hash = mixed_hash(key);
     const size_type existing = find_slot(key, hash);
@@ -613,7 +611,7 @@ class static_unordered_map
   }
 
   /// @brief Key-based subscript (rvalue-key overload); inserts a default value if @p key is absent.
-  /// @pre The map is not full when the key is absent; a violation asserts.
+  /// @pre The map is not full when the key is absent; a violation aborts, at every hardening level.
   mapped_type& operator[](key_type&& key) {
     const size_type hash = mixed_hash(key);
     const size_type existing = find_slot(key, hash);
@@ -621,7 +619,6 @@ class static_unordered_map
       return slot_value(existing)->value;
     }
 
-    // construct_new aborts if the map is full, at every hardening level.
     return slot_value(construct_new(hash, static_cast<key_type&&>(key), mapped_type{}))->value;
   }
 
@@ -738,9 +735,9 @@ class static_unordered_map
   };
 
   // The body of swap, without its clear-both-on-throw.
-  // The slots both use come first. Until those are done each index still
-  // describes its own elements, so if a throw ends an element early (swap's
-  // temporary, say) and its destructor looks here, it finds live ones only.
+  // The slots both use come first, in a loop of their own: until those are done
+  // each index still describes its own elements, so an element destructor that
+  // looks here, when a throw ends an element early, finds live ones only.
   void swap_contents(static_unordered_map& other, spare_element& spare) noexcept(swap_cannot_throw) {
     using std::swap;
     for (size_type i = 0; i < slot_count; ++i) {
@@ -879,9 +876,9 @@ class static_unordered_map
 
 /// @brief Swaps the contents of two static_unordered_maps of the same type and capacity.
 /// Declared only when the elements are move constructible and the hasher and
-/// the key comparison are swappable, as member swap needs; otherwise
-/// `using std::swap; swap(a, b)` still finds std::swap, which moves both whole
-/// containers.
+/// the key comparison are swappable, as member swap needs.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <typename Key,
           typename T,
           std::size_t N,

@@ -1,8 +1,6 @@
 // Regression test: static_unordered_map::emplace must find an existing key
-// first. The previous implementation constructed unconditionally, so a
-// duplicate-key emplace double-constructed over a live element and incremented
-// size_ twice (object leak + size corruption). std::unordered_map semantics:
-// emplace does NOT overwrite an existing key.
+// first. As in std::unordered_map, a duplicate key is not overwritten, and
+// nothing is constructed over the live element.
 
 #include "metl_check.hpp"
 

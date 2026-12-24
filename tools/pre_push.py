@@ -699,7 +699,7 @@ def docs_only(changed):
     """Whether CI classifies this change as documentation-only, so its builds
     are skipped: tools/classify_change.py decides for both, so a path CI
     builds for is never skipped here. The source gates in step 2 have run by
-    then -- check_docs reads the Markdown -- and CI still runs everything."""
+    then -- check_docs reads the Markdown."""
     code, _ = classify_change.is_code("pull_request", changed)
     return not code
 
@@ -737,7 +737,7 @@ def main():
     _, changed = branch_changes()
     if docs_only(changed):
         print(f"pre-push: this branch changes only documentation ({len(changed)} file(s)), "
-              "so the builds are skipped; CI runs them")
+              "so the builds are skipped, here and in CI")
         return 0
 
     print("2b. compile-only jobs: mixed ABI and the ARM probes")

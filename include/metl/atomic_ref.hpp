@@ -52,11 +52,9 @@ namespace detail {
 
 template <typename T>
 inline std::atomic<T>* atomic_ref_cast(T* ptr) noexcept {
-  // The pre-C++20 backport: reinterpret an aligned trivially-copyable
-  // object as a std::atomic<T>. The standard does not formally bless
-  // this, but it is the technique std::atomic_ref is specified to be
-  // equivalent to on every implementation that ships it. The caller checks
-  // alignment with METL_HARDEN in the constructor, at every hardening level.
+  // The pre-C++20 backport: treat an aligned trivially copyable object as a
+  // std::atomic<T>. The standard does not bless this. The constructor checks the
+  // alignment with METL_HARDEN, at every hardening level.
   return reinterpret_cast<std::atomic<T>*>(ptr);
 }
 
@@ -302,8 +300,7 @@ class atomic_ref {
   // object), which is exactly why std::atomic_ref works on non-lock-free types
   // too; so we require size-compatibility, not lock-freedom. Any stricter
   // alignment std::atomic<T> demands is enforced at construction via
-  // required_alignment. (is_always_lock_free is still exposed below for callers
-  // that want to branch on it — e.g. avoiding a lock-pool hop on Cortex-M0.)
+  // required_alignment.
   static_assert(sizeof(std::atomic<T>) == sizeof(T),
                 "atomic_ref requires std::atomic<T> to be the same size as T");
 
@@ -414,10 +411,6 @@ class atomic_ref {
       return detail::atomic_ref_cast(ptr_)->compare_exchange_weak(expected, desired, order);
     }
   }
-
-  // Integral-only fetch operations. SFINAE on a defaulted dependent
-  // template parameter so the method only participates in overload
-  // resolution when T is integral (and non-bool).
 
   /// @brief Atomically add and return the previous value (integral @c T only).
   /// @param arg Value to add.

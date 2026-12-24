@@ -22,22 +22,14 @@ docs/SCOPE.md section 8), so this ratchet tracks *that set* -- adding a type to
 the library moves nothing here until the probe uses it, which is the same
 coverage caveat the invariant audit carries and for the same reason.
 
-THREE GATED METRICS, and the second one is why this file changed. They are
+THREE GATED METRICS. They are
 named here for the sections that dominate them; what is summed is a CLASS (see
 below), and `.text` / `.rodata` / `.bss`+`.data` below mean code / const / ram.
 
-  .text    the code. Gated since #56.
+  .text    the code.
   .rodata  constants -- lookup tables, string literals. Also flash, also
-           deterministic, and it was being MEASURED AND PRINTED on every run of
-           every invariants job since the beginning while being compared against
-           nothing. `rodata = sizes.get(".rodata", 0)` fed a printf and stopped
-           there. That is the "step that can only pass" this file's own header
-           argues against, sitting inside the file that argues it.
-
-           It is not idle either: #28 turned CRC's bit-at-a-time loop into a
-           nibble table by default, which is a deliberate trade of .rodata for
-           speed. A repository that gates .text and not .rodata says that trade
-           is free.
+           deterministic, and not idle: CRC's default nibble table is a
+           deliberate trade of .rodata for speed (#28).
 
   ram      `.bss` + `.data` -- the static storage a caller declares. This is the
            other half of the RAM question that #77 and #79 opened: #77 pins
@@ -100,8 +92,8 @@ something to be compared against.
 `--compare OLD NEW` prints that comparison as Markdown (#409): per CPU, every
 figure old and new with its delta, the sections behind each class that moved,
 "not measured" for a null (never 0, and no delta), and a CPU or figure on one
-side only listed as added or removed. The budgets only catch growth past their
-tolerance; this shows the change below it. The `invariants` job compares its
+side only listed as added or removed. This also shows a change in the stack
+figures below their tolerance. The `invariants` job compares its
 record with the latest release's, and the release compares the new record with
 the previous release's and attaches it as metl-X.Y.Z-measurements.md.
 
@@ -126,117 +118,26 @@ import subprocess
 import sys
 import tempfile
 
-# Budgets in bytes for `.text` of the linked probe, per CPU, measured by the
-# `invariants` CI job itself. A local number is not a substitute and never has
-# been in this repo: there is no ARM toolchain on the dev machine, and even where
-# a local toolchain exists it has disagreed with CI three times running (a
-# clang-tidy figure that was 3.7x slack, a delta with the wrong sign, and a
-# header that reported clean locally and two findings on CI).
-#
-# So these started as None. The job prints the measured sizes with --report, and
-# the numbers were set from that output in a follow-up commit -- the same
-# two-step the clang-tidy ratchet used, for the same reason.
+# Budgets in bytes for `.text` of the linked probe, per CPU. CI's number is the
+# one that gates.
 #
 # A budget goes DOWN with the change that shrinks the probe: a size under it by
 # more than the tolerance fails. It goes UP only when the probe was deliberately
-# given more to link, and the commit that raises it has to say what and why --
-# never to make a red job green. "Do not pad" is the whole point: a budget set
-# above what was measured is a ratchet that has stopped ratcheting.
+# given more to link, with what and why in the commit message -- never to make a
+# red job green. "Do not pad" is the whole point: a budget set above what was
+# measured is a ratchet that has stopped ratcheting.
 #
-# Raised once so far, and it earned its keep. Adding metl/parse.hpp to the probe
-# cost +1504 bytes on Cortex-M0 against +812 on M3/M4/M7 -- the outlier said the
-# fold was using 64-bit arithmetic and a runtime divide on the one target with
-# neither. Fixing that brought M0 to +660 and the spread to 660..704. Had the
-# budget simply been raised to fit the first number, that bug would have shipped.
+# Before raising one:
+#   * A check passes __LINE__ to the assert handler, so comment lines added or
+#     removed above it can grow the code with no code change: past 255 the number
+#     no longer fits a 16-bit `movs` (+4 bytes, measured twice: #601, #161).
+#   * A much larger rise on M0 than on the others usually means 64-bit arithmetic
+#     or a runtime divide, which M0 has no instruction for. metl/parse.hpp first
+#     cost +1504 on M0 against +812, and that was the bug to fix, not the budget.
 #
-# Measured by the `invariants` job on run 32483066357 (PR #66, after the fix).
-#
-# Raised a second time, on Cortex-M0 only, by #504: the probe's
-# static_unordered_set/map keep a bucket's state in two bitsets instead of a
-# byte array. That cost +328 bytes on M0 against +320 on M4 -- no outlier, so no
-# hidden 64-bit or divide path -- and buys 6 bits of RAM per bucket (-768 bytes
-# of the probe's RAM), which ranks above code size (#336). M3/M4/M7 still fit.
-#
-# Raised a third time, on every core, by #337, which links intrusive_list and
-# intrusive_forward_list into the probe. The PR's CI built main's probe beside
-# its own in the same job: probe_main grew 336 bytes on M0 against 276 on
-# M3/M4/M7, and no libc or libgcc symbol arrived -- no outlier. The M0 budget
-# moves by more than that because it was 300 bytes under main's own size:
-# #504 added its +328 to a budget of 3440 while main already measured 3764, so
-# the nightlies have measured 4068 against 3768 since, inside the tolerance.
-# M3/M4/M7 had the opposite gap, 144-168 bytes of slack. Every budget below is
-# now the measurement of the PR that set it (run 40406983623).
-#
-# Raised a fourth time, by 4 bytes on every core, by #601, which links nothing
-# new. fixed_vector::operator[]'s bounds check passes __LINE__ to the assert
-# handler, and #601's gated copy and move operations moved that line from 248
-# to 261: past 255 it no longer fits a 16-bit `movs` immediate and becomes a
-# 32-bit `movw` (+4 bytes in that one function, measured with GCC 16 on M0
-# and M3; run 41559625344 measured +4 on all four cores with CI's GCC 14).
-#
-# Lowered by 52 bytes on every core by #474 (run 41733121080), which gives
-# expected no destructor of its own when T and E are trivially destructible.
-#
-# Lowered by #662, which removes static_message_queue and with it the probe's
-# exercise_message_queue (run on PR #665: M0 -92, M3 -20, M4 -20, M7 -28).
-#
-# Moved by #642 (PR #668), whose FIFO free list gives handle_pool a tail index:
-# M0 +40, M3 0, M4 -4, M7 +8 on CI's GCC 14 linked image.
-#
-# Lowered by #168 (PR #672, run 41983220910): the probe builds without NDEBUG, and
-# the default hardening level is now FAST rather than DEBUG there, so its
-# METL_DASSERT checks compile out: M0 -32, M3 -16, M4 -12, M7 -16.
-#
-# Lowered by #271 (PR #695, run 43711644545): object_pool and handle_pool are
-# trivially destructible when T is, so the probe's two function-local pools of
-# std::uint32_t no longer run clear() at scope exit: M0 -128, M3 -120, M4 -120,
-# M7 -120.
-#
-# Lowered by #318 (PR #709, run 43784939235): empty comparators take no room. CI's
-# GCC 14 linked image: M0 -8, M3 0, M4 0, M7 0 (the M0 difference was not
-# disassembled).
-#
-# Raised a fifth time, on every core, by PR #721, which gives the probe the
-# lookup forms and walks that #718 and #720 made cheaper. Before it, no gate
-# measured them: four hand mutants, each undoing one of those savings, left
-# this image unchanged. The probe's static_unordered_map adds find(k) != end(),
-# contains and a range-for, and a new flat_map does the same plus erase(iterator).
-# Run 45304220111: M0 +640, M3 +504, M4 +508, M7 +512. The M0 excess, 136
-# bytes, is libgcc's __ctzsi2 (64 bytes: ARMv6-M has no count-trailing-zeros
-# instruction, and the unordered walk calls countr_zero) plus Thumb-1 density.
-# No other libc or libgcc symbol arrived, and no 64-bit or divide helper
-# (the probe object's undefined symbols, old against new, with ARM GCC 16).
-#
-# Moved by #162 (PR #723, run 45344322783): try_emplace returns
-# pair<iterator, bool>, and the probe reads .second. M0 +24, M3 -4, M4 -4,
-# M7 -8. On M0 the iterator held across the insert loops spills: probe_main
-# has 145 stack loads and stores against 124 (Thumb-1 has eight low
-# registers); on M3 the same function goes from 153 to 151. Disassembled with
-# ARM GCC 14.2.rel1, whose object deltas match these runs.
-#
-# Moved by #722: map keys are const, so flat_map shifts by construct-then-
-# destroy instead of move-assigning, and the probe's insert and erase paths
-# shrink. M0 -76, M3 -20, M4 -24, M7 -20, measured with ARM GCC 14.2.rel1 on
-# the linked probe, old tree against new.
-#
-# Moved by #161: span.hpp grew, so span::operator[]'s assert line went from 222
-# to 319. 222 fits `movs r2, #imm8`; 319 needs `movw` plus an alignment `nop`,
-# +4 on every core. No instruction other than that constant changed (ARM GCC
-# 14.2.rel1, linked probe, old tree against new).
-#
-# Moved by #745: a pool marks a slot live only after its constructor returns,
-# and the unwind guard no longer undoes the mark. In probe_main the live-bit
-# set moves below the construction and the claim path takes one more branch.
-# M0 +4, M3 +8, M4 +12, M7 +8 (ARM GCC 14.2.rel1, linked probe, old tree
-# against new; #746 alone moves nothing).
-#
-# Moved by #765: try_parse_int applies the sign in one helper that returns the
-# value, so its three returns become one. M0 -12, M3 -4, M4 -8, M7 -12 (ARM GCC
-# 14.2.rel1, linked probe, old tree against new).
-#
-# Moved by #699: the unordered containers find elements through chains of slot
-# numbers, and no longer rebuild a table. M0 -392, M3 -408, M4 -408, M7 -404
-# (ARM GCC 14.2.rel1, linked probe, old tree against new).
+# M0 is larger mainly because it links libgcc's __ctzsi2 (ARMv6-M has no
+# count-trailing-zeros instruction) and Thumb-1 code is less dense. The current
+# values come from the unordered containers' chained index (#699).
 BUDGETS = {
     "cortex-m0": 4300,
     "cortex-m3": 4220,
@@ -253,32 +154,10 @@ BUDGETS = {
 # here; re-measure with --report and say so in the commit, as the error says.
 TOLERANCE_BYTES = 0
 
-# Budgets for `.rodata` of the same linked probe. Measured by the `invariants`
-# job, run 38493698132 (#374): all four targets reported 472, which is what a
-# section of pure constants should do -- it does not depend on instruction
-# selection the way `.text` does. The first budget, 408 (run 32586215841), had
-# drifted to 456 on main within the tolerance; #374's destructor check then
-# stores its file name and expression text, which took it to 472.
-#
-# A toolchain bump moves code generation; it does not move the number of
-# constant bytes the source declares. Slack here would only hide the thing this
-# is for -- a table quietly arriving in the image.
-#
-# Raised to 624 by #337 (run 40406983623, all four targets): the intrusive
-# lists' METL_HARDEN checks store their file names and expression text. Main
-# measured 512 before it, not 472: #504's bitsets had added 40 bytes inside
-# the tolerance without the budget recording them.
-#
-# Lowered to 616 by #474 (run 41733121080, all four targets), by the same
-# change: 8 bytes fewer constants on every core.
-#
-# Lowered to 564 by #168 (PR #672, run 41983220910, all four targets): at the new
-# FAST default the METL_DASSERT checks, and the file names and expression text
-# they store, are gone.
-#
-# Raised to 636 by PR #721 (run 45304220111, all four targets): the probe's new
-# flat_map::erase(iterator) has a METL_HARDEN check, which stores the file name
-# and the expression text.
+# Budgets for `.rodata` of the same linked probe. All four targets report the same
+# number, as a section of pure constants should: it does not depend on instruction
+# selection the way `.text` does. Much of it is the file names and expression
+# text that the METL_HARDEN checks store.
 RODATA_BUDGETS = {
     "cortex-m0": 636,
     "cortex-m3": 636,
@@ -287,31 +166,15 @@ RODATA_BUDGETS = {
 }
 RODATA_TOLERANCE_BYTES = 0
 
-# Budgets for `.bss` + `.data` of the stack probe's object file. Measured by the
-# `invariants` job on PR #83, run 32613760217. All four targets report the same
-# number, and they should: static storage is a sum of `sizeof`, which is an ABI
-# property, and these are four ARM32 targets with the same one. A DIFFERENCE
-# between them would itself be the finding.
+# Budgets for `.bss` + `.data` of the stack probe's object file. All four targets
+# report the same number, and they should: static storage is a sum of `sizeof`,
+# which is an ABI property, and these are four ARM32 targets with the same one. A
+# DIFFERENCE between them would itself be the finding. The current value comes from
+# the unordered containers holding Capacity slots, not twice as many (#699).
 #
 # The figure is large -- more than a Cortex-M0+ with 8 KB of SRAM has -- because
 # the probe deliberately holds realistic-capacity containers. That is the point:
 # at capacity 4-8 the measurement would be noise. It is a probe, not a product.
-#
-# Lowered from 24,304 to the nightly on e5e2d972b (run 40227568570, all four
-# targets). Three changes had made the probe smaller without lowering it, while
-# only a note asked for that: #499 (handle_pool, -384), #503 (object_pool, -112)
-# and #504 (the unordered containers, -768). A size under the budget by more
-# than the tolerance now fails, so the change that shrinks it records the budget.
-# Raised by 8 bytes by #642 (PR #668): the probe's two handle_pools each gain
-# a 4-byte free-list tail (measured 23,048 on M3; .bss layout is the same on
-# every core).
-# Lowered by 28 bytes by #318 (PR #709, run 43784939235): the probe's flat_map,
-# flat_set, fixed_priority_queue and unordered containers no longer hold a word
-# for an empty functor (measured 22,908 on M3, M4 and M7; M0's job stopped at
-# its code budget, and .bss is a sum of sizeof, the same on every core).
-# Lowered by 3,264 bytes by #699: the probe's unordered map and set hold Capacity
-# slots and an index of links, not twice as many slots (ARM GCC 14.2.rel1, the
-# probe's object, the same on every core).
 RAM_BUDGETS = {
     "cortex-m0": 19_644,
     "cortex-m3": 19_644,
@@ -1090,7 +953,7 @@ def self_test():
             failures.append(f"{label}: --report refused an under-budget size")
 
         # No budget recorded fails when enforcing and is fine under --report,
-        # which is the whole mechanism of the two-step.
+        # so a new probe or CPU can be measured before its budget is written.
         code, _ = compare(label, 1234, None, tolerance, "fixture",
                           report=False, key=key)
         if code == 0:

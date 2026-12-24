@@ -8,15 +8,6 @@
 // is a `static_assert` rather than an `enable_if` — a named reason beats "no
 // matching function" — which means it is a hard error, not a substitution
 // failure, and therefore cannot be detected from inside a running test.
-//
-// So it is proved by compiling this file twice, which is what
-// tools/check_compile_fail.py does for every case in this directory.
-//
-// It moved here from tests/containers/ and predates that tool: the job used to
-// run the two compiles inline and check only that the second one FAILED, not
-// why. A typo in this file would have satisfied that forever. The tool requires
-// the diagnostic to match the EXPECT-ERROR line above, so a failure for the
-// wrong reason is now a failure.
 
 #include "metl/fixed_vector.hpp"
 

@@ -1,12 +1,11 @@
 // Assignment semantics of optional that std users rely on.
 //
-//   * optional<bool> from another optional: bool is constructible from
+//   * optional<bool> from another optional is refused: bool is constructible from
 //     optional<U> through its explicit operator bool, so the source's
-//     has_value() became the stored value (an empty optional<int> gave an
-//     engaged optional<bool> holding false). Refused now.
-//   * optional<const T> did not compile: placement new needed a const T* as
-//     void*. It constructs, and value_or drops the const. Like std::optional's,
-//     it is not assignable (#561): emplace or reset replace the value.
+//     has_value() would become the stored value.
+//   * optional<const T> constructs, and value_or drops the const. Like
+//     std::optional's, it is not assignable (#561): emplace or reset replace the
+//     value.
 
 #include "metl_check.hpp"
 

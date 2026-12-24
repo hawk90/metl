@@ -1,10 +1,10 @@
 // Embedded freestanding compile check.
 //
-// Includes every public METL header and forces instantiation of at least
-// one representative type per header. No main(): this translation unit is
+// Includes every public METL header and instantiates the types used below,
+// which do not cover every header. No main(): this translation unit is
 // archived into a static library so the toolchain only validates that the
-// library compiles cleanly under freestanding ARM (Cortex-M) -- no linker
-// is involved beyond the archiver.
+// library compiles cleanly under freestanding ARM (Cortex-M) -- no linker is
+// involved beyond the archiver.
 
 // ---- Every public header ---------------------------------------------------
 #include "metl/arena_allocator.hpp"
@@ -97,9 +97,9 @@ alignas(std::atomic<std::uint32_t>) std::uint32_t g_smoke_atomic_storage{};
 // std::conditional_t and NOT an explicit specialization: `template <> struct
 // S<true> { metl::atomic_handle<H> cell; };` is a concrete class rather than a
 // template, so its member's type is instantiated as soon as the specialization
-// is DECLARED -- which fired atomic_handle's static_assert on Cortex-M0 even
-// though nothing ever selected it. Naming a specialization as a template
-// argument does not instantiate it, so this form really is lazy.
+// is DECLARED, and atomic_handle's static_assert then fires on Cortex-M0 only.
+// Naming a specialization as a template argument does not
+// instantiate it, so this form really is lazy.
 struct smoke_no_atomic_handle {};
 using smoke_handle = metl::versioned_handle<struct smoke_handle_tag>;
 [[maybe_unused]] std::conditional_t<metl::has_lock_free_handle_atomic_v<smoke_handle>,
@@ -122,8 +122,7 @@ static_assert(METL_CXX_STANDARD >= 201703L, "compiler.hpp METL_CXX_STANDARD");
 // config.hpp -- inline constexpr.
 static_assert(metl::version_major == METL_VERSION_MAJOR, "config.hpp version_major");
 
-// crc8/16/32.hpp -- exercise template instantiation; bind results to ODR-used
-// inline constexprs so the compiler emits the functions and walks the body.
+// crc8/16/32.hpp -- evaluated at compile time.
 inline constexpr auto _crc8_empty = metl::crc8(metl::span<const std::uint8_t>{});
 inline constexpr auto _crc16_empty = metl::crc16(metl::span<const std::uint8_t>{});
 inline constexpr auto _crc32_empty = metl::crc32(metl::span<const std::uint8_t>{});
@@ -284,6 +283,5 @@ static_assert(sizeof(metl::storage_for<int>) >= sizeof(int), "type_traits.hpp st
 
 }  // namespace
 
-// Single exported symbol: gives the archiver something to package and lets
-// downstream link tests confirm the TU was actually compiled.
+// Single exported symbol: gives the archiver something to package.
 extern "C" void metl_embedded_smoke_anchor(void) noexcept {}

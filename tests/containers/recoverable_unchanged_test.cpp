@@ -1,13 +1,12 @@
 // A failed try_* leaves the container exactly as it was.
 //
 // The recoverable API promises more than a false / null return: the call that
-// fails must not have touched the object. recoverable_api_test checks the
-// return values; nothing checked the state afterwards, so a try_* that
-// claimed a slot, rotated the ring, released the old target or overwrote a
-// record before noticing it had no room would still pass. Each function here
-// fills the object, makes the failing call, and then reads the whole state
-// back -- every element in order, used(), the destructors a reset runs -- and
-// compares it with what was there before.
+// fails must not have touched the object. A try_* that claimed a slot, rotated
+// the ring, released the old target or overwrote a record before noticing it
+// had no room would break that. Each function here fills the object, makes
+// the failing call, and then reads the whole state back -- every element in
+// order, used(), the destructors a reset runs -- and compares it with what was
+// there before.
 //
 //   * fixed_deque: try_push_front / try_emplace_front on a full deque.
 //   * arena_allocator: a failed try_emplace leaves used() and the record chain

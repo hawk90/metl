@@ -2,11 +2,6 @@
 """Cross-compile METL's host test suite for Cortex-M and run each test under
 qemu-system-arm.
 
-Why this exists: METL's differentiator is that it is provably usable on bare
-metal, but until now the only thing executed on an MCU was one smoke program
-covering seven headers. Everything else was compile-and-link only. This runs
-the real tests on the real (emulated) target.
-
 DENY-LIST, NOT ALLOW-LIST. A curated list of "embedded-appropriate checks"
 would silently miss every type added afterwards -- the same failure mode
 docs/SCOPE.md section 8 records for the invariant probe. Here every test runs
@@ -16,10 +11,7 @@ execution by default and skipping one requires saying why.
 Grading is on the METL_QEMU_EXIT line printed by the --wrap=main shim, not on
 QEMU's exit status: semihosting SYS_EXIT does not bring this machine down, so
 the emulator lingers after the program has finished and printed its result.
-(The first run of this job proved it by "timing out" on every test, including
-trivial ones, purely because the grading checked the timeout before the
-sentinel.) The sentinel therefore decides, and QEMU is killed as soon as it
-appears.
+The sentinel therefore decides, and QEMU is killed as soon as it appears.
 
 That is still strict, which is the part that matters: a test that genuinely
 hangs never prints the line, and a crash never reaches it. No sentinel is a
@@ -33,11 +25,7 @@ every exit into 0 would otherwise pass the whole suite. And a test named in
 ARMv6-M), not on just any error.
 
 --plan prints what this script WOULD run and exits, without a toolchain, a
-QEMU or a build. It exists so the count in README.md can be checked instead of
-retyped: that figure is derived from a glob, it went stale by five without
-anything noticing, and tools/check_docs.py D7 now reads it from here. The
-discovery and deny-list logic is the same code path in both modes, so --plan
-cannot drift from what a real run does.
+QEMU or a build. It uses the same discovery and deny-list code as a real run.
 
 Usage:
     tools/run_qemu_tests.py [--cpu cortex-m3] [--machine mps2-an385]

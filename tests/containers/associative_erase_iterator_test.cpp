@@ -1,8 +1,7 @@
 // erase(iterator) and erase_if on the four associative containers (#313).
 //
-// Only erase(key) existed. A flat container's iterator is a pointer, and a
-// pointer converts to bool, so flat_set<bool>::erase(s.begin()) erased the key
-// `true` instead of the first element. Nor could a loop erase as it iterated.
+// flat_set<bool>::erase(s.begin()) must erase the first element, not the key
+// `true`.
 
 #include "metl_check.hpp"
 

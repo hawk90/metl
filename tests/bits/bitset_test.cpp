@@ -1,6 +1,6 @@
-// metl::bitset (#336, promoted in #506): every operation against a plain bool-array model,
-// at sizes on both sides of each word edge, plus the cases the model cannot
-// show: the tail bits past N stay zero, and an index past the end traps.
+// metl::bitset: every operation against a plain bool-array model, at sizes on
+// both sides of each word edge, plus the cases the model cannot show: the tail
+// bits past N stay zero, and an index past the end traps.
 
 #include "assert_trip.hpp"
 #include "metl_check.hpp"

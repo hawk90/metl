@@ -29,8 +29,6 @@ inline bool cstr_equal(const char* a, const char* b) noexcept {
   return a[i] == b[i];
 }
 
-// A hasher that may throw (it never does). The in-place rebuild then takes its
-// guarded path, and without exceptions (METL_NO_EXCEPTIONS) a direct one.
 // An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
 // Every slot must start on a 64-byte boundary, wherever it sits (#776).
 struct alignas(64) over_aligned {
@@ -49,6 +47,7 @@ struct over_aligned_hash {
   std::size_t operator()(const over_aligned& o) const noexcept { return static_cast<std::size_t>(o.value); }
 };
 
+// A hasher that may throw (it never does), so lookups are not noexcept.
 struct may_throw_hash {
   std::size_t operator()(int key) const noexcept(false) { return static_cast<std::size_t>(key); }
 };
@@ -106,8 +105,8 @@ struct string_equal {
 
 int g_moves = 0;
 
-// A move that may throw (it never does here), so the set must not run its
-// in-place rebuild: a throw half way would leave the table unrecoverable.
+// A move that may throw (it never does here) and is counted: inserting must move
+// only the new key, also into a set that has erased some.
 struct throwing_move_key {
   int key;
   explicit throwing_move_key(int k) noexcept : key(k) {}
@@ -198,8 +197,6 @@ int main() {
     return 12;
   }
 
-  // -------- Extended tests --------
-
   // 13: bucket_count is Capacity rounded up to a power of two.
   {
     using s4 = metl::static_unordered_set<int, 4>;
@@ -210,7 +207,7 @@ int main() {
     static_assert(s3::bucket_count == 4, "bucket_count for Capacity=3 should ceil to 4");
   }
 
-  // 14: find_iter is an STL-compatible alias for find_iterator.
+  // 14: find returns an iterator, or end().
   {
     metl::static_unordered_set<int, 4> s;
     if (!s.try_emplace(7).second || !s.try_emplace(11).second) {
@@ -259,15 +256,15 @@ int main() {
     }
   }
 
-  // 16: Power-of-2 probing with colliding identity hash.
+  // 16: keys that share a bucket, with an identity hash.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
     };
     metl::static_unordered_set<int, 4, identity_hash> s;
     // Multiples of 8, twice the bucket_count, which the identity hash alone would
-    // all start at bucket 0. After hash_mix most still collide (0, 8 and 24 in
-    // bucket 0 with a 64-bit size_t; 16 starts at bucket 5).
+    // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
+    // bucket 0 with a 64-bit size_t; 16 goes to bucket 1).
     if (!s.try_emplace(0).second || !s.try_emplace(8).second || !s.try_emplace(16).second ||
         !s.try_emplace(24).second) {
       return 20;
@@ -317,8 +314,7 @@ int main() {
   }
 
   // 18: churn stress — sustained erase+insert of ever-new keys must keep the set
-  // correct. An identity hash puts many of them in few buckets, so chains are
-  // long and every freed slot is used again.
+  // correct and use every freed slot again.
   {
     struct identity_hash {
       std::size_t operator()(int v) const noexcept { return static_cast<std::size_t>(v); }
@@ -368,8 +364,7 @@ int main() {
   }
 
   // emplace of a duplicate returns the stored element, as documented and as
-  // static_unordered_map::emplace does. It used to
-  // assert -- or, with asserts stripped, construct over the live element.
+  // static_unordered_map::emplace does.
   {
     metl::static_unordered_set<int, 8> dup_set;
     const auto first = dup_set.emplace(5);

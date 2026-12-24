@@ -2,13 +2,12 @@
 //
 // The containers zero their storage during constant evaluation, so a
 // namespace-scope one lands in .bss with no constructor left to run before
-// main(). They used to zero it one byte (or one slot) per loop iteration, and
-// the constant evaluator counts iterations: GCC stops at 262144, Clang near a
-// million steps. Past that the object silently fell back to dynamic
-// initialization, the case detail/constant_init.hpp exists to prevent. Each
-// object below is just past a limit the old loop hit; `constinit` makes the
-// fallback a compile error. C++17 cannot constant-initialize these containers
-// at all (see constant_init.hpp), so the check is C++20's.
+// main(). The constant evaluator counts loop iterations: GCC stops at 262144,
+// Clang near a million steps, and past that the object silently falls back to
+// dynamic initialization (#613). Each object below is just past a limit that
+// zeroing one byte or one slot per iteration would hit; `constinit` makes the
+// fallback a compile error. C++17 constant-initializes only some of these (see
+// constant_init.hpp), so the check is C++20's.
 
 #include <cstdint>
 

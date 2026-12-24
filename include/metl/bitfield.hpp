@@ -33,9 +33,8 @@ inline void bitfield_value_too_wide() noexcept {}
 /// @tparam Lsb Bit position of the field's least significant bit within the storage word.
 /// @tparam Width Field width in bits; must be > 0.
 /// @tparam T Unsigned integral storage type, not `bool` (defaults to `std::uint32_t`).
-/// @pre `T` is unsigned integral other than `bool`, `Width > 0`, and `Lsb + Width <= sizeof(T) * 8` (enforced
-/// by
-///      static_assert).
+/// @pre `T` is unsigned integral other than `bool`, `Width > 0`, and
+///      `Lsb + Width <= sizeof(T) * 8` (enforced by static_assert).
 /// @note All operations are constexpr and heap-free, so the mask and shifted values fold to
 ///       immediates in optimized code.
 template <std::size_t Lsb, std::size_t Width, typename T = std::uint32_t>
@@ -65,6 +64,8 @@ struct bitfield {
   }
 
   /// @brief True if `field_val` fits in `Width` bits, so `insert` and `encode` keep it whole.
+  /// @warning `field_val` is converted to `T` first: a value wider than `T` loses
+  ///          its high bits and can then fit. Range-check it before the call.
   METL_NODISCARD static constexpr bool fits(T field_val) noexcept {
     // A mask, not `field_val <= max`: for a full-width field that comparison is
     // always true, which GCC's -Wtype-limits reports.

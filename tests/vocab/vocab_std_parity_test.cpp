@@ -1,5 +1,4 @@
-// Three places where a vocabulary type rejected or mis-detected what its std
-// counterpart handles (#316).
+// Valid uses that a vocabulary type once rejected (#316, #600).
 
 #include "metl_check.hpp"
 
@@ -142,7 +141,6 @@ void swap_throw_propagates() {
   CHECK_EQ(a->value, 2);
   CHECK_EQ(b->value, 1);
 #else
-  // Before #600 the swap was noexcept, and the throw terminated the program.
   bool caught = false;
   try {
     a.swap(b);

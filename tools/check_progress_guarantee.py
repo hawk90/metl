@@ -8,14 +8,6 @@ human wrote one down, in the vocabulary SCOPE.md defines:
 
     wait-free, bounded | lock-free | blocking, bounded
 
-Why a script rather than the PR checklist: the checklist has carried
-"[ ] I3 progress guarantee stated in the header doc comment" since the repo
-started, and when it was finally measured, 10 of 51 headers had one. A checklist
-item honoured 20% of the time is not a checklist item. The same thing happened
-with METL_NODISCARD on `try_` (see check_api_contract.py) and with the code-size
-step that could only pass (see check_size.py): a claim with no gate decays to
-whatever the last author felt like.
-
 Two lists carry the state, and both name their entries:
 
   EXEMPT   headers with no public runtime operation to bound -- macros, tag

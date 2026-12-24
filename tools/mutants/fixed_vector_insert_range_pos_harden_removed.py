@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# the rest of the METL_HARDEN floor (#241)
 MUTANT = {
     "name": "fixed_vector_insert_range_pos_harden_removed",
     "file": "include/metl/fixed_vector.hpp",

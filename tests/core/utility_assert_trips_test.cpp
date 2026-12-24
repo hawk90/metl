@@ -1,11 +1,11 @@
 // Trips every METL_ASSERT precondition of the allocators, pools and the
 // remaining utilities once (#364): arena_allocator, monotonic_buffer,
-// object_pool, handle_pool, lookup_table, format,
-// spsc_byte_ring, tick_extender, coro::deadline_scheduler and coro::scheduler.
+// object_pool, handle_pool, lookup_table, format, spsc_byte_ring, tick_extender,
+// event_dispatcher, coro::deadline_scheduler and coro::scheduler.
 //
 // Most are the asserting form of a try_ operation that does not fit: emplace
 // into a full pool, a write larger than the ring, a number into too small a
-// buffer. The rest are an index past the end, a null pointer, an arena rewound
+// buffer. The rest are an index past the end, an empty listener, an arena rewound
 // to a mark it never reached, and a counter reading wider than its bits. Each
 // object lives in static storage, since the trip longjmps out.
 

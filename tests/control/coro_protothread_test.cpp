@@ -54,6 +54,23 @@ class restartable_thread : public metl::coro::protothread {
   }
 };
 
+// Protothread that restarts itself twice before running past the restart.
+class self_restarting_thread : public metl::coro::protothread {
+ public:
+  int starts = 0;
+  int past_restart = 0;
+
+  bool run() noexcept {
+    METL_PT_BEGIN();
+    ++starts;
+    if (starts < 3) {
+      METL_PT_RESTART();
+    }
+    ++past_restart;
+    METL_PT_END();
+  }
+};
+
 }  // namespace
 
 int main() {
@@ -89,9 +106,7 @@ int main() {
       return 42;
     }
 
-    // Calling run() after done should still report done. (Behavior is
-    // undefined by the macros — but is_done() must stay true and pt_line_
-    // must remain -1, so we just verify is_done.)
+    // A finished task stays done.
     if (!t.is_done()) {
       return 43;
     }
@@ -157,7 +172,7 @@ int main() {
     }
   }
 
-  // ---- restartable_thread: METL_PT_RESTART / METL_PT_EXIT --------------
+  // ---- restartable_thread: reset() / METL_PT_EXIT ----------------------
   {
     restartable_thread r;
     if (r.run()) {  // loops -> 1, yield
@@ -195,6 +210,27 @@ int main() {
     }
     if (r.loops != 4) {
       return 209;
+    }
+  }
+
+  // ---- self_restarting_thread: METL_PT_RESTART --------------------------
+  // Each restart ends the run without reaching the code after it, and the next
+  // run starts from the top.
+  {
+    self_restarting_thread s;
+    for (int i = 1; i <= 2; ++i) {
+      if (s.run() || s.is_done()) {
+        return 220 + i;
+      }
+      if (s.starts != i || s.past_restart != 0) {
+        return 230 + i;
+      }
+    }
+    if (!s.run() || !s.is_done()) {
+      return 240;
+    }
+    if (s.starts != 3 || s.past_restart != 1) {
+      return 241;
     }
   }
 

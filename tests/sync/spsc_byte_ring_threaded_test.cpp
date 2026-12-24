@@ -6,7 +6,7 @@
 // which is where a dropped release/acquire actually shows up. Dropping the
 // release on `commit_write` would let the consumer observe the index before the
 // bytes; TSAN reports that as a race on the storage, and the byte-order check
-// below catches it even without TSAN.
+// below may catch it even without TSAN.
 //
 // Bounded and deterministic: fixed byte counts, exact sequence assertions, no
 // sleeps or timeouts.

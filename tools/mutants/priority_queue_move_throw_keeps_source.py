@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::fixed_priority_queue move (#802)
 MUTANT = {
     "name": "priority_queue_move_throw_keeps_source",
     "file": "include/metl/fixed_priority_queue.hpp",

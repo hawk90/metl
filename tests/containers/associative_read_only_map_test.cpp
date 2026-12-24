@@ -78,7 +78,7 @@ void values_stay_writable() {
   CHECK_DEREF_EQ(m.find_value(2), 7);
   const auto erased = erase_if(m, [](auto& e) {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(e.key)>>, "const key in erase_if");
-    e.value = 0;  // still writable, though erase_if forbids modifying the map
+    e.value = 0;  // only the constness is checked: erase_if forbids modifying the map
     return e.key == 1;
   });
   CHECK(erased == 1);
@@ -86,7 +86,7 @@ void values_stay_writable() {
 }
 
 // Each relocation of a const key is a copy: an insert at the front of a
-// flat_map copies every key it shifts, where it used to move them.
+// flat_map copies every key it shifts.
 void flat_shift_copies_keys() {
   metl::flat_map<counted_key, int, 8> m;
   for (int i = 1; i <= 4; ++i) {

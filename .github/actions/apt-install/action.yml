@@ -53,6 +53,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # An image that lost its Ubuntu source fails every install below; put it
+    # back first (see that action).
+    - name: Repair an empty Ubuntu apt source
+      uses: ./.github/actions/apt-sources
+
     # Cache a RUNNER-OWNED directory, never /var/cache/apt/archives directly.
     #
     # The obvious version of this -- `path: /var/cache/apt/archives/*.deb` --
@@ -63,21 +68,9 @@ runs:
     #   ##[warning]Failed to restore: "/usr/bin/tar" failed with exit code 2
     #   Cache not found for input keys: apt-Linux-X64-gcc-arm-none-eabi
     #
-    # It failed that way in 47 of 55 jobs on run 32435781000 -- and those were
-    # the only warnings in the entire run. So every cross job has been
-    # re-downloading the 574 MB toolchain on every push since this action
-    # landed, which is exactly the exposure the timeouts below exist to survive.
-    # An earlier comment here noted that `partial/` is 0700 root:root and
-    # narrowed the path to the .deb files; that was one step short, because the
-    # .debs are unreadable to the runner too.
     # The image release (ImageOS: ubuntu24, ubuntu26, ...) is part of the key:
     # runner.os is only "Linux", so without it a runner-image upgrade would
     # restore the previous release's .debs and never save its own.
-    # An image that lost its Ubuntu source fails every install below; put it
-    # back first (see that action).
-    - name: Repair an empty Ubuntu apt source
-      uses: ./.github/actions/apt-sources
-
     - name: Identify the runner image
       id: image
       shell: bash

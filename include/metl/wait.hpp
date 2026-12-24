@@ -16,8 +16,9 @@
 // other target without the instructions. (GCC has spelled ARMv6KZ both
 // __ARM_ARCH_6KZ__ and __ARM_ARCH_6ZK__.) On ARMv6K the hints exist in ARM
 // state only; their Thumb encodings arrived with ARMv6T2 and ARMv6-M, so an
-// ARM1176 compiling Thumb-1 code takes the fallback too (#316). The arm-hints CI job assembles this
-// header per architecture and checks where the hints appear.
+// ARM1176 compiling Thumb-1 code takes the fallback too (#316). The arm-hints
+// CI job assembles this header per architecture and checks where the hints
+// appear.
 #ifdef __aarch64__
 #define METL_DETAIL_ARM_HINTS 1
 #elif defined(__arm__) && defined(__ARM_ARCH) &&                                              \
@@ -56,18 +57,12 @@ METL_DETAIL_ABI_BEGIN
 /// Cortex-M spinning on `cpu_relax()` burns the same current as a busy loop,
 /// because the `YIELD` instruction ARMv7-M defines as a spin hint is
 /// architecturally permitted to be — and in practice is — a `NOP`.
-///
-/// Giving both behaviours one name would be a lie on every target: a "relax"
-/// that sleeps is wrong for a low-latency spin, and a "relax" that burns power
-/// is wrong for a battery-powered MCU. The caller has to choose, so the API
-/// makes them.
 
 /// @brief Spin-loop hint: this iteration is a poll, not work.
 ///
 /// Lowers to `PAUSE` on x86, `YIELD` on ARM (ARMv6K/v6T2/v6-M and later),
 /// `PAUSE` (Zihintpause) on RISC-V where available, and a compiler barrier
-/// elsewhere. Never sleeps and never blocks; the loop keeps running at full
-/// speed.
+/// elsewhere. Never sleeps and never blocks.
 ///
 /// With GCC and Clang it is also a compiler barrier, so a loop around a plain
 /// load reads it again each time. Read the flag through an atomic or `volatile`
@@ -90,8 +85,6 @@ METL_FORCE_INLINE void cpu_relax() noexcept {
 #elif defined(__i386__) || defined(__x86_64__)
   __asm__ __volatile__("pause" ::: "memory");
 #elif METL_DETAIL_ARM_HINTS
-  // YIELD is a hint in both A-profile and M-profile. On Cortex-M it is a NOP in
-  // practice — see the warning above.
   __asm__ __volatile__("yield" ::: "memory");
 #elif defined(__riscv) && defined(__riscv_zihintpause)
   __asm__ __volatile__("pause" ::: "memory");
@@ -156,9 +149,9 @@ METL_FORCE_INLINE void send_event() noexcept {
 /// caller owns that guarantee — an interrupt that never fires, or a `send_event()`
 /// that never happens, leaves the core halted indefinitely.
 ///
-/// @warning On Cortex-M an interrupt that PRIMASK masks does not wake the core,
-///          unless `SCR.SEVONPEND` is set. Do not call this while holding an
-///          `irq_lock`.
+/// @warning On Cortex-M an interrupt that PRIMASK or BASEPRI masks does not wake
+///          the core, unless `SCR.SEVONPEND` is set. Do not call this while
+///          holding an `irq_lock` or inside an RTOS critical section.
 /// @warning Do not use inside an ISR to wait for the main loop or for an interrupt
 ///          of the same or a lower priority on the same core: neither runs until
 ///          this ISR returns.

@@ -222,9 +222,7 @@ int main() {
     CHECK(full.try_allocate(1, 1) == nullptr);
   }
 
-  // A zero-byte arena refuses every raw allocation and stays empty. try_emplace
-  // refuses at compile time, so only the raw allocate reaches the run-time
-  // refusal.
+  // A zero-byte arena refuses every allocation and stays empty.
   {
     metl::arena_allocator<0> none;
     CHECK(none.try_allocate(1, 1) == nullptr);

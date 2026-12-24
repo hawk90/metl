@@ -1,13 +1,9 @@
 // Regression test: erasing while iterating a static unordered container must
-// visit every element.
-//
-// `erase` used to rebuild the table now and then (gone since #699). That moved
-// live elements to slots the iterator had already passed, so the std-safe loop
+// visit every element, in the std-safe loop
 //
 //     auto key = it->key; ++it; map.erase(key);
 //
-// skipped them -- 62 of 64 elements visited in the original repro. Now
-// nothing moves an element.
+// An erase that rebuilt the table skipped some of them (#699).
 
 #include "metl_check.hpp"
 
@@ -20,7 +16,7 @@
 namespace {
 
 constexpr std::size_t kCapacity = 64;
-constexpr std::uint32_t kSeeds = 64;  // seed 1 skipped two elements before the fix
+constexpr std::uint32_t kSeeds = 64;
 
 // Fills `keys` with kCapacity distinct pseudo-random keys for `seed` (an LCG),
 // using the map itself to reject duplicates.

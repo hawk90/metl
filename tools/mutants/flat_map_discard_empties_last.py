@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::flat_map recovery (#803)
 MUTANT = {
     "name": "flat_map_discard_empties_last",
     "file": "include/metl/flat_map.hpp",

@@ -22,7 +22,7 @@ using small_pool = metl::handle_pool<std::uint32_t, 4>;
 // The largest pool the default 16-bit index addresses: the constructor's loop
 // must stay inside both compilers' constant-evaluation limits.
 using largest_pool = metl::handle_pool<std::uint32_t, metl::handle_pool<std::uint32_t, 1>::max_capacity>;
-// A 32-bit index, so the link is four bytes in this target's order.
+// A 32-bit generation, so the handle is 64 bits wide.
 using wide_pool = metl::handle_pool<std::uint32_t, 8, std::uint32_t>;
 
 constinit small_pool g_small{small_pool::constant_init};

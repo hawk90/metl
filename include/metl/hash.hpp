@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Progress guarantees for `metl::hash` (docs/SCOPE.md section 1).
+/// @brief Progress guarantees for `metl/hash.hpp` (docs/SCOPE.md section 1).
 ///
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
@@ -175,7 +175,7 @@ METL_NODISCARD constexpr std::size_t fnv1a(const unsigned char* data, std::size_
 }
 
 /// @brief FNV-1a hash over a typed buffer, consumed byte-by-byte.
-/// @tparam T Element type of the pointer; only used for the caller's convenience.
+/// @tparam T Element type; its size sets how many bytes are hashed.
 /// @param data Pointer to the first element; its object representation is hashed.
 /// @param len Number of `T` elements to hash, i.e. `len * sizeof(T)` bytes.
 /// @return The FNV-1a hash of the underlying bytes.
@@ -186,8 +186,6 @@ template <typename T>
 METL_NODISCARD std::size_t fnv1a(const T* data, std::size_t len) noexcept {
   std::size_t hash = detail::active_fnv::offset;
   const unsigned char* bytes = reinterpret_cast<const unsigned char*>(data);
-  // `len` counts elements: hashing only `len` bytes would ignore all
-  // but the first `len` bytes of a wider buffer.
   const std::size_t byte_count = len * sizeof(T);
   for (std::size_t i = 0; i < byte_count; ++i) {
     hash ^= static_cast<std::size_t>(bytes[i]);
@@ -201,7 +199,6 @@ METL_NODISCARD std::size_t fnv1a(const T* data, std::size_t len) noexcept {
 /// @param value The hash value to fold in.
 /// @return The combined hash. Uses the well-known boost::hash_combine recipe; the magic constant and
 ///         shift amounts are selected from `sizeof(std::size_t)` so 64-bit seeds get full mixing.
-/// @note constexpr and heap-free.
 METL_NODISCARD inline constexpr std::size_t hash_combine(std::size_t seed, std::size_t value) noexcept {
   seed ^= value + detail::active_hash_combine::magic + (seed << detail::active_hash_combine::left_shift) +
           (seed >> detail::active_hash_combine::right_shift);
@@ -261,8 +258,9 @@ METL_NODISCARD inline std::size_t hash_combine_all(const Ts&... values) {
 }
 
 /// @brief Identity hash for integer keys.
-/// @note Transparent (`is_transparent`). Returns the value cast to `std::size_t` unchanged; the caller
-///       is responsible for ensuring keys have good distribution. A key wider than `std::size_t`
+/// @note Transparent (`is_transparent`). Returns the value cast to `std::size_t` unchanged. The
+///       unordered containers mix it, so strided keys are fine there; a table that masks it
+///       directly needs well-spread keys. A key wider than `std::size_t`
 ///       keeps only its low bits: on a 32-bit target, 64-bit keys that differ only in the high
 ///       word collide.
 struct identity_hash {
@@ -297,7 +295,7 @@ struct identity_hash {
 /// @warning The object-representation fallback static_asserts on
 ///          `std::has_unique_object_representations<T>`: the type must have a unique object
 ///          representation (no padding, no ambiguous bit patterns such as floating point) or it will
-///          not compile. Provide a specialized hash for other types, and for any type -- a pointer,
+///          not compile. Write your own hasher for other types, and for any type -- a pointer,
 ///          or a struct holding one -- whose equality looks past its own bytes.
 /// @note A signed and an unsigned argument hash equally only when they hold the same value: `-1`
 ///       and `0xFFFFFFFFu` do not, although `std::equal_to<>` compares them equal after conversion.
@@ -317,9 +315,6 @@ struct fnv1a_hash {
       }
       return fnv1a(value, len);
     } else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) {
-      // A C string has no bound: a scan for its NUL reads past a buffer that
-      // has none. Without this branch a pointer would pass the
-      // unique-representation gate and be hashed by its ADDRESS.
       static_assert(detail::hash_char_pointer_refused_v<T>,
                     "fnv1a_hash does not hash a char pointer: its NUL scan reads past an unterminated "
                     "buffer. Hash a metl::span<const char>(text, length), a metl::fixed_string or a "
@@ -338,17 +333,10 @@ struct fnv1a_hash {
       }
       return hash;
     } else {
-      // Hashing the raw object representation is only sound when every distinct
-      // value has a unique byte pattern. For types with padding bytes or
-      // floating point (-0.0 vs +0.0), two equal objects can hash differently,
-      // breaking the hash/equality invariant. Gate the raw-bytes overload on
-      // has_unique_object_representations; specialize fnv1a_hash for other
-      // types. A pointer passes the gate and hashes by address, which is sound
-      // exactly when equality compares addresses.
       static_assert(std::has_unique_object_representations_v<T>,
                     "fnv1a_hash default overload hashes the raw object representation, which is only "
                     "sound for types with a unique object representation (no padding / no ambiguous "
-                    "bit patterns). Provide a specialized hash for other types.");
+                    "bit patterns). Write your own hasher for other types.");
       return fnv1a(reinterpret_cast<const unsigned char*>(detail::addressof(value)), sizeof(T));
     }
   }

@@ -1,5 +1,5 @@
 // Regression tests from the third review pass that need no exceptions, so they run
-// on QEMU too. Each block failed against the unfixed headers.
+// on QEMU too.
 //
 // `poisoned` writes -1 into itself on destruction and -2 when moved from, so a
 // read of a dead or moved-from object shows up as a wrong value without a

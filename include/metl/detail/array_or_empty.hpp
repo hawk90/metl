@@ -6,15 +6,12 @@
 ///
 /// How big a zero-length `std::array` is depends on the standard library.
 /// libstdc++ makes it an empty struct of 1 B. libc++ reserves room for one `T`, so
-/// that `data()` can point at something. `fsm`'s hook tables default to zero
-/// entries, so with libc++ every `fsm` without hooks carried two unused hooks:
-/// `fsm<st, ev, 1>` was 80 B on a 64-bit host against 40 B with libstdc++.
+/// that `data()` can point at something. `empty_array` is 1 B on both.
 ///
-/// The empty form is 1 B on every standard library, as libstdc++'s already is.
-/// `N > 0` is `std::array` itself, so those layouts and their code are unchanged.
-/// The classes that hold one keep `std::array` in their constructors' signatures
-/// and never index the empty form: their element loops are under
-/// `if constexpr (N > 0)`.
+/// `lookup_table` stores an `array_or_empty_t`. `fsm` refers to its tables, and
+/// holds an `empty_array` in place of a reference to a zero-length one. Both keep
+/// `std::array` in their constructors' signatures and never index the empty form:
+/// their element loops are under `if constexpr (N > 0)`.
 
 #include "metl/detail/abi.hpp"
 

@@ -11,8 +11,9 @@
 //
 // Each runs twice: once with a single throw, and once where every later step
 // throws too. Then undoing a switch can fail, and an expected must stop the
-// program there, and only there. A trip leaves that expected half switched, so
-// the objects live in storage that nothing destroys by itself.
+// program there (a pinned member stops sooner: see sweep_pinned). A trip leaves
+// that expected half switched, so the objects live in storage that nothing
+// destroys by itself.
 //
 // A destructor may reset an optional. It must not change the expected that
 // holds it (expected_reentrancy_test), so there it only looks.

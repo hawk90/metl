@@ -16,7 +16,9 @@
 /// namespace-scope container is constant-initialized, and lands in `.bss`,
 /// while a local one still runs no zeroing code. In C++17 a `constexpr`
 /// constructor must initialize every member up front, so these containers stay
-/// dynamically initialized there, like `std::vector`.
+/// dynamically initialized there, like `std::vector`. `arena_allocator` and
+/// `monotonic_buffer` do initialize the buffer up front there: they stay
+/// constant-initialized, and a local one pays for the stores.
 ///
 /// Progress guarantee: wait-free, bounded (no code at run time).
 
@@ -60,13 +62,12 @@ METL_NODISCARD constexpr bool in_constant_evaluation() noexcept {
 /// @brief `N` bytes aligned for any scalar, in a struct so that
 ///        `zero_for_constant_init` clears them in one assignment (#628).
 ///        Converts to `unsigned char*`, so `storage_[i]` and `storage_ + n`
-///        read as they do on the bare array it replaces under C++20; the C++17
-///        build keeps that array, and its code, as it was.
+///        read as they do on the bare array that the C++17 build uses.
 template <std::size_t N>
 struct max_aligned_bytes {
   alignas(std::max_align_t) unsigned char bytes[N];
 
-  // Implicit on purpose: the containing class indexes it as it did the array.
+  // Implicit on purpose: the containing class indexes it like an array.
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   constexpr operator unsigned char*() noexcept { return bytes; }
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
@@ -78,9 +79,9 @@ struct max_aligned_bytes {
 ///
 /// One assignment of a value-initialized `S`, not a loop over its bytes: the
 /// constant evaluator counts loop iterations, and GCC stops at 262144 and Clang
-/// near a million, so a byte loop left every container of more than 256 KiB
-/// dynamically initialized without a word (#613). Whole-buffer assignment was
-/// measured to 16 MiB on both.
+/// near a million, so a byte loop would leave every container of more than 256
+/// KiB dynamically initialized, with no diagnostic (#613). Whole-buffer
+/// assignment is measured to 16 MiB on both.
 template <typename S, typename = std::enable_if_t<std::is_class_v<S>>>
 constexpr void zero_for_constant_init(S& storage) noexcept {
   if (in_constant_evaluation()) {
@@ -91,9 +92,8 @@ constexpr void zero_for_constant_init(S& storage) noexcept {
 /// @brief An array of storage slots wrapped in a struct, so
 ///        `zero_for_constant_init` clears it in one assignment rather than one
 ///        iteration per slot (#613). Same layout as `S[N]`. Containers index
-///        `items` directly: a subscript operator here changed GCC's code for
-///        object_pool at -Os (+4 bytes on Cortex-M3), and a bare array
-///        expression keeps the code what it was.
+///        `items` directly: a subscript operator here costs object_pool 4
+///        bytes with GCC at -Os on Cortex-M3.
 template <typename S, std::size_t N>
 struct slot_array {
   S items[N];

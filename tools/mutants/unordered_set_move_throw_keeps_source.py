@@ -1,6 +1,5 @@
 """A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
 
-# metl::static_unordered_set move (#802)
 MUTANT = {
     "name": "unordered_set_move_throw_keeps_source",
     "file": "include/metl/static_unordered_set.hpp",

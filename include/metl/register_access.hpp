@@ -24,13 +24,17 @@ METL_DETAIL_ABI_BEGIN
 
 /// @brief Volatile MMIO read that the optimizer may not fold or elide.
 ///
-/// The access goes through a volatile lvalue, so the compiler cannot fold,
-/// reorder, or eliminate it. Force-inlined for interrupt/time-critical paths.
-/// @tparam T Scalar value type (integer, enum or pointer), no wider than
-///         `std::uintptr_t`. A class type cannot be copied from a volatile
-///         lvalue: its copy constructor takes `const T&`.
+/// The access is volatile: the compiler neither drops nor merges it, and keeps
+/// it in order with other volatile accesses. Force-inlined for
+/// interrupt/time-critical paths.
+/// @tparam T Scalar value type (integer, enum, floating-point or pointer), no
+///         wider than `std::uintptr_t`. A class type cannot be copied from a
+///         volatile lvalue: its copy constructor takes `const T&`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @return The value read from `addr`.
+/// @warning Not ordered against ordinary memory: the compiler may move a plain
+///          read across it. After reading a DMA "done" flag, call
+///          `barrier_acquire()` before reading the buffer.
 template <typename T>
 METL_NODISCARD METL_FORCE_INLINE T read_once(const volatile T* addr) noexcept {
   static_assert(std::is_scalar_v<T>,
@@ -43,9 +47,14 @@ METL_NODISCARD METL_FORCE_INLINE T read_once(const volatile T* addr) noexcept {
 }
 
 /// @brief Volatile MMIO write that the optimizer may not fold or elide.
-/// @tparam T Scalar value type (integer, enum or pointer).
+/// @tparam T Scalar value type (integer, enum, floating-point or pointer), no
+///         wider than `std::uintptr_t`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @param value The value to store at `addr`.
+/// @warning Ordered only against other volatile accesses, as `read_once` is: the
+///          compiler may move a plain store to a DMA buffer after it. Call
+///          `barrier_release()` between filling the buffer and the write that
+///          starts the transfer.
 template <typename T>
 METL_FORCE_INLINE void write_once(volatile T* addr, T value) noexcept {
   static_assert(std::is_scalar_v<T>,
@@ -91,10 +100,10 @@ METL_FORCE_INLINE void write_once(volatile T* addr, T value) noexcept {
 /// @brief Full barrier for ordering MMIO, DMA buffers and memory: every access
 ///        before it is ordered before every access after it, device ones included.
 ///
-/// `fence iorw, iorw` on RISC-V and `dmb sy` on ARM, which `std::atomic_thread_fence`
-/// does not give (see above); `std::atomic_thread_fence(seq_cst)` elsewhere, an
-/// `mfence`-class fence on x86. Not a DSB: it orders accesses, it does not wait
-/// for them to complete.
+/// With GCC or Clang, `fence iorw, iorw` on RISC-V and `dmb sy` on ARMv6-M and
+/// ARMv7 or later, which `std::atomic_thread_fence` does not give (see above);
+/// `std::atomic_thread_fence(seq_cst)` elsewhere, an `mfence`-class fence on
+/// x86. Not a DSB: it orders accesses, it does not wait for them to complete.
 METL_FORCE_INLINE void barrier_full() noexcept {
 #ifdef METL_DETAIL_IO_FENCE_FULL
   // The I/O fence instruction is the point: no portable spelling orders device memory.
@@ -108,8 +117,8 @@ METL_FORCE_INLINE void barrier_full() noexcept {
 /// @brief Acquire barrier: later accesses, device ones included, are not
 ///        reordered before the reads that precede it.
 ///
-/// `fence ir, iorw` on RISC-V, `dmb ld` on AArch64, `dmb sy` on 32-bit ARM;
-/// `std::atomic_thread_fence(acquire)` elsewhere.
+/// `fence ir, iorw` on RISC-V, `dmb ld` on AArch64, `dmb sy` on 32-bit ARM, on
+/// the targets `barrier_full` names; `std::atomic_thread_fence(acquire)` elsewhere.
 METL_FORCE_INLINE void barrier_acquire() noexcept {
 #ifdef METL_DETAIL_IO_FENCE_ACQUIRE
   // The I/O fence instruction is the point: no portable spelling orders device memory.
@@ -123,8 +132,8 @@ METL_FORCE_INLINE void barrier_acquire() noexcept {
 /// @brief Release barrier: earlier accesses, device ones included, are not
 ///        reordered after the writes that follow it.
 ///
-/// `fence iorw, ow` on RISC-V, `dmb sy` on ARM;
-/// `std::atomic_thread_fence(release)` elsewhere.
+/// `fence iorw, ow` on RISC-V, `dmb sy` on ARM, on the targets `barrier_full`
+/// names; `std::atomic_thread_fence(release)` elsewhere.
 METL_FORCE_INLINE void barrier_release() noexcept {
 #ifdef METL_DETAIL_IO_FENCE_RELEASE
   // The I/O fence instruction is the point: no portable spelling orders device memory.
@@ -139,10 +148,9 @@ METL_FORCE_INLINE void barrier_release() noexcept {
 ///        point, and emits no instruction.
 ///
 /// The counterpart to the three barriers above, which emit real fences. Use this
-/// when the ordering that matters is between a single core and something it
-/// shares state with without a second observer on the bus — an ISR on the same
-/// core, or a signal handler. Those cannot see a reordering the hardware does
-/// not perform, but they absolutely can see one the compiler performs.
+/// when both sides run on the same core: an ISR and the code it interrupts, or a
+/// signal handler. A core sees its own accesses in program order, so only the
+/// compiler's reordering matters there.
 ///
 /// @warning NOT sufficient between cores, or between a core and a DMA engine or
 ///          peripheral: no instruction is emitted, so nothing constrains the

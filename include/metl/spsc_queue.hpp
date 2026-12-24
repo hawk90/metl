@@ -19,9 +19,6 @@
 /// so they are hints. From the producer or the consumer they are accurate for that
 /// side's own index; from any other thread the two loads are not a snapshot, and
 /// `size_approx` is clamped to `[0, Capacity]` rather than trusted.
-///
-/// The destructor assumes no concurrent access: it destroys the
-/// remaining elements, which is a single-threaded operation by nature.
 
 #include "metl/config.hpp"
 #include "metl/detail/index_distance.hpp"
@@ -51,9 +48,10 @@ METL_DETAIL_ABI_BEGIN
 /// @tparam T Element type.
 /// @tparam Capacity Number of slots; must be a power of two and at least 2.
 /// @note Thread-safe for EXACTLY one producer thread (`try_push`/`try_emplace`) and
-///       one consumer thread (`try_pop`) running concurrently. Push uses
-///       release/acquire on the tail and pop on the head, so a popped element
-///       happens-after its push (acquire/release ordering).
+///       one consumer thread (`try_pop`) running concurrently. `try_push`
+///       releases the tail, which `try_pop` acquires, so a popped element
+///       happens-after its push. `try_pop` releases the head, which the producer
+///       acquires before it reuses the slot.
 /// @warning Undefined behavior with more than one concurrent producer or more than
 ///          one concurrent consumer. The destructor is NOT thread-safe: it drains
 ///          remaining elements and assumes no concurrent access.
@@ -63,13 +61,8 @@ class spsc_queue {
   static_assert(Capacity >= 2, "spsc_queue Capacity must be at least 2");
   static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be power of two");
 
-  // metl is a NO-EXCEPTION library. try_push(T&&), try_pop and the destructor are noexcept while
-  // running T's move ctor (try_push), move-assign (try_pop) and destructor (try_pop / ~spsc_queue);
-  // try_emplace and try_push(const T&) are noexcept only when T's constructor is. If any of the
-  // noexcept paths threw, the exception would escape a noexcept boundary and call std::terminate at
-  // RUNTIME. Requiring nothrow here turns that latent runtime terminate
-  // into a clear COMPILE-TIME error. (Copy is intentionally not required: it is only reachable via
-  // the copy overload of try_push(const T&) and constraining it would reject nothrow-movable types.)
+  // A nothrow copy is not required: only try_push(const T&) copies, and requiring
+  // it would reject types that are only nothrow-movable.
   static_assert(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T> &&
                     std::is_nothrow_destructible_v<T>,
                 "metl::spsc_queue requires T to be nothrow move-constructible, nothrow "
@@ -89,7 +82,6 @@ class spsc_queue {
   constexpr spsc_queue() noexcept : head_(0), cached_tail_(0), tail_(0), cached_head_(0) {}
 
   ~spsc_queue() {
-    // Single-threaded at destruction: drain any remaining elements.
     std::size_t head = head_.load(std::memory_order_relaxed);
     const std::size_t tail = tail_.load(std::memory_order_relaxed);
     while (head != tail) {

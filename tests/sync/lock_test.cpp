@@ -66,10 +66,6 @@ int main() {
   // true here would mean irq_lock was emitting instructions nobody vetted; on
   // Cortex-M a false would mean the primitive docs/SCOPE.md calls the correct
   // ISR-to-main-loop lock had silently degraded to a compiler barrier.
-  //
-  // This assertion used to read `CHECK(!metl::has_irq_masking)` unconditionally,
-  // which passed on the host and was simply wrong about the target. The QEMU
-  // conformance job caught it on its first green run.
 #if METL_HAS_IRQ_MASKING
   CHECK(metl::has_irq_masking);
   CHECK_EQ(METL_HAS_IRQ_MASKING, 1);
@@ -186,11 +182,9 @@ int main() {
   // --- on a Cortex-M, check what irq_lock actually does to PRIMASK -------------
   // Runs only on the real (emulated) target, via the qemu-conformance job.
   //
-  // Scope of this check, stated plainly: it proves the PRIMASK *register* moves
-  // as intended, including that unlock restores rather than blanket-enables. It
-  // does NOT yet prove that an interrupt is actually blocked — for that a real
-  // source (SysTick) has to fire and be observed not running, which is the next
-  // step. Register state is necessary, not sufficient.
+  // It checks that the PRIMASK *register* moves as intended, including that unlock
+  // restores rather than blanket-enables. irq_masking_test.cpp checks that an
+  // interrupt is blocked.
 #if METL_HAS_IRQ_MASKING
   {
     // Start from a known state: interrupts enabled.

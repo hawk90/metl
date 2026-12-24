@@ -1,7 +1,6 @@
 // Regression test: fsm::dispatch must commit the new state BEFORE invoking the
-// transition action. Previously the state was updated *after* the action, so an
-// action that reentrantly called dispatch() still observed the old state and
-// could re-fire the very transition in progress.
+// transition action, or an action that dispatches could re-fire the transition in
+// progress.
 
 #include "assert_trip.hpp"
 #include "metl_check.hpp"
@@ -31,8 +30,7 @@ struct recorder {
       ++ab_count;
       if (!reentered) {
         reentered = true;
-        // Reentrant dispatch: with the fix, current_state_ is already 'b', so
-        // this drives b->c instead of re-firing a->b.
+        // The current state is already 'b', so this drives b->c.
         if (machine != nullptr) {
           (void)machine->dispatch(ev::go);
         } else {
@@ -99,8 +97,7 @@ struct throwing_chain {
 };
 #endif
 
-// An action that dispatches once more, through a transition that ends in the
-// state the outer transition is entering.
+// Logs hooks and actions, and can dispatch from the entry hook of `b`.
 struct step_log {
   hook_log hooks;
   metl::fsm<st, ev, 2, 3, 3>* machine = nullptr;
@@ -117,6 +114,8 @@ struct step_log {
   void wrong(st /*from*/, ev /*e*/, st to) { hooks.push('?', to); }
 };
 
+// An action that dispatches once more, through a transition that ends in the
+// state the outer transition is entering.
 struct redispatcher {
   metl::fsm<st, ev, 2, 3, 3>* machine = nullptr;
   bool fired = false;
@@ -144,18 +143,14 @@ int main() {
 
   CHECK(machine.dispatch(ev::go));
 
-  // With the fix: a->b fires exactly once, the reentrant dispatch drives b->c,
-  // and the machine ends in state c. (The old, buggy behavior re-fired a->b:
-  // ab_count == 2, bc_count == 0, and the machine stuck at b.)
+  // a->b fires exactly once, the reentrant dispatch drives b->c, and the machine
+  // ends in state c.
   CHECK_EQ(log.ab_count, 1);
   CHECK_EQ(log.bc_count, 1);
   CHECK(machine.current_state() == st::c);
 
-  // Hooks around a chained dispatch. `b` is passed
-  // through inside a transition action, so it is neither entered nor exited:
-  // the hooks run `exit a, enter c`. They used to run `exit a, exit b,
-  // enter c, enter b` -- `b` exited before it was entered, and the last entry
-  // hook naming a state the machine had already left.
+  // Hooks around a chained dispatch. `b` is passed through inside a transition
+  // action, so it is neither entered nor exited: the hooks run `exit a, enter c`.
   {
     hook_log hooks;
     recorder chain;

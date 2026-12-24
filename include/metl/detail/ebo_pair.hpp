@@ -10,15 +10,10 @@
 /// functor and holds the value.
 ///
 /// The containers hold the pair as a member, rather than deriving from the
-/// functor themselves. A base, however indirect, is one of a class's
-/// associated classes for argument-dependent lookup, so a container that
-/// derived from a user's comparator would bring that comparator's namespace
-/// into every unqualified call on the container. A user's overloads would also
-/// see a conversion from the container to the comparator, even an inaccessible
-/// one.
+/// functor themselves. Otherwise a user's overloads would see a conversion
+/// from the container to the comparator, even an inaccessible one.
 ///
-/// A functor that is not empty, or is `final`, is a plain member, as it was
-/// before.
+/// A functor that is not empty, or is `final`, is a plain member.
 ///
 /// The pair has no copy or move operations of its own: they are the two
 /// members'. A container that copies its functor on move (#691) does that
@@ -35,9 +30,8 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 namespace detail {
 
-/// @brief Tag for an `ebo_pair` whose functor is value-initialized in place, as
-///        a `Compare comp_;` member initialized with `comp_()` was. Passing
-///        `F()` instead would need `F` to be movable.
+/// @brief Tag for an `ebo_pair` whose functor is value-initialized in place.
+///        Passing `F()` instead would need `F` to be movable.
 struct value_initialized_functor_t {
   explicit value_initialized_functor_t() = default;
 };

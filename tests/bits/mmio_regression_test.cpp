@@ -2,10 +2,8 @@
 //   - the runtime-address mmio_ptr<T>(uintptr_t) constructor accepts a properly
 //     aligned address and round-trips reads/writes (the alignment assert must
 //     NOT fire for aligned addresses);
-//   - mmio_register<T, Address> enforces alignment at compile time via
-//     static_assert (an aligned address compiles and works);
-//   - the volatile-pointer constructor remains usable in a constexpr context
-//     (get() is constexpr).
+//   - mmio_register<T, Address> accepts an aligned address;
+//   - the volatile-pointer constructor and get() work.
 
 #include "metl_check.hpp"
 

@@ -682,9 +682,7 @@ struct static_unordered_map_adapter {
   static constexpr bool movable = true;
   static constexpr bool move_empties_source = true;
   static constexpr bool fixed_count = true;
-  // Ids that land in adjacent slots: with ids spread over the table, an
-  // erase(iterator) that skipped the next slot would still find the right
-  // element (conformance_std_parity_test.cpp).
+  // Ids that share a bucket, so erase(iterator) unlinks from a longer chain.
   static std::array<int, 3> parity_ids() { return colliding_ids<capacity>(); }
   static constexpr constant_init constant_init_level = constant_init::since_cxx20;
   template <typename C>
@@ -749,9 +747,7 @@ struct static_unordered_set_adapter {
   static constexpr bool movable = true;
   static constexpr bool move_empties_source = true;
   static constexpr bool fixed_count = true;
-  // Ids that land in adjacent slots: with ids spread over the table, an
-  // erase(iterator) that skipped the next slot would still find the right
-  // element (conformance_std_parity_test.cpp).
+  // Ids that share a bucket, so erase(iterator) unlinks from a longer chain.
   static std::array<int, 3> parity_ids() { return colliding_ids<capacity>(); }
   static constexpr constant_init constant_init_level = constant_init::since_cxx20;
   template <typename C>

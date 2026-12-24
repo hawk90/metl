@@ -62,9 +62,8 @@ struct move_only_adder {
 };
 
 // A callable the wrapper cannot hold -- over-aligned, or with a move that may
-// throw -- is not a viable conversion. The constructors used to accept it in
-// their signature and fail a static_assert in the body, so traits said yes and
-// overload resolution picked the wrapper over a caller's fallback.
+// throw -- is not a viable conversion, so traits say no and overload resolution
+// picks a caller's fallback.
 #if defined(_MSC_VER)
 #pragma warning(disable : 4324)  // padded due to alignas: the over-alignment is the point
 #endif
@@ -110,7 +109,6 @@ int main() {
     return 1;
   }
 
-  // ---- baseline regression suite -------------------------------------------
   metl::fixed_function<int(int), 16> function;
   if (function.has_value()) {
     return 1;

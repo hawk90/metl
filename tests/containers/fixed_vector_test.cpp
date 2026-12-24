@@ -207,16 +207,13 @@ int main() {
 
   CHECK_EQ(tracker::constructions, tracker::destructions);
 
-  // initializer_list ctor.
   metl::fixed_vector<int, 5> il_vec{1, 2, 3, 4};
   CHECK_EQ(il_vec.size(), 4u);
   CHECK_EQ(il_vec[0], 1);
   CHECK_EQ(il_vec[3], 4);
 
-  // at().
   CHECK_EQ(il_vec.at(2), 3);
 
-  // insert(pos, value) at beginning.
   {
     metl::fixed_vector<int, 8> v{2, 3, 4};
     auto it = v.insert(v.begin(), 1);
@@ -227,7 +224,6 @@ int main() {
     CHECK_EQ(v[3], 4);
   }
 
-  // insert(pos, value) at middle.
   {
     metl::fixed_vector<int, 8> v{1, 2, 4, 5};
     auto it = v.insert(v.begin() + 2, 3);
@@ -238,7 +234,6 @@ int main() {
     CHECK_EQ(v[4], 5);
   }
 
-  // insert(pos, value) at end.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     auto it = v.insert(v.end(), 4);
@@ -247,7 +242,6 @@ int main() {
     CHECK_EQ(v.back(), 4);
   }
 
-  // emplace(pos, args...).
   {
     metl::fixed_vector<int, 8> v{1, 2, 4};
     auto it = v.emplace(v.begin() + 2, 3);
@@ -257,7 +251,6 @@ int main() {
     CHECK_EQ(v[3], 4);
   }
 
-  // insert(pos, n, value).
   {
     metl::fixed_vector<int, 8> v{1, 5};
     auto it = v.insert(v.begin() + 1, 3, 9);
@@ -282,7 +275,6 @@ int main() {
     CHECK_EQ(v[4], 7);
   }
 
-  // insert(pos, n, value) with n=0.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     auto it = v.insert(v.begin() + 1, 0, 99);
@@ -290,7 +282,6 @@ int main() {
     CHECK_EQ(v.size(), 3u);
   }
 
-  // insert(pos, first, last).
   {
     metl::fixed_vector<int, 8> v{1, 5};
     int src[] = {2, 3, 4};
@@ -303,7 +294,6 @@ int main() {
     CHECK_EQ(v[4], 5);
   }
 
-  // erase(pos).
   {
     metl::fixed_vector<int, 8> v{1, 2, 3, 4, 5};
     auto it = v.erase(v.begin() + 2);
@@ -315,7 +305,6 @@ int main() {
     CHECK_EQ(v[3], 5);
   }
 
-  // erase(first, last).
   {
     metl::fixed_vector<int, 8> v{1, 2, 3, 4, 5};
     auto it = v.erase(v.begin() + 1, v.begin() + 4);
@@ -325,14 +314,12 @@ int main() {
     CHECK_EQ(v[1], 5);
   }
 
-  // erase entire range.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     v.erase(v.begin(), v.end());
     CHECK(v.empty());
   }
 
-  // resize(n) shrink and grow.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3, 4, 5};
     v.resize(2);
@@ -356,7 +343,6 @@ int main() {
     CHECK_EQ(v.size(), 4u);
   }
 
-  // resize(n, value).
   {
     metl::fixed_vector<int, 8> v{1, 2};
     v.resize(5, 7);
@@ -366,7 +352,6 @@ int main() {
     CHECK_EQ(v[4], 7);
   }
 
-  // assign(n, value).
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     v.assign(4, 9);
@@ -375,7 +360,6 @@ int main() {
     CHECK_EQ(v[3], 9);
   }
 
-  // assign(first, last).
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     int src[] = {10, 20, 30, 40};
@@ -385,7 +369,6 @@ int main() {
     CHECK_EQ(v[3], 40);
   }
 
-  // swap (same size).
   {
     metl::fixed_vector<int, 8> a{1, 2, 3};
     metl::fixed_vector<int, 8> b{7, 8, 9};
@@ -395,7 +378,6 @@ int main() {
     CHECK_EQ(b[0], 1);
   }
 
-  // swap (different sizes).
   {
     metl::fixed_vector<int, 8> a{1, 2};
     metl::fixed_vector<int, 8> b{7, 8, 9, 10};
@@ -408,7 +390,6 @@ int main() {
     CHECK_EQ(b[1], 2);
   }
 
-  // free swap.
   {
     metl::fixed_vector<int, 8> a{1, 2};
     metl::fixed_vector<int, 8> b{9};
@@ -418,7 +399,6 @@ int main() {
     CHECK_EQ(b.size(), 2u);
   }
 
-  // reverse iterators.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3, 4};
     int sum = 0;
@@ -431,7 +411,6 @@ int main() {
     CHECK_EQ(sum, 10);
   }
 
-  // const reverse iterators.
   {
     const metl::fixed_vector<int, 4> v{10, 20, 30};
     int expected = 30;
@@ -441,14 +420,12 @@ int main() {
     }
   }
 
-  // const element access.
   {
     const metl::fixed_vector<int, 4> v{10, 20, 30};
     CHECK_EQ(v.at(1), 20);
     CHECK_EQ(v.back(), 30);
   }
 
-  // comparison operators.
   {
     metl::fixed_vector<int, 4> a{1, 2, 3};
     metl::fixed_vector<int, 4> b{1, 2, 3};
@@ -464,14 +441,12 @@ int main() {
     CHECK(!(a > c));
   }
 
-  // Different capacity comparison.
   {
     metl::fixed_vector<int, 4> a{1, 2, 3};
     metl::fixed_vector<int, 8> b{1, 2, 3};
     CHECK(a == b);
   }
 
-  // erase_if.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3, 4, 5, 6};
     auto removed = metl::erase_if(v, [](int x) { return x % 2 == 0; });
@@ -482,7 +457,6 @@ int main() {
     CHECK_EQ(v[2], 5);
   }
 
-  // erase_if removes nothing.
   {
     metl::fixed_vector<int, 8> v{1, 3, 5};
     auto removed = metl::erase_if(v, [](int x) { return x > 100; });
@@ -490,7 +464,6 @@ int main() {
     CHECK_EQ(v.size(), 3u);
   }
 
-  // erase_if removes all.
   {
     metl::fixed_vector<int, 8> v{1, 2, 3};
     auto removed = metl::erase_if(v, [](int) { return true; });

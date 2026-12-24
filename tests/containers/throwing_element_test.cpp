@@ -571,14 +571,13 @@ int main() {
       g_countdown = -1;
       CHECK(threw);
     }
-    CHECK_EQ(g_live, 0);  // used to leak the two elements moved before the throw
+    CHECK_EQ(g_live, 0);  // the two elements moved before the throw too
     CHECK_EQ(g_double_destroys, 0);
   }
 
   // ---- flat_map / flat_set: clear() and destruction relocate nothing --------
   // clear() is noexcept and removes from the back, so no element needs to move.
-  // It used to move each one into a temporary first: N needless moves, and with
-  // an element whose move can throw, std::terminate (#273).
+  // Moving one would end in std::terminate if that move threw (#273).
   {
     const auto check_clear = [](auto& container, auto fill) {
       g_live = 0;
@@ -698,9 +697,7 @@ int main() {
   }
 
   // ---- fixed_priority_queue::pop with a throwing comparator --------------
-  // pop() was noexcept whenever T's move-assignment was, though it also calls
-  // the comparator and T's move constructor. For an int queue with a comparator
-  // that throws, the throw terminated instead of clearing and rethrowing.
+  // pop() also calls the comparator and T's move constructor.
   static_assert(!noexcept(std::declval<metl::fixed_priority_queue<int, 8, throwing_int_less>&>().pop()),
                 "pop must not promise noexcept when the comparator can throw");
   static_assert(noexcept(std::declval<metl::fixed_priority_queue<int, 8>&>().pop()),
@@ -723,7 +720,6 @@ int main() {
   }
 
   // ---- noexcept paths that run user code now propagate -------------
-  // Before, each of these was noexcept and a throwing T terminated the program.
   static_assert(!noexcept(std::declval<metl::spsc_queue<copy_throws, 4>&>().try_push(
                     std::declval<const copy_throws&>())),
                 "a throwing copy must not be hidden behind noexcept");
@@ -841,7 +837,7 @@ int main() {
   static_assert(noexcept(std::declval<metl::fixed_priority_queue<ranked, 8>&>().pop()),
                 "pop keeps noexcept for std::less over a noexcept operator<");
 
-  // A throwing comparator in a lookup propagates (it terminated before).
+  // A throwing comparator in a lookup propagates.
   {
     throwing_map map;
     (void)map.try_emplace(1, 10);
@@ -859,7 +855,7 @@ int main() {
   }
 
   // flat_map::erase whose relocation throws: cleared, nothing leaked or
-  // destroyed twice (the move ran inside a noexcept erase_at before).
+  // destroyed twice.
   {
     g_live = 0;
     g_double_destroys = 0;
@@ -1051,9 +1047,8 @@ int main() {
     };
     check_swap_throw<metl::flat_map<int, armed, 8>>(keyed, true);
     check_swap_throw<metl::static_unordered_map<int, armed, 8>>(keyed, true);
-    // The same keys in both tables, so they sit in the same slots and swap
-    // relocates each pair through a temporary, the path a throw must not leave
-    // a slot destroyed but still marked occupied on.
+    // The same keys in both, so swap relocates each pair through a temporary.
+    // A throw there must not leave a destroyed slot marked occupied.
     const auto same_keys = [](auto& c, int first, int count) {
       for (int i = 0; i < count; ++i) {
         c.emplace(i, armed(first + i));

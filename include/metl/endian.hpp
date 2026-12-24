@@ -8,7 +8,9 @@
 ///   | every function in this header | wait-free, bounded by `sizeof(T)` |
 ///
 /// Byte swapping is a loop over the bytes of `T`, at most eight iterations for a
-/// 64-bit type; GCC and Clang usually recognise it and emit `REV`/`REV16` or `bswap`.
+/// 64-bit type. Clang at -O2 emits `REV` for it (arm64). GCC emits `REV16` for
+/// 16 bits, but keeps the loop, or shifts, for 32 and 64 bits (GCC 14.2 on
+/// Cortex-M3, GCC 16 on arm64).
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
@@ -30,14 +32,6 @@ enum class endian {
   little = 0,
   /// Big-endian byte order.
   big = 1,
-// The `native` enumerator (defined below) equals `little` or `big` per the detected target order.
-// Byte-order detection. The authoritative signal on GCC/Clang is
-// __BYTE_ORDER__, which every supported cross target (arm-none-eabi,
-// riscv*-elf, powerpc64) defines correctly, so a big-endian toolchain is
-// detected as big-endian. A chain of well-known secondary macros covers
-// compilers that omit __BYTE_ORDER__. If none of these resolve we refuse to
-// guess (a silent little-endian assumption would miscompile to_/from_*_endian
-// on a big-endian target) and stop the build with an actionable diagnostic.
 #if defined(_WIN32)
   // Windows only runs on little-endian architectures.
   native = little,

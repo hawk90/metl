@@ -3,13 +3,12 @@
 //
 // Pinned here:
 // - the std idiom `c.find(k) != c.end()` answers correctly on all four. On
-//   flat_set it used to be true for every key, because find returned nullptr
-//   and the iterator was a pointer (#641);
+//   flat_set it once was true for every key (#641);
 // - code written for a pointer-returning find does not compile: find's result
 //   neither compares with nullptr nor converts to bool. A silent change of
 //   meaning would be worse than the break;
 // - find_value returns a pointer to the mapped value, or nullptr, on the two
-//   maps and on lookup_table; the sets and lookup_table have nothing else.
+//   maps and on lookup_table; the sets have no find_value, lookup_table no find.
 
 #include "metl_check.hpp"
 
@@ -72,7 +71,7 @@ static_assert(find_is_std_shaped<fset>, "flat_set::find returns an iterator");
 static_assert(find_is_std_shaped<umap>, "static_unordered_map::find returns an iterator");
 static_assert(find_is_std_shaped<uset>, "static_unordered_set::find returns an iterator");
 
-// A flat iterator is no longer a pointer, in either direction.
+// A flat iterator is not a pointer, in either direction.
 static_assert(!std::is_convertible_v<fset::iterator, const int*>, "no flat_set iterator -> pointer");
 static_assert(!std::is_convertible_v<int*, fset::iterator>, "no pointer -> flat_set iterator");
 static_assert(!std::is_convertible_v<fmap::const_iterator, const fmap::value_type*>,

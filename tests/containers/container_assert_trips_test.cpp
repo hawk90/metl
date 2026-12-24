@@ -1,22 +1,13 @@
 // Trips every METL_ASSERT precondition of the containers once (#364):
 // fixed_vector, fixed_string, ring_buffer and fixed_deque (ring_core),
-// flat_map, flat_set, and static_unordered_map/set's
-// capacity checks.
+// flat_map and flat_set, and the capacity METL_HARDENs of
+// static_unordered_map/set.
 //
 // Each is a precondition a caller can break: an index past the end, front()
 // on an empty container, the asserting form of an insert when full, a range
 // longer than the capacity. Every overload is tripped on its own. The trip
 // longjmps out, so each container lives in static storage, and a constructor
 // that trips is run on storage that is never destroyed.
-//
-// flat_map and flat_set's erase(pos) also HARDENs that `pos` is one of the
-// elements: end(), or an address inside the elements that is not an
-// element's start, would make the shift move and destroy outside them.
-//
-// static_unordered_map/set also assert, after `size_ < Capacity`, that a slot
-// was found and that it is free. Once the size check holds, a free slot always
-// exists, so those two are internal invariants no caller can break; they stay
-// in tools/check_assert_trips.py's ALLOWED with that reason.
 
 #include "assert_trip.hpp"
 #include "metl_check.hpp"

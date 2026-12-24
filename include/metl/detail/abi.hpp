@@ -7,16 +7,16 @@
 //     metl::v<major>::<pre-release>h<hardening>_noexc<no-exceptions>_tabi<trivial-abi>
 //
 // through two inline namespaces, so code still names `metl::fixed_vector`. The
-// names exist for the linker. A setting that changes the code of an inline
-// function changes the name of every function METL defines, so:
+// names exist for the linker. A setting in the tag changes the name of every
+// function in the configuration's namespace, so:
 //
 // - Two translation units built with different settings, each using METL only
-//   inside itself, keep their own code. Before 2.0 the linker kept one copy of
-//   each inline function, chosen by link order, and a FAST TU could run the
-//   NONE copy of operator[] (tools/check_abi_tag.py reproduces it).
+//   inside itself, keep their own code. Without the tag the linker keeps one
+//   copy of each inline function, chosen by link order, and a FAST TU can run
+//   the NONE copy of operator[] (tools/check_abi_tag.py reproduces it).
 // - A function that takes a METL type across them, such as one in a prebuilt
-//   SDK built at another level, fails to link, and the undefined symbol names
-//   both configurations.
+//   SDK built at another level, fails to link. The undefined symbol names the
+//   caller's configuration; `nm -C` on the library shows the other.
 //
 // A METL type that is only the return type is not checked (#796). The Itanium
 // C++ ABI, which GCC and Clang follow, leaves the return type of an ordinary
@@ -31,7 +31,7 @@
 //   the pre-release                 `alpha5_` in a tree that becomes
 //                                   2.0.0-alpha.5, nothing in a release
 //   METL_HARDENING                  which checks compile in
-//   METL_NO_EXCEPTIONS              35 sites differ with and without exceptions
+//   METL_NO_EXCEPTIONS              which exception paths compile in
 //   METL_INTRUSIVE_PTR_TRIVIAL_ABI  its effective value: on only where the
 //                                   compiler honours [[clang::trivial_abi]],
 //                                   so a GCC and a Clang object that both set
@@ -82,9 +82,7 @@
 // It moves to the next pre-release in the first change after a pre-release
 // tag, so the tree in between never shares a name with the tag before it; a
 // release sets it to empty. release.yml checks it against the tag
-// (tools/check_abi_tag.py --release-tag). 2.0.0-
-// alpha.1 and alpha.2 were cut before it existed, so their names are the
-// release's: rebuild everything built against them.
+// (tools/check_abi_tag.py --release-tag).
 //
 // Not a setting. The #ifndef is for tools/check_abi_tag.py, which builds two
 // pre-releases from one tree.
@@ -131,7 +129,7 @@
 #endif
 
 // Validated by token pasting, not by range. The preprocessor reads an unknown
-// identifier as 0, so a range check let -DMETL_HARDENING=DEBUG (the level's
+// identifier as 0, so a range check would let -DMETL_HARDENING=DEBUG (the level's
 // name, not its macro) through as NONE -- every precondition check gone, and no
 // diagnostic. Pasting accepts exactly 0, 1 and 2, after METL_HARDENING_* has
 // expanded to one of them.

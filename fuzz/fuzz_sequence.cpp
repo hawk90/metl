@@ -34,9 +34,6 @@ namespace {
 
 constexpr std::size_t kCapacity = 8;
 
-/// Live instances of `payload`, anywhere. The whole point of the harness: for
-/// inline storage this is the only way a missed or doubled destructor is
-/// visible.
 int g_live = 0;
 
 /// Deliberately non-trivial. A trivially-destructible element would let a
@@ -73,8 +70,6 @@ void check(const Container& container, std::size_t expected_size) {
   if (container.full() != (expected_size == kCapacity)) {
     METL_FUZZ_TRAP();
   }
-  // THE ONE THAT MATTERS. Elements live inline, so a leaked or double-run
-  // destructor is invisible to ASan; only this counter sees it.
   if (g_live != static_cast<int>(expected_size)) {
     METL_FUZZ_TRAP();
   }

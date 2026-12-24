@@ -1,17 +1,13 @@
 // size_approx() read by a thread that is neither the producer nor the consumer.
 //
-// Its two loads are not a snapshot: a pop can land between them, and the plain
-// `tail - head` then wrapped. A queue of four reported 18446744073709551615
-// elements to an observer -- empty() false, full() false, both wrong -- in
-// spsc_queue and spsc_byte_ring (mpmc_queue already clamped the top). The fix
-// is detail::clamped_index_distance; tests/sync/index_distance_test.cpp checks
-// it deterministically, and this checks the three queues under real races.
+// Its two loads are not a snapshot: a pop can land between them, and a plain
+// `tail - head` would wrap and report about 2^64 elements. That is what
+// detail::clamped_index_distance prevents; tests/sync/index_distance_test.cpp
+// checks it deterministically, and this checks the three queues under real races.
 //
 // Small capacity and many short transfers, so the indices move constantly and
-// the observer's two loads straddle a pop as often as possible. Before the fix,
-// both SPSC queues failed on the first run on an AArch64 development host;
-// mpmc_queue did not, because it already clamped the top. A pass can only ever be probabilistic for a race; a
-// FAIL is definite.
+// the observer's two loads straddle a pop as often as possible. A pass can only
+// ever be probabilistic for a race; a FAIL is definite.
 
 #include "metl_check.hpp"
 

@@ -32,6 +32,8 @@ class delegate;
 /// non-type parameter for zero-overhead dispatch.
 /// @warning Non-owning: the bound object must outlive the delegate. A default
 ///          or nullptr-constructed delegate is empty and must not be called.
+/// @note Assignment is not atomic: mask an interrupt that may call this delegate
+///       while assigning to it.
 template <typename R, typename... Args>
 class delegate<R(Args...)> {
  public:
@@ -84,7 +86,7 @@ class delegate<R(Args...)> {
 
   /// @brief Invokes the bound target.
   /// @pre A target must be bound (has_value() is true); calling an empty
-  ///      delegate asserts.
+  ///      delegate aborts at every hardening level.
   R operator()(Args... args) const {
     METL_HARDEN(callback_ != nullptr);
     return callback_(object_, std::forward<Args>(args)...);

@@ -101,8 +101,8 @@ int demo_flat_map() {
     prev_key = kv.key;
   }
 
-  // POSITIONAL access: operator[](i) / at(i) index the sorted storage. The
-  // first (lowest-key) entry is key 1. This is NOT a key lookup!
+  // POSITIONAL access: nth(i) indexes the sorted storage. The first
+  // (lowest-key) entry is key 1. This is NOT a key lookup!
   if (readings.nth(0).key != 1 || readings.nth(0).value != 100) {
     return 15;
   }

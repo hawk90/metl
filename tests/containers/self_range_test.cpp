@@ -1,9 +1,8 @@
 // fixed_vector::insert(pos, first, last) and assign(first, last) with a range
-// of the vector's own elements. std::vector makes this a
-// precondition; METL checks it: the range is shifted or cleared before it is
-// read, so it used to copy moved-from or destroyed elements silently (insert
-// of v's own range gave `1 1 1 1 2 3`). The assert is observed through a
-// handler that longjmps out before the abort, so this also runs on QEMU.
+// of the vector's own elements. std::vector makes this a precondition; METL
+// checks it, because the range is shifted or cleared before it is read. The
+// assert is observed through a handler that longjmps out before the abort, so
+// this also runs on QEMU.
 
 #include "metl_check.hpp"
 

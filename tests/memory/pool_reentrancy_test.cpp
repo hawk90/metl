@@ -150,10 +150,6 @@ void arena_destructor_resets_then_allocates() {
   CHECK(g_arena.empty());       // the outer reset still released everything
 }
 
-// A constructor that resets the arena (#745). The walk used to release the
-// record of the object being built, so the next allocation was handed its
-// storage while it was live, and its destructor never ran. A reset from the
-// constructor now stops at it, as one from a destructor does.
 int g_builds_destroyed = 0;
 bool g_build_overlapped = false;
 std::size_t g_build_used_inside = 0;
@@ -391,10 +387,6 @@ void handle_pool_destructor_reenters() {
   CHECK_EQ(pool.size(), 1u);
 }
 
-// A constructor that clears its own pool (#745). The slot used to be live
-// while the constructor ran, so clear() ran ~T() on the half-built object and
-// freed its slot, and try_emplace returned it anyway. clear() now passes over
-// the object being built, and ends every other one.
 struct clears_on_build;
 metl::object_pool<clears_on_build, 3>& clearing_pool();
 int g_cleared_destroyed = 0;
@@ -476,10 +468,7 @@ void handle_pool_constructor_clears() {
   CHECK(pool.empty());
 }
 
-// A destructor that emplaces a replacement (#746). clear() made one pass, so
-// a replacement in a slot it had already cleared outlived it, and outlived
-// the pool when its destructor was the one clearing. The passes now repeat
-// until nothing is live. `respawns` counts how many more replacements follow.
+// `respawns` counts how many more replacements follow.
 int g_respawn_built = 0;
 int g_respawn_ended = 0;
 
