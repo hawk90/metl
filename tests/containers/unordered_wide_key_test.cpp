@@ -65,6 +65,17 @@ constexpr bool folds_high_word() {
 }
 static_assert(folds_high_word<u128>(), "a 128-bit key must keep its high word");
 
+// An enum key is folded like its underlying integer (#838). In every dialect:
+// std::hash takes an enum also where it refuses __int128 itself.
+template <typename Wide>
+constexpr bool folds_high_word_of_enum() {
+  enum class id : Wide {};
+  constexpr std::hash<id> hasher{};
+  return metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(1) << 64)) !=
+         metl::detail::hash_key(hasher, static_cast<id>(static_cast<Wide>(2) << 64));
+}
+static_assert(folds_high_word_of_enum<u128>(), "a 128-bit enum key must keep its high word");
+
 // A template, so the strict dialects (where libstdc++ disables
 // std::hash<__int128>) discard the branch instead of compiling it.
 template <typename Wide>
@@ -100,6 +111,11 @@ int main() {
                     metl::detail::hash_key(std::hash<std::uint64_t>{}, (std::uint64_t{1} << 32) | 1U) !=
                         metl::detail::hash_key(std::hash<std::uint64_t>{}, (std::uint64_t{2} << 32) | 2U),
                 "a key whose words are equal must not fold to a constant");
+  enum class wide_id : std::uint64_t {};
+  static_assert(sizeof(std::size_t) >= 8 ||
+                    metl::detail::hash_key(std::hash<wide_id>{}, wide_id{std::uint64_t{1} << 32}) !=
+                        metl::detail::hash_key(std::hash<wide_id>{}, wide_id{std::uint64_t{2} << 32}),
+                "an enum key's high word must reach the hash (#838)");
   // Another hasher, or a key no wider than size_t, is passed through.
   CHECK_EQ(metl::detail::hash_key(metl::identity_hash{}, std::uint32_t{7}), std::size_t{7});
   CHECK_EQ(metl::detail::hash_key(std::hash<std::uint32_t>{}, std::uint32_t{7}),

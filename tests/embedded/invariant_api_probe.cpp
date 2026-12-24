@@ -168,9 +168,12 @@ void exercise_vocabulary() noexcept {
   sink(*maybe);
 
   struct node final : metl::intrusive_ref_counter<node> {};
-  // Never allocated: the counter's own add-ref and release paths are what link.
-  const metl::intrusive_ptr<node> empty;
-  sink(empty ? 1u : 0u);
+  // Reached through a volatile pointer, or the compiler folds the counting away
+  // and the audit sees none of it.
+  static node object;
+  node* volatile where = &object;
+  const metl::intrusive_ptr<node> held(where, metl::retain_ref);
+  sink(held->use_count() == 1 ? 1u : 0u);
 
   using handle = metl::versioned_handle<struct probe_handle_tag>;
   sink(handle{}.valid() ? 1u : 0u);

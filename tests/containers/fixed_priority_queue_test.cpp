@@ -226,9 +226,7 @@ int main() {
     metl::fixed_priority_queue<int, 8, offset_less> queue{offset_less{10}};
     queue.push(23);  // 23 % 10 == 3
     queue.push(47);  // 47 % 10 == 7
-    queue.push(11);  // 11 % 10 == 1
-    // A default-constructed offset_less would have bias 0 and divide by zero, so
-    // reaching here at all already proves the stored one is in use.
+    queue.push(51);  // 51 % 10 == 1, but the largest without the stored bias
     CHECK_EQ(queue.top(), 47);
   }
 

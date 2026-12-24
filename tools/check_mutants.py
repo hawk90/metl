@@ -759,7 +759,7 @@ def self_test():
     for m in MUTANTS:
         file_cost[m["file"]] = file_cost.get(m["file"], 0) + mutant_cost(m, costs)
     largest = max(file_cost.values())
-    for total in (1, 2, 3, 4, 7, len(MUTANTS) + 3):
+    for total in (1, 2, 3, 4, 6, 7, len(MUTANTS) + 3):
         shards = [shard(MUTANTS, index, total, costs) for index in range(total)]
         if sorted(m["name"] for part in shards for m in part) != names:
             failures.append(f"--shard */{total} does not cover every mutant exactly once")

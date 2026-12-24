@@ -31,10 +31,12 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 namespace detail {
 
-/// @brief A parameter type no caller can produce: it has no constructor.
+/// @brief A parameter type no caller can produce. Its one constructor is
+///        explicit and deleted, so `{}` does not convert to it either, and
+///        `container = {}` picks the operation that is allowed (#836).
 template <int Which>
 struct unusable_copy_move_parameter {
-  unusable_copy_move_parameter() = delete;
+  explicit unusable_copy_move_parameter(std::integral_constant<int, Which>) = delete;
 };
 
 /// @brief `Param` when the element allows the operation; otherwise a type no

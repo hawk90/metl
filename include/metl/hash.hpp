@@ -117,8 +117,19 @@ METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
   return x;
 }
 
-/// @brief `hasher(key)`, except that a key wider than `std::size_t` hashed by
-///        `std::hash` keeps its high bits (#643).
+// The integer a key is: itself, or an enum's underlying type. Not make_unsigned:
+// libstdc++'s has no match for a 128-bit enum under Clang.
+template <typename K, bool = std::is_enum_v<K>>
+struct key_integer {
+  using type = K;
+};
+template <typename K>
+struct key_integer<K, true> {
+  using type = std::underlying_type_t<K>;
+};
+
+/// @brief `hasher(key)`, except that an integer or enum key wider than
+///        `std::size_t` hashed by `std::hash` keeps its high bits (#643, #838).
 ///
 /// libstdc++'s `std::hash<unsigned long long>` is `static_cast<size_t>(key)`.
 /// On a 32-bit `size_t` that drops the high word, so 64-bit keys that differ
@@ -129,9 +140,10 @@ METL_NODISCARD constexpr std::size_t hash_mix(std::size_t x) noexcept {
 template <typename Hash, typename K>
 METL_NODISCARD constexpr std::size_t hash_key(const Hash& hasher,
                                               const K& key) noexcept(noexcept(hasher(key))) {
-  if constexpr (std::is_same_v<Hash, std::hash<K>> && std::is_integral_v<K> &&
+  if constexpr (std::is_same_v<Hash, std::hash<K>> && (std::is_integral_v<K> || std::is_enum_v<K>) &&
                 (sizeof(K) > sizeof(std::size_t))) {
-    using wide = std::make_unsigned_t<K>;
+    // May be signed: the bits a shift copies from the sign lie above the last word.
+    using wide = typename key_integer<K>::type;
     wide value = static_cast<wide>(key);
     std::size_t folded = 0;
     for (std::size_t word = 0; word < sizeof(K) / sizeof(std::size_t); ++word) {

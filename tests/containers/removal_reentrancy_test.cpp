@@ -350,9 +350,51 @@ void optional_disengages_first() {
   CHECK(!opt().has_value());
 }
 
+// --- erase_if while a destructor erases an earlier element (#832) ---------------
+
+void flat_map_erase_if_misses_nothing() {
+  static metl::flat_map<int, tracked, kIds> m;
+  reset_counts();
+  for (int id = 1; id <= 5; ++id) {
+    (void)m.try_emplace(id, tracked(id, [](int dying) {
+                          if (dying == 3) {
+                            m.erase(1);
+                          }
+                        }));
+  }
+  const std::size_t erased = metl::erase_if(m, [](const auto& entry) { return entry.key >= 3; });
+  CHECK_EQ(erased, std::size_t{3});
+  CHECK_EQ(m.size(), std::size_t{1});
+  CHECK(m.contains(2));
+  for (int id = 1; id <= 5; ++id) {
+    CHECK_EQ(g_destroyed[id], id == 2 ? 0 : 1);
+  }
+}
+
+void flat_set_erase_if_misses_nothing() {
+  static metl::flat_set<tracked, kIds> s;
+  reset_counts();
+  for (int id = 1; id <= 5; ++id) {
+    (void)s.emplace(tracked(id, [](int dying) {
+      if (dying == 3) {
+        s.erase(key(1));
+      }
+    }));
+  }
+  const std::size_t erased = metl::erase_if(s, [](const tracked& t) { return t.id >= 3; });
+  CHECK_EQ(erased, std::size_t{3});
+  CHECK_EQ(s.size(), std::size_t{1});
+  CHECK(s.contains(key(2)));
+  for (int id = 1; id <= 5; ++id) {
+    CHECK_EQ(g_destroyed[id], id == 2 ? 0 : 1);
+  }
+}
+
 }  // namespace
 
 int main() {
+  flat_map_erase_if_misses_nothing();
+  flat_set_erase_if_misses_nothing();
   flat_map_unregisters();
   flat_map_erase_iterator_stays_in_range();
   flat_set_unregisters();

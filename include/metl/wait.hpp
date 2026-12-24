@@ -29,6 +29,16 @@
 #define METL_DETAIL_ARM_HINTS 0
 #endif
 
+// The DSB in front of SEV: an instruction since ARMv7 and in ARMv6-M, a CP15
+// operation on the ARMv6 cores that have the hints.
+#if METL_DETAIL_ARM_HINTS
+#if defined(__aarch64__) || __ARM_ARCH >= 7 || defined(__ARM_ARCH_6M__)
+#define METL_DETAIL_DSB_SEV() __asm__ __volatile__("dsb sy\n\tsev" ::: "memory")
+#else
+#define METL_DETAIL_DSB_SEV() __asm__ __volatile__("mcr p15, 0, %0, c7, c10, 4\n\tsev" ::"r"(0) : "memory")
+#endif
+#endif
+
 namespace metl {
 METL_DETAIL_ABI_BEGIN
 
@@ -59,9 +69,9 @@ METL_DETAIL_ABI_BEGIN
 /// elsewhere. Never sleeps and never blocks; the loop keeps running at full
 /// speed.
 ///
-/// Includes a compiler barrier in every configuration, so a spin loop around a
-/// `volatile` or atomic load cannot be hoisted out by the optimizer even on
-/// targets with no relax instruction at all.
+/// With GCC and Clang it is also a compiler barrier, so a loop around a plain
+/// load reads it again each time. Read the flag through an atomic or `volatile`
+/// anyway: that is what makes it safe to share.
 ///
 /// Progress guarantee: wait-free, bounded — a single instruction or nothing.
 /// Safe in ISR context.
@@ -92,23 +102,32 @@ METL_FORCE_INLINE void cpu_relax() noexcept {
 #endif
 }
 
-/// @brief Signals the event register, waking cores blocked in `wait_for_event()`.
+/// @brief Sets the event register of every core, waking those in `wait_for_event()`.
 ///
-/// Lowers to `SEV` on ARM. On targets with no event mechanism this is a no-op
-/// (with a compiler barrier), which is correct because `wait_for_event()` there
-/// degrades to a spin hint and therefore needs no wakeup.
+/// Lowers to `DSB` and `SEV` on ARM. `SEV` is not a memory access, so nothing
+/// else orders it: without the `DSB` another core could wake before the flag you
+/// stored is visible, read the old value and wait again, for good (#837). So
+/// store the flag first, then call this. On targets with no event mechanism this
+/// is a no-op (with a compiler barrier), which is correct because
+/// `wait_for_event()` there degrades to a spin hint and needs no wakeup.
 ///
-/// Progress guarantee: wait-free, bounded. Safe in ISR context — signalling from
-/// an ISR is the intended use.
+/// Progress guarantee: wait-free, bounded: the `DSB` waits for the writes already
+/// issued to complete. Safe in ISR context — signalling from an ISR is the
+/// intended use.
 METL_FORCE_INLINE void send_event() noexcept {
 #if defined(_MSC_VER)
 #if defined(_M_ARM) || defined(_M_ARM64)
+#if defined(_M_ARM64)
+  __dsb(_ARM64_BARRIER_SY);
+#else
+  __dsb(_ARM_BARRIER_SY);
+#endif
   __sev();
 #else
   std::atomic_signal_fence(std::memory_order_seq_cst);
 #endif
 #elif METL_DETAIL_ARM_HINTS
-  __asm__ __volatile__("sev" ::: "memory");
+  METL_DETAIL_DSB_SEV();
 #else
   std::atomic_signal_fence(std::memory_order_seq_cst);
 #endif
@@ -117,10 +136,10 @@ METL_FORCE_INLINE void send_event() noexcept {
 /// @brief Stops the core until an event arrives (ARM `WFE`).
 ///
 /// The low-power counterpart to `cpu_relax()`. On ARM the core halts until the
-/// event register is set — by an interrupt, by another core's `SEV`, or by an
-/// exclusive-monitor clear. On targets with no such mechanism -- including ARM
-/// cores before ARMv6K -- this degrades to `cpu_relax()`, so a loop written
-/// against this API stays correct everywhere; only the power behaviour differs.
+/// event register is set: by an interrupt that is taken, or by a `SEV` on this or
+/// another core. On targets with no such mechanism -- including ARM cores before
+/// ARMv6K -- this degrades to `cpu_relax()`, so a loop written against this API
+/// stays correct everywhere; only the power behaviour differs.
 ///
 /// **Always call this in a loop that re-checks the condition.** `WFE` may return
 /// spuriously, and the event register is sticky: an event that arrives before
@@ -137,8 +156,12 @@ METL_FORCE_INLINE void send_event() noexcept {
 /// caller owns that guarantee — an interrupt that never fires, or a `send_event()`
 /// that never happens, leaves the core halted indefinitely.
 ///
-/// @warning Do not use inside an ISR on a single-core target: nothing lower in
-///          priority can run to produce the event, so the core halts forever.
+/// @warning On Cortex-M an interrupt that PRIMASK masks does not wake the core,
+///          unless `SCR.SEVONPEND` is set. Do not call this while holding an
+///          `irq_lock`.
+/// @warning Do not use inside an ISR to wait for the main loop or for an interrupt
+///          of the same or a lower priority on the same core: neither runs until
+///          this ISR returns.
 METL_FORCE_INLINE void wait_for_event() noexcept {
 #if defined(_MSC_VER)
 #if defined(_M_ARM) || defined(_M_ARM64)

@@ -254,7 +254,7 @@ class callable_storage {
     if (this == &other) {
       return *this;
     }
-    reset();
+    make_empty();
     take_from(other);
     return *this;
   }
@@ -285,8 +285,20 @@ class callable_storage {
   }
 
  protected:
+  // Empties this wrapper for a new target. The old target's destructor may store
+  // another one here; the assignment wins, so that one is destroyed too, not
+  // built over (#833). The loop ends when a destructor stores nothing: one that
+  // always stores another target of its own type recurses without end.
+  void make_empty() noexcept {
+    while (ops_ != nullptr) {
+      const ops_type* const ops = ops_;
+      ops_ = nullptr;
+      ops->destroy(storage_ptr());
+    }
+  }
+
   // Moves the target of `other`, if it has one, into this empty wrapper. After
-  // a reset() of this one: the target it destroyed may have emptied `other`.
+  // a make_empty() of this one: the target it destroyed may have emptied `other`.
   void take_from(callable_storage& other) noexcept {
     if (other.has_value()) {
       other.ops_->move(storage_ptr(), other.storage_ptr());
@@ -315,7 +327,7 @@ class callable_storage {
       // std::function. Wrapped, it would report a target and assert when
       // called.
       if (!function) {
-        reset();
+        make_empty();
         return;
       }
     }
@@ -324,7 +336,7 @@ class callable_storage {
     // inside the current target (a stage that replaces itself with a member
     // it carries), and reset() would destroy it before it was copied.
     decayed_type incoming(std::forward<F>(function));
-    reset();
+    make_empty();
     ::new (storage_ptr()) decayed_type(static_cast<decayed_type&&>(incoming));
     ops_ = &ops;
   }
@@ -365,8 +377,8 @@ class fixed_function_impl : public callable_storage<copyable_ops<IsNoexcept, R, 
     if (this == &other) {
       return *this;
     }
-    this->reset();
-    // Asked after the reset: a target it destroyed may have emptied `other`.
+    this->make_empty();
+    // Asked after that: a target it destroyed may have emptied `other`.
     copy_from(other);
     return *this;
   }

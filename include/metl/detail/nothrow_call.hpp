@@ -16,6 +16,9 @@
 /// `noexcept`. For those three (typed or transparent), look through to the
 /// operator they apply. Every other callable is taken at its word.
 ///
+/// A program's own specialization of one of the three for its own type cannot be
+/// told apart from the library's template, so it is judged by the operator too (#834).
+///
 /// Every header that uses this already includes `<functional>` for its default
 /// comparator, so it adds no dependency.
 

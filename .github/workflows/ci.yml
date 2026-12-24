@@ -728,6 +728,13 @@ jobs:
               echo "::error::${cpu}: expected ${want} hint instruction(s), found ${got}"
               status=1
             fi
+            # SEV right after a DSB (the CP15 form on ARMv6): SEV is not a memory
+            # access, so a core it wakes may still read the old flag (#837).
+            if ! awk '/[[:space:]]sev([[:space:]]|$)/ && prev !~ /[[:space:]]dsb[[:space:]]|mcr[[:space:]].*(cr7|c7), (cr10|c10), [{]4[}]/ {bad=1}
+                      {prev=$0} END {exit bad}' hints.dis; then
+              echo "::error::${cpu}: SEV without a DSB directly in front of it"
+              status=1
+            fi
           done <<'CPUS'
           arm926ej-s -marm 0
           arm1136j-s -marm 0
@@ -1672,7 +1679,9 @@ jobs:
   # mutant exactly once (the tool's self-test checks that). The shard index and
   # count come from the matrix itself, so the workflow and the tool cannot
   # disagree about how many there are. ci-gate needs `mutants`, which waits for
-  # every shard. Four, not more: the account runs about 20 jobs at once.
+  # every shard. Not more than needed: the account runs about 20 jobs at once.
+  # Six: with four, each took 17 to 24 minutes, and a runner 1.5 times slower
+  # than usual ran into the step's limit (#844).
   # ---------------------------------------------------------------------------
   mutants:
     name: mutants / shard ${{ matrix.shard }}
@@ -1682,7 +1691,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
 
     steps:
       - name: Checkout

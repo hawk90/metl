@@ -146,6 +146,15 @@ static_assert(move_only_shape<metl::flat_map<int, int, 2, move_only_less>>,
               "flat_map: comparator decides too");
 static_assert(move_only_shape<metl::flat_set<int, 2, move_only_less>>, "flat_set: comparator decides too");
 
+// `c = {}` empties a container of move-only elements: the copy assignment that
+// is gated away must not compete for the braces (#836).
+template <typename Container>
+bool braces_empty(Container& c) {
+  const bool held = !c.empty();
+  c = {};
+  return held && c.empty();
+}
+
 }  // namespace
 
 int main() {
@@ -156,6 +165,17 @@ int main() {
   vector_of<int> b(a);
   vector_of<int> c;
   c = b;
+  vector_of<move_only> v;
+  v.emplace_back(0);
+  metl::ring_buffer<move_only, 2> r;
+  r.emplace_back(0);
+  metl::flat_map<int, move_only, 2> m;
+  (void)m.try_emplace(1, 0);
+  metl::static_unordered_map<int, move_only, 2> u;
+  (void)u.try_emplace(1, 0);
+  if (!braces_empty(v) || !braces_empty(r) || !braces_empty(m) || !braces_empty(u)) {
+    return 2;
+  }
   metl::optional<int> o(3);
   metl::optional<int> p(o);
   return (c.size() == 1 && c[0] == 1 && p.has_value() && *p == 3) ? 0 : 1;

@@ -475,6 +475,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Constructs an element in place before `pos`, shifting later elements right.
   /// @return Iterator to the newly inserted element.
   /// @pre `pos` in [begin(), end()] and container is not full; asserts otherwise.
+  /// @pre Before end(), the element's constructor does not insert into or remove
+  ///      from this vector; that aborts at every hardening level (#839).
   template <typename... Args>
   iterator emplace(const_iterator pos, Args&&... args) {
     METL_HARDEN(pos >= begin() && pos <= end());
@@ -489,7 +491,9 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
     // Build the new value before shifting: `args` may refer to an element of
     // this vector (`v.insert(v.begin(), v[0])`), which the shift moves from.
+    const size_type size_before = size_;
     T value(std::forward<Args>(args)...);
+    METL_HARDEN(size_ == size_before);
     asan_unpoison_all_();
     // Construct new element at end via move of last, then shift right.
     ::new (static_cast<void*>(slot_(size_))) T(static_cast<T&&>(data()[size_ - 1]));

@@ -75,7 +75,10 @@ METL_DETAIL_ABI_BEGIN
 /// all. (`std::flat_map` invalidates everything on insert and erase; this is
 /// the narrower rule the storage gives.)
 ///
-/// @par Destructors that use the map
+/// @par Constructors and destructors that use the map
+/// A constructor of the new element must not insert into or erase from the map:
+/// that aborts, at every hardening level (#839).
+///
 /// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is built in
 /// its new slot, then the original is destroyed. The key is const, so it is
 /// always copied, and so is a `T` without a move constructor. The original of a
@@ -90,6 +93,8 @@ METL_DETAIL_ABI_BEGIN
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
 /// @tparam Compare Strict-weak-ordering comparator on keys (transparent comparators enable
 ///         heterogeneous lookup).
+///         A `std::less` you specialize for your key must not throw if its `<` is
+///         `noexcept`: a lookup would end in `std::terminate` (#834).
 template <typename Key, typename T, std::size_t Capacity, typename Compare = std::less<Key>>
 // The copy and move operations are the gated ones below, which clang-tidy does not
 // recognize as such (detail/copy_move_gate.hpp).
@@ -567,7 +572,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   }
 
   /// @brief Erase the element at @p pos.
-  /// @return An iterator to the element that followed it, or `end()`.
+  /// @return An iterator to the element that followed it, or `end()`. If the
+  ///         element's destructor erases other elements, the iterator is valid
+  ///         but may name a later element; @c metl::erase_if handles that.
   /// @pre @p pos is a dereferenceable iterator into this map; anything else
   ///      aborts, at every hardening level.
   /// @note Takes precedence over `erase(key)` for an iterator argument. Before
@@ -585,7 +592,8 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   ///       insert into it: clear() and the destructor destroy each element in
   ///       place, and an insert would build into the slot being destroyed.
   ///       `erase` does allow it. For an element that is copied when it is
-  ///       relocated, see "Destructors that use the map" above.
+  ///       relocated, see "Constructors and destructors that use the
+  ///       map" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()
@@ -816,7 +824,11 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
 
     // Build the entry before shifting: `value` may refer to a mapped value in
     // this map (`m.try_emplace(k, m.nth(0).value)`), which the shift moves from.
+    const size_type size_before = comp_size_.value;
     value_type entry{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
+    // A constructor that inserted or erased made `index` and the check for room
+    // out of date (#839).
+    METL_HARDEN(comp_size_.value == size_before);
     insert_shifting(index, static_cast<value_type&&>(entry));
     return true;
   }
@@ -1010,15 +1022,26 @@ METL_NODISCARD bool operator>=(const flat_map<Key, T, N1, Compare>& lhs,
 
 /// @brief Erases every element of @p map for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p map.
+/// @note `pred` must not modify @p map. An element's destructor may erase other
+///       elements: the search then starts again from the front, so `pred` can be
+///       asked about an element twice. The result does not count those elements.
 template <typename Key, typename T, std::size_t Capacity, typename Compare, typename Pred>
 typename flat_map<Key, T, Capacity, Compare>::size_type erase_if(flat_map<Key, T, Capacity, Compare>& map,
                                                                  Pred pred) {
   typename flat_map<Key, T, Capacity, Compare>::size_type erased = 0;
   for (auto it = map.begin(); it != map.end();) {
     if (pred(*it)) {
+      const auto size_before = map.size();
       it = map.erase(it);
       ++erased;
+      if constexpr (!std::is_trivially_destructible_v<
+                        typename flat_map<Key, T, Capacity, Compare>::value_type>) {
+        // The destructor erased more: what is left has moved, so `it` may be
+        // past an element not asked about yet (#832).
+        if (map.size() + 1 < size_before) {
+          it = map.begin();
+        }
+      }
     } else {
       ++it;
     }
