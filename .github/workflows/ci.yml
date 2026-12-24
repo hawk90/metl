@@ -728,6 +728,13 @@ jobs:
               echo "::error::${cpu}: expected ${want} hint instruction(s), found ${got}"
               status=1
             fi
+            # SEV right after a DSB (the CP15 form on ARMv6): SEV is not a memory
+            # access, so a core it wakes may still read the old flag (#837).
+            if ! awk '/[[:space:]]sev([[:space:]]|$)/ && prev !~ /[[:space:]]dsb[[:space:]]|mcr[[:space:]].*(cr7|c7), (cr10|c10), [{]4[}]/ {bad=1}
+                      {prev=$0} END {exit bad}' hints.dis; then
+              echo "::error::${cpu}: SEV without a DSB directly in front of it"
+              status=1
+            fi
           done <<'CPUS'
           arm926ej-s -marm 0
           arm1136j-s -marm 0
