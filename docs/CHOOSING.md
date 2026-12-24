@@ -117,6 +117,32 @@ The erase-while-iterating loop that is safe on `std::unordered_map`
 `flat_map` and `flat_set`, use `it = c.erase(it)`, or `metl::erase_if`, which
 all three have, as the unordered containers do.
 
+## What an element may do while a container works on it
+
+A container runs code of its elements: constructors, copies, moves,
+assignments, destructors, and the comparator or hasher. **While such code runs,
+it must not use the container that runs it.** The container may be half way
+through a change.
+
+There is one exception. The destructor of an element that a pop, `erase`,
+`erase_if` or `clear` removes may look up and remove other elements, so an
+object that unregisters itself or its children works. It must not insert: the
+slot being destroyed may be the next one handed out.
+
+A destructor also runs when a container has moved or copied an element to
+another slot and destroys the original. Nothing is being removed there, so the
+exception does not cover it. This happens in `swap`, when `flat_map` inserts or
+erases, and when `flat_set` erases, or inserts a `Key` that cannot be
+move-assigned.
+
+| Level | An element that changes its container |
+|---|---|
+| `METL_HARDENING_DEBUG` | stops at an assertion |
+| `METL_HARDENING_FAST`, `METL_HARDENING_NONE` | not checked: some cases stop, others corrupt memory |
+
+Reading from there is forbidden too, but no level notices it. Build and test
+at `DEBUG` once if your elements call back.
+
 ## I need to move data between an ISR and the main loop
 
 | You want | Use | Requires |

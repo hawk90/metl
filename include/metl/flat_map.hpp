@@ -78,8 +78,9 @@ METL_DETAIL_ABI_BEGIN
 /// the narrower rule the storage gives.)
 ///
 /// @par Constructors and destructors that use the map
-/// A constructor of the new element must not insert into or erase from the map:
-/// that aborts, at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into or erases from the map aborts at every hardening level (#839).
 ///
 /// Inserting, `erase`, `erase_if` and `swap` relocate elements: each is built in
 /// its new slot, then the original is destroyed. The key is const, so it is
@@ -592,12 +593,9 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
   iterator erase(iterator pos) noexcept(relocate_cannot_throw) { return erase_position(pos.operator->()); }
 
   /// @brief Remove all elements (destroys each; size becomes 0).
-  /// @note An element's destructor may erase from this container, but must not
-  ///       insert into it: clear() and the destructor destroy each element in
-  ///       place, and an insert would build into the slot being destroyed.
-  ///       `erase` does allow it. For an element that is copied when it is
-  ///       relocated, see "Constructors and destructors that use the
-  ///       map" above.
+  /// @note An element's destructor may erase from this container, but not insert.
+  ///       `erase` allows it too, except for an element that is copied when it is
+  ///       relocated: see "Constructors and destructors that use the map" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()

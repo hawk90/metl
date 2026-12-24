@@ -68,8 +68,9 @@ METL_DETAIL_ABI_BEGIN
 /// gives.)
 ///
 /// @par Constructors and destructors that use the set
-/// A constructor of the new element must not insert into or erase from the set:
-/// that aborts, at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into or erases from the set aborts at every hardening level (#839).
 ///
 /// `erase`, `erase_if` and `swap` relocate elements, and so does inserting when `Key`
 /// cannot be move-assigned: each is moved to its new slot, then the original is destroyed.
@@ -476,12 +477,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   }
 
   /// @brief Remove all elements (destroys each; size becomes 0).
-  /// @note An element's destructor may erase from this container, but must not
-  ///       insert into it: clear() and the destructor destroy each element in
-  ///       place, and an insert would build into the slot being destroyed.
-  ///       `erase` does allow it. For a `Key` that is copied when it is
-  ///       relocated, see "Constructors and destructors that use the
-  ///       set" above.
+  /// @note An element's destructor may erase from this container, but not insert.
+  ///       `erase` allows it too, except for an element that is copied when it is
+  ///       relocated: see "Constructors and destructors that use the set" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()

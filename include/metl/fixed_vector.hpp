@@ -330,8 +330,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Constructs an element in place at the back if there is room.
   /// @return true on success; false if the container is full (no assert).
-  /// @note An element constructor may insert into this container, or throw,
-  ///       but not both: inserting and then throwing stops at `METL_HARDEN` (#638).
+  /// @note `T`'s constructor must not use this container (docs/CHOOSING.md, "What
+  ///       an element may do while a container works on it").
   template <typename... Args>
   METL_NODISCARD bool try_emplace_back(Args&&... args) {
     if (full()) {
@@ -388,9 +388,9 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   reference push_back(T&& value) { return emplace_back(static_cast<T&&>(value)); }
 
   /// Removes the last element.
-  /// @note The element leaves the container before its destructor runs, so a
-  ///       destructor that calls back to remove elements sees it gone. It must
-  ///       not insert: the slot being destroyed may be the next one handed out.
+  /// @note The element leaves the container before its destructor runs, which may
+  ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
+  ///       while a container works on it").
   /// @pre Container is non-empty; asserts and aborts otherwise.
   void pop_back() noexcept {
     // Hard: an empty pop would destroy data()[-1] and wrap size_ to SIZE_MAX,

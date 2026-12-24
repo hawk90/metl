@@ -344,8 +344,8 @@ class ring_core
 
   /// Constructs an element in place at the back if there is room.
   /// @return true on success; false if full (no assert).
-  /// @note An element constructor may insert into this container, or throw,
-  ///       but not both: inserting and then throwing stops at `METL_HARDEN` (#638).
+  /// @note `T`'s constructor must not use this container (docs/CHOOSING.md, "What
+  ///       an element may do while a container works on it").
   template <typename... Args>
   METL_NODISCARD bool try_emplace_back(Args&&... args) {
     if (size_ == Capacity) {
@@ -399,9 +399,9 @@ class ring_core
   reference push_back(T&& value) { return emplace_back(std::move(value)); }
 
   /// Removes the front (oldest) element.
-  /// @note The element leaves the container before its destructor runs, so a
-  ///       destructor that calls back to remove elements sees it gone. It must
-  ///       not insert: the slot being destroyed may be the next one handed out.
+  /// @note The element leaves the container before its destructor runs, which may
+  ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
+  ///       while a container works on it").
   /// @pre Non-empty; asserts and aborts otherwise.
   void pop_front() noexcept {
     // Hard, not METL_ASSERT: unchecked, an empty pop would destroy a dead slot

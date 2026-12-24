@@ -30,8 +30,9 @@
 /// compares two different keys.
 ///
 /// @par Constructors and destructors that use the set
-/// A constructor of the new element must not insert into the set: that aborts,
-/// at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into the set aborts at every hardening level (#839).
 ///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates

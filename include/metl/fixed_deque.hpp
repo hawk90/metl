@@ -75,8 +75,8 @@ class fixed_deque : public detail::ring_core<T, Capacity> {
 
   /// Constructs an element in place at the front if there is room.
   /// @return true on success; false if the deque is full (no assert).
-  /// @note An element constructor may insert into this container, or throw,
-  ///       but not both: inserting and then throwing stops at `METL_HARDEN` (#638).
+  /// @note `T`'s constructor must not use this container (docs/CHOOSING.md, "What
+  ///       an element may do while a container works on it").
   using base::try_emplace_front;
 
   /// Constructs an element in place at the front and returns a reference to it.
@@ -94,9 +94,9 @@ class fixed_deque : public detail::ring_core<T, Capacity> {
   reference push_front(T&& value) { return this->emplace_front(static_cast<T&&>(value)); }
 
   /// Removes the back element.
-  /// @note The element leaves the container before its destructor runs, so a
-  ///       destructor that calls back to remove elements sees it gone. It must
-  ///       not insert: the slot being destroyed may be the next one handed out.
+  /// @note The element leaves the container before its destructor runs, which may
+  ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
+  ///       while a container works on it").
   /// @pre Deque is non-empty; asserts and aborts otherwise.
   using base::pop_back;
 
