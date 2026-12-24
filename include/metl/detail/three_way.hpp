@@ -18,8 +18,8 @@
 #endif
 #endif
 
-// The language version as well as the library macro: GCC defines the
-// three-way macros in C++17 mode too, where `requires` is not a keyword.
+// The language version as well as the macros: the code below uses `requires`,
+// which is a keyword only since C++20.
 #if defined(__cpp_lib_three_way_comparison) && __cpp_lib_three_way_comparison >= 201907L && \
     defined(__cpp_concepts) && __cpp_concepts >= 201907L &&                                 \
     (__cplusplus >= 202002L || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L))

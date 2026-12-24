@@ -15,10 +15,6 @@ namespace detail {
 
 /// @brief Detect a "transparent" functor: a hasher or comparator that declares a
 ///        nested `is_transparent` type, opting into heterogeneous lookup.
-///
-/// This is the single canonical detector shared by @c static_unordered_map,
-/// @c static_unordered_set, @c flat_map, and @c flat_set, so none of them carries
-/// its own copy of this SFINAE idiom.
 template <typename T, typename = void>
 struct has_is_transparent : std::false_type {};
 

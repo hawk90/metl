@@ -9,8 +9,8 @@
 /// exactly when that code cannot throw; an unconditional `noexcept` would turn
 /// a throwing comparator into a call to `std::terminate`.
 ///
-/// The answer cannot simply be `noexcept(comp(a, b))`: `std::less`,
-/// `std::greater` and `std::equal_to` do not declare their call operators
+/// The answer cannot simply be `noexcept(comp(a, b))`: `std::less<T>`,
+/// `std::greater<T>` and `std::equal_to<T>` need not declare their call operators
 /// `noexcept`, so the default comparator would strip `noexcept` from every
 /// lookup -- even on `int`, even on a `metl::fixed_string` whose `<` is
 /// `noexcept`. For those three (typed or transparent), look through to the
@@ -18,9 +18,6 @@
 ///
 /// A program's own specialization of one of the three for its own type cannot be
 /// told apart from the library's template, so it is judged by the operator too (#834).
-///
-/// Every header that uses this already includes `<functional>` for its default
-/// comparator, so it adds no dependency.
 
 #include "metl/detail/abi.hpp"
 

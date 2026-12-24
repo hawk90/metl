@@ -64,9 +64,6 @@
 #define METL_CACHELINE_SIZE 64
 #endif
 
-// METL_CACHELINE_ALIGNED — align a variable/member to METL_CACHELINE_SIZE. Uses
-// standard `alignas`, so it is portable to every C++17 compiler. Like the size,
-// it is not a setting.
 /// @brief Align a variable/member to a full cache line (portable `alignas`).
 #ifdef METL_CACHELINE_ALIGNED
 #error \

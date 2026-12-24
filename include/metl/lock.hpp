@@ -146,14 +146,6 @@ struct null_lock {
 /// exit. The *critical section* the caller writes is what must stay bounded;
 /// interrupts are blocked for its whole duration, so keep it short.
 ///
-/// Verified by execution, not by inspection: `tests/sync/irq_masking_test.cpp`
-/// runs on an emulated Cortex-M3 in the `qemu-conformance` job, fires a real
-/// SysTick interrupt, and observes that the handler does not run while this lock
-/// is held — after first checking that it *does* run when the lock is not held,
-/// so the result cannot be satisfied by an interrupt that never fired. It also
-/// covers `guarded<>` holding the mask across a whole body, and an inner release
-/// not unmasking while an outer lock is held.
-///
 /// @warning Under a hosted OS this is a **compiler barrier only** and provides
 ///          no mutual exclusion; on any other target without a masking
 ///          sequence, using it does not compile. See `METL_HAS_IRQ_MASKING`.
@@ -278,11 +270,6 @@ class scoped_lock {
 
 /// @brief Owns a `T` and hands it out only inside a critical section.
 ///
-/// The alternative to templating every container on a lock policy. One `with()`
-/// call can span as many operations as the invariant requires, which is what
-/// correctness actually needs — a per-operation lock cannot make `if (!full())
-/// push()` atomic no matter how carefully each half is locked.
-///
 /// There is intentionally no `get()` or `operator->`: handing out an unguarded
 /// reference would make the wrapper decorative.
 ///
@@ -337,12 +324,9 @@ class guarded {
   ///          the very thing this class refuses to provide a `get()` for.
   ///          Return a copy, or do the work inside the callable.
   ///
-  ///          This is a documented hazard rather than a compile error because
-  ///          a `static_assert` rejecting a returned `T&` would reject correct
-  ///          code. For `guarded<int>`, a callable returning `int&` to an
-  ///          unrelated global is indistinguishable *by type* from one returning
-  ///          the guarded `int&`. A check that fails valid code is worse than a
-  ///          warning that names the hazard.
+  ///          This is not a compile error because a `static_assert` cannot tell
+  ///          the guarded `T&` from a reference to another object of the same
+  ///          type, so it would reject correct code.
   template <typename Fn>
   decltype(auto) with(Fn&& fn) {
     scoped_lock<Lock> guard;

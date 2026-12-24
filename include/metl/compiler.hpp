@@ -49,14 +49,6 @@
 #define METL_HAS_ATTRIBUTE(x) 0
 #endif
 
-// config.h-style feature detection (abseil `absl/base/config.h`). Each wrapper
-// has a safe fallback so `#if METL_HAVE_*(x)` is always well-formed, even on
-// toolchains lacking the underlying `__has_*` operator.
-
-// (Builtin availability is spelled METL_HAS_BUILTIN, defined above alongside
-// METL_HAS_CPP_ATTRIBUTE / METL_HAS_ATTRIBUTE; there is no separate
-// METL_HAVE_BUILTIN, which would be a byte-for-byte duplicate.)
-
 // METL_HAVE_FEATURE(x) — is clang language/sanitizer feature `x` enabled?
 // Defined to 0 on compilers without __has_feature (e.g. gcc, msvc).
 #if defined(__has_feature)
@@ -64,10 +56,6 @@
 #else
 #define METL_HAVE_FEATURE(x) 0
 #endif
-
-// METL_NODISCARD and the rest of the attribute layer live in
-// <metl/attributes.hpp>, included at the end of this header so every
-// translation unit that includes <metl/compiler.hpp> continues to see them.
 
 #if METL_COMPILER_MSVC
 #define METL_FORCE_INLINE __forceinline

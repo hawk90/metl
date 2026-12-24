@@ -293,7 +293,6 @@ class ring_core
 
   // --- iteration -------------------------------------------------------------
   // In LOGICAL order: begin() is the front (oldest), as for front()/pop_front().
-  // Walking a telemetry buffer or a deque needs no index loop.
   using iterator = ring_iterator<ring_core, reference, T*>;
   using const_iterator = ring_iterator<const ring_core, const_reference, const T*>;
   using reverse_iterator = std::reverse_iterator<iterator>;

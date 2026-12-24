@@ -5,7 +5,7 @@
 // metl::mmio_ptr (which is API-compatible with metl::mmio_register).
 //
 // The example exercises:
-//   - metl::fsm with entry/exit hooks and transition actions
+//   - metl::fsm with entry hooks and transition actions
 //   - metl::mmio_ptr writing to a "GPIO output data register"
 //   - metl::delegate bound to a host class
 //

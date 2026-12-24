@@ -10,8 +10,6 @@
 ///   | `erase_if` | wait-free, bounded by `Capacity`, the predicate and `Compare` |
 ///   | `clear`, destructor | wait-free, bounded by `size()` |
 ///   | `swap` | wait-free, bounded by the larger `size()` |
-///
-/// The class comment states the bound on `push` and `pop`.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -233,8 +231,7 @@ class fixed_priority_queue {
   ///       deliberately O(Capacity) rather than O(log Capacity): a heap has no
   ///       ordering to search by, so finding the victims is a full scan either way.
   ///       Still bounded at compile time, so I3 holds. Compacting first and
-  ///       re-heapifying by Floyd's method keeps it O(n) moves rather than
-  ///       n sift-downs.
+  ///       re-heapifying by Floyd's method keeps it O(n) moves.
   /// @warning @p pred must not modify the queue.
   template <typename Pred>
   size_type erase_if(Pred pred) {
@@ -376,8 +373,8 @@ class fixed_priority_queue {
     }
   }
 
-  /// Floyd's build-heap: sift down every internal node, deepest first. O(n), where
-  /// n sift-downs from the top would be O(n log n).
+  /// Floyd's build-heap: sift down every internal node, deepest first. O(n);
+  /// pushing the n elements one by one would be O(n log n).
   void heapify() {
     size_type index = elements().size() / 2;
     while (index > 0) {

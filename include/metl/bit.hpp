@@ -11,11 +11,9 @@
 /// single instruction only where the ISA has one (`clz` on ARMv7-M); elsewhere they
 /// become a fixed instruction sequence or a runtime-library call (popcount on
 /// Cortex-M3, `clz` on ARMv6-M), still bounded by the width of `T`. The portable
-/// software fallbacks -- on MSVC the constant-evaluation path, as its bit-scan
-/// intrinsics are not `constexpr`, and `popcount` always -- are loops over the bits
-/// of `T`, so the worst case is the width of the type: 64 iterations for a
-/// `std::uint64_t`. The public functions answer a zero operand before the loop,
-/// which would otherwise run past the width.
+/// software fallbacks are loops over the bits of `T`, so the worst case is the
+/// width of the type. MSVC uses them for `popcount`, in constant evaluation, and
+/// for a 64-bit zero count on a 32-bit target.
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
@@ -49,11 +47,8 @@ using enable_if_unsigned_integral_t = std::enable_if_t<is_plain_integer_v<T> && 
 template <typename T>
 inline constexpr int bit_width_v = static_cast<int>(sizeof(T) * CHAR_BIT);
 
-// Portable, constexpr-valid software fallbacks. GCC/Clang route through the
-// `__builtin_*` intrinsics (which are themselves usable in constant
-// expressions); MSVC intrinsics are not constexpr, so these loops also serve as
-// the compile-time path there. Each `*_impl` for leading/trailing zeros assumes
-// a non-zero operand — the public functions guard the zero case first.
+// Each `*_impl` for leading/trailing zeros assumes a non-zero operand: the public
+// functions guard the zero case first.
 template <typename T>
 constexpr int popcount_impl(T value) noexcept {
   int count = 0;
@@ -107,9 +102,6 @@ METL_NODISCARD inline constexpr bool bit_is_constant_evaluated() noexcept {
 template <typename T, detail::enable_if_unsigned_integral_t<T> = 0>
 METL_NODISCARD constexpr int popcount(T value) noexcept {
 #if METL_COMPILER_GCC || (METL_HAS_BUILTIN(__builtin_popcount) && METL_HAS_BUILTIN(__builtin_popcountll))
-  // GCC/Clang `__builtin_popcount*` are constexpr-usable, so no runtime guard is
-  // needed. Widening a narrower operand only introduces high zero bits, which do
-  // not change the population count. Pick the builtin by operand width.
   if constexpr (detail::bit_width_v<T> <= 32) {
     return __builtin_popcount(static_cast<unsigned int>(value));
   } else {
@@ -228,8 +220,8 @@ METL_NODISCARD constexpr T bit_floor(T value) noexcept {
     return 0;
   }
 
-  // Cast back, as bit_ceil does: for unsigned char/short the shift promotes to
-  // int, which -Wconversion reports on the return.
+  // Cast back: for unsigned char/short the shift promotes to int, which
+  // -Wconversion reports on the return.
   return static_cast<T>(T{1} << (bit_width(value) - 1));
 }
 
@@ -249,11 +241,6 @@ METL_NODISCARD constexpr T bit_ceil(T value) noexcept {
     return 0;
   }
 
-  // The cast is not cosmetic. For a narrow T the shift operand is promoted to
-  // `int`, so `T{1} << width` has type `int` and the return narrows it -- which
-  // is correct here (the width check above bounds it) but is a diagnostic in
-  // every consumer building with -Wconversion, and METL is header-only, so it
-  // is the CONSUMER's flags these headers are compiled under.
   return static_cast<T>(T{1} << width);
 }
 

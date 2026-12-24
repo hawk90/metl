@@ -26,24 +26,10 @@
 #include <type_traits>
 #include <utility>
 
-// fixed_function<Sig, Capacity>
-//   - SBO-based type-erased callable, copyable+movable.
-//   - Specialized for both `R(Args...)` and `R(Args...) noexcept` signatures.
-//
-// fixed_any_invocable<Sig, Capacity>
-//   - Move-only counterpart that accepts non-copyable callables.
-//   - Specialized for both `R(Args...)` and `R(Args...) noexcept`.
-//
 // Notes:
 //   - No exceptions, no heap, no RTTI.
 //   - target<T>() / target_type() are intentionally omitted because they
 //     require RTTI to be useful in the general case.
-//   - Storage is aligned to alignof(std::max_align_t). A callable with
-//     stricter alignment, or whose move constructor can throw (so that the
-//     wrappers' own moves are noexcept), is rejected: the converting
-//     constructors and assignments do not take it, so the error reads "no
-//     matching constructor", and assign() names the condition in a
-//     static_assert.
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
@@ -88,8 +74,7 @@ struct moveonly_ops {
 };
 
 // The storage pointer points at the buffer's first byte, not at the F built
-// there, so each access goes through std::launder ([basic.life]/8): an F with
-// a const or reference member, such as most capturing lambdas, needs it.
+// there, so each access goes through std::launder, whatever F is.
 template <typename F, typename R, typename... Args>
 R invoke_object(void* storage, Args&&... args) {
   auto* function = std::launder(static_cast<F*>(storage));
@@ -153,9 +138,8 @@ struct is_storable_callable
 template <typename F, std::size_t Capacity>
 struct fits_capacity : std::bool_constant<sizeof(F) <= Capacity> {};
 
-// Per-callable ops tables, specialized on noexcept-ness because a function
-// pointer of `R(...) noexcept` is not convertible to `R(...)` in initializer
-// lists.
+// Per-callable ops tables. The noexcept one needs invoke_object_nx: a pointer
+// to a function that may throw does not convert to a noexcept one.
 template <typename F, bool IsNoexcept, typename R, typename... Args>
 struct copyable_ops_for_t;
 

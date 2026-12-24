@@ -10,12 +10,8 @@
 /// functor and holds the value.
 ///
 /// The containers hold the pair as a member, rather than deriving from the
-/// functor themselves. A base, however indirect, is one of a class's
-/// associated classes for argument-dependent lookup, so a container that
-/// derived from a user's comparator would bring that comparator's namespace
-/// into every unqualified call on the container. A user's overloads would also
-/// see a conversion from the container to the comparator, even an inaccessible
-/// one.
+/// functor themselves. Otherwise a user's overloads would see a conversion
+/// from the container to the comparator, even an inaccessible one.
 ///
 /// A functor that is not empty, or is `final`, is a plain member.
 ///

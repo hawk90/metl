@@ -84,9 +84,6 @@ class deadline_scheduler {
   deadline_scheduler() noexcept = default;
   deadline_scheduler(const deadline_scheduler&) = delete;
   deadline_scheduler& operator=(const deadline_scheduler&) = delete;
-  // Stated rather than left implicit: deleting the copy operations already
-  // suppresses the moves, but saying so is what makes "this type does not
-  // relocate" a decision a reader can see.
   deadline_scheduler(deadline_scheduler&&) = delete;
   deadline_scheduler& operator=(deadline_scheduler&&) = delete;
 
@@ -158,13 +155,13 @@ class deadline_scheduler {
   ///
   /// **Reentrancy contract.** A task's poll may `try_schedule` and `cancel`,
   /// including itself. Its own entry has already been popped before the poll runs,
-  /// so cancelling itself from inside its poll affects only entries it added; to
-  /// stop after this run, return `nullopt` instead. For the same reason
-  /// `is_scheduled` and `size` do not count the running task, and `clear` does not
-  /// stop it if it returns a deadline. One slot is reserved for the
-  /// running task's re-arm while its poll is on the stack, so a poll that fills the
-  /// scheduler cannot make the re-arm fail — `try_schedule` reports full one slot
-  /// early instead, which is the recoverable half of the pair.
+  /// so cancelling itself removes only its other pending entries; to stop after
+  /// this run, return `nullopt` instead. For the same reason `is_scheduled` and
+  /// `size` do not count the running entry, and `clear` does not stop the task if
+  /// its poll returns a deadline. One slot is reserved for the running task's
+  /// re-arm while its poll is on the stack, so a poll that fills the scheduler
+  /// cannot make the re-arm fail — `try_schedule` reports full one slot early
+  /// instead, which is the recoverable half of the pair.
   size_type run_due(Tick now, size_type max_dispatches = 1024) {
     size_type dispatched = 0;
     while (dispatched < max_dispatches && !queue_.empty() && !(now < queue_.top().deadline)) {

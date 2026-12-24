@@ -18,29 +18,7 @@
 
 // Stackless cooperative thread, modeled after Adam Dunkels' Protothreads
 // (https://dunkels.com/adam/pt/). Uses Duff's-device style yield via a
-// `switch` over `__LINE__` markers. State is a single `int` (`pt_line_`):
-//
-//     0   = initial / start
-//    -1   = finished
-//   else  = `__LINE__` where the thread suspended
-//
-// Convention:
-//   - Derive from `metl::coro::protothread`.
-//   - Implement `bool run() noexcept`.
-//   - Inside `run()`, wrap the body with `METL_PT_BEGIN()` / `METL_PT_END()`.
-//   - `run()` returns `false` on yield (still running) and `true` on completion.
-//
-// Limitation (inherited from the Protothreads design):
-//   - Yield macros expand to `case __LINE__:` labels. Therefore no two yield
-//     sites may appear on the same source line. Put each yield on its own line.
-//   - Locals are not preserved across yields: store state in class members.
-//   - No yield inside a `switch` of your own. The `case __LINE__:` label then
-//     belongs to that inner switch, and the outer one cannot jump back to it.
-//     Resuming there reaches METL_PT_BEGIN's `default:`, which aborts through
-//     METL_HARDEN rather than reporting the task done with its body skipped.
-//
-// All operations are noexcept; the type has no virtuals, no allocations, and
-// is freestanding-safe.
+// `switch` over `__LINE__` markers.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -57,9 +35,9 @@ namespace coro {
 /// on yield (still running) and true on completion. Runs on a single-threaded
 /// cooperative loop; the body must be non-blocking.
 /// @note Locals are not preserved across yields — store state in members. No two
-///       yield sites may share a source line (each expands to a `case` label),
-///       and no yield may sit inside a `switch` of your own (resuming there
-///       aborts).
+///       yield sites may share a source line (each expands to a `case` label):
+///       put each yield on its own line. No yield may sit inside a `switch` of
+///       your own (resuming there aborts).
 class protothread {
  public:
   protothread() noexcept = default;

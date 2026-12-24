@@ -290,8 +290,8 @@ class static_unordered_map
   /// @brief Construct an empty map with no elements.
   /// @note noexcept exactly when default-constructing `Hash` and `KeyEqual` is.
   /// Constant-initialized at namespace scope since C++20 (see
-  /// detail/constant_init.hpp): the empty state is all zeros, so the constant image
-  /// lands in `.bss`.
+  /// detail/constant_init.hpp): for a non-zero `Capacity` the empty state is all
+  /// zeros, so the constant image lands in `.bss`.
   constexpr static_unordered_map() noexcept(std::is_nothrow_default_constructible_v<Hash> &&
                                             std::is_nothrow_default_constructible_v<KeyEqual>)
       : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
@@ -326,9 +326,6 @@ class static_unordered_map
   ///       is invalidated.
   /// @note If moving or hashing an element throws, @p other keeps all its keys; the
   ///       values moved by then are in their moved-from state.
-  //
-  // The elements are re-inserted, which runs the hasher and key comparison, and
-  // the Hash and KeyEqual are copied first, so the move is noexcept only when all of those are.
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   static_unordered_map(
@@ -374,7 +371,8 @@ class static_unordered_map
   /// @brief Move-assign from @p other, leaving it valid but unspecified
   ///        (self-assignment safe).
   /// @note The hasher and key-equal are copied, not moved, as in the move constructor
-  ///       (#691). Every pointer into @p other is invalidated. A throwing move leaves it as there.
+  ///       (#691). Every pointer into @p other is invalidated. A throwing move
+  ///       has the same effect on @p other as in the move constructor.
   static_unordered_map& operator=(
       detail::gated_param<std::is_move_constructible_v<value_type> &&
                               detail::functor_move_assignable_v<Hash> &&
@@ -568,11 +566,6 @@ class static_unordered_map
   template <typename K, typename V>
   METL_NODISCARD std::pair<iterator, bool> try_insert_or_assign(K&& key, V&& value) {
     if constexpr (!std::is_same_v<std::decay_t<K>, key_type>) {
-      // Convert first, so the position, the duplicate check and the stored
-      // key all come from the same value; a narrowing conversion would
-      // otherwise store a key that does not belong where the argument put it.
-      // Direct-initialised, not cast, so a consumer still gets the conversion
-      // warning a narrowing key deserves.
       key_type converted(std::forward<K>(key));
       return try_insert_or_assign(static_cast<key_type&&>(converted), std::forward<V>(value));
     } else {
@@ -626,7 +619,6 @@ class static_unordered_map
       return slot_value(existing)->value;
     }
 
-    // construct_new aborts if the map is full, at every hardening level.
     return slot_value(construct_new(hash, static_cast<key_type&&>(key), mapped_type{}))->value;
   }
 
@@ -743,9 +735,6 @@ class static_unordered_map
   };
 
   // The body of swap, without its clear-both-on-throw.
-  // The slots both use come first. Until those are done each index still
-  // describes its own elements, so if a throw ends an element early (swap's
-  // temporary, say) and its destructor looks here, it finds live ones only.
   void swap_contents(static_unordered_map& other, spare_element& spare) noexcept(swap_cannot_throw) {
     using std::swap;
     for (size_type i = 0; i < slot_count; ++i) {
@@ -884,9 +873,9 @@ class static_unordered_map
 
 /// @brief Swaps the contents of two static_unordered_maps of the same type and capacity.
 /// Declared only when the elements are move constructible and the hasher and
-/// the key comparison are swappable, as member swap needs; otherwise
-/// `using std::swap; swap(a, b)` still finds std::swap, which moves both whole
-/// containers.
+/// the key comparison are swappable, as member swap needs.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <typename Key,
           typename T,
           std::size_t N,

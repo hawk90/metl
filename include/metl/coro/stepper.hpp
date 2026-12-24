@@ -13,15 +13,6 @@
 /// clear plus one virtual call to `on_reset()`. Everything else is the work you
 /// put in `step()` and `on_reset()`, which this header cannot bound.
 
-// Explicit-state stackless task. Unlike `protothread`, no macro magic: the
-// derived class implements `step()` as an explicit state machine and returns
-// one of `step_result::yield`, `done`, or `error`. The wrapper `poll()`
-// tracks the terminal state so the scheduler can shed finished tasks.
-//
-// Constraints: noexcept, no heap, no exceptions, no RTTI. The base class does
-// use a virtual `step()` because the API is intentionally polymorphic, but
-// it has no allocations and the dtor is virtual + noexcept.
-
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
 

@@ -3,9 +3,11 @@
 // Portable attribute layer (abseil `absl/base/attributes.h` style).
 //
 // Every macro is gated on `__has_cpp_attribute` / `__has_attribute` (via the
-// detection macros in <metl/compiler.hpp>) and degrades to an empty expansion
-// on compilers that do not support it. Applying any of these macros is
-// therefore always safe: it is either honored or a no-op, never an error.
+// detection macros in <metl/compiler.hpp>) or a feature-test macro, and
+// degrades to an empty expansion on compilers that do not support it. Applying
+// one is therefore always safe: it is either honored or a no-op. The exception
+// is METL_CONST_INIT, which rejects a variable that is not
+// constant-initialized.
 
 #include "metl/compiler.hpp"
 
@@ -35,7 +37,8 @@
 
 /// @brief Require constant initialization of a static/thread-storage variable
 ///        (immune to static-init-order fiasco). Maps to `constinit` or the
-///        clang `require_constant_initialization` attribute.
+///        clang `require_constant_initialization` attribute. Empty where the
+///        compiler has neither.
 #ifndef METL_CONST_INIT
 #if defined(__cpp_constinit) && __cpp_constinit >= 201907L
 #define METL_CONST_INIT constinit

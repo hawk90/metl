@@ -68,7 +68,6 @@ class capacity_storage : Base {
   Fields& storage() noexcept { return storage_; }
   const Fields& storage() const noexcept { return storage_; }
 
-  /// Zeroes the storage during constant evaluation (detail/constant_init.hpp).
   constexpr void zero_storage_for_constant_init() noexcept { zero_for_constant_init(storage_); }
 
  private:

@@ -6,8 +6,8 @@
 ///   | Operation | Guarantee |
 ///   |-----------|-----------|
 ///   | `push_back`, `pop_back`, `emplace_back`, their `try_` forms, `back`, indexing | wait-free, bounded |
-///   | one-element `insert`/`emplace` and their `try_` forms | wait-free, at most `size() + 1` moves |
-///   | inserting `n` elements, `insert` or `try_insert` | wait-free, at most `n * (size() + 1)` moves |
+///   | one-element `insert`/`emplace` and their `try_` forms | wait-free, at most `size() + 2` moves |
+///   | inserting `n` elements, `insert` or `try_insert` | wait-free, at most `n * (size() + 2)` moves |
 ///   | `erase(pos)`, `erase(first, last)` | wait-free, bounded by `size()` moves |
 ///   | `erase_if` | wait-free, `size()` calls of the predicate and at most `size()` moves |
 ///   | `clear`, copy, destructor | wait-free, bounded by `size()` |
@@ -16,13 +16,8 @@
 ///
 /// Appending and removing at the end are one construction or destruction plus an
 /// index update; they do not depend on `size()`. Inserting or erasing in the middle
-/// shifts the tail, so one element costs at most `Capacity` moves of `T`; inserting
-/// `n` elements shifts the tail `n` times.
-///
-/// This is `O(n)` with a compile-time-known `n`, which docs/SCOPE.md section 1
-/// accepts and distinguishes from `O(1) amortized` with a reallocation cliff. There
-/// is no reallocation here: the capacity is fixed and an overflowing `push_back`
-/// asserts, while `try_push_back` returns false.
+/// shifts the tail, so one element costs at most `Capacity + 1` moves of `T`;
+/// inserting `n` elements shifts the tail `n` times.
 ///
 /// Single-threaded: this type does not synchronise.
 
@@ -449,6 +444,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Inserts the elements in [first, last) before `pos` if they all fit.
   /// @return true on success, including an empty range; false if they do not fit
   ///         (contents unchanged).
+  /// @pre [first, last) is not a range of this vector, as for
+  ///      `insert(pos, first, last)`.
   /// @note Forward iterators only. "Contents unchanged on failure" requires knowing
   ///       the length before writing anything, and a single-pass input iterator
   ///       cannot be measured without consuming it. Use the asserting `insert`, or
@@ -546,7 +543,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     METL_ASSERT(!aliases_own_storage(first, last));
     const size_type index = static_cast<size_type>(pos - begin());
     iterator out = begin() + index;
-    // Generic forward-iterator path: insert one-by-one.
     size_type offset = 0;
     for (It it = first; it != last; ++it) {
       emplace(begin() + index + offset, *it);
@@ -630,6 +626,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Replaces the contents with the elements in [first, last) if they fit.
   /// @return true on success; false if the range does not fit (contents unchanged).
+  /// @pre [first, last) is not a range of this vector, as for
+  ///      `insert(pos, first, last)`.
   /// @note Forward iterators only, for the reason given on `try_insert`.
   template <typename It, typename = std::enable_if_t<!std::is_integral_v<It>>>
   METL_NODISCARD bool try_assign(It first, It last) {

@@ -82,8 +82,8 @@ inline constexpr issued_handle_t issued_handle{};
 /// Progress guarantee: every operation is wait-free and bounded — pure integer
 /// arithmetic, no loops, no branches on data. Safe in ISR context.
 ///
-/// @note Trivially copyable, so a handle can be memcpy'd, stored in a POD
-///       message struct, or sent through a queue like any other integer.
+/// @note Trivially copyable, so a handle can be memcpy'd, stored in a trivially
+///       copyable message struct, or sent through a queue like any other integer.
 template <typename Tag, typename IndexT = std::uint16_t, typename GenT = std::uint16_t>
 class versioned_handle {
   static_assert(std::is_unsigned_v<IndexT>, "versioned_handle IndexT must be unsigned");

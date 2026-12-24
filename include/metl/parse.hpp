@@ -30,8 +30,7 @@
 // not format floats either -- correctly-rounded conversion is a table and a lot
 // of code in every image that links it, and most MCU firmware that reads `21.5`
 // off a wire wants fixed-point anyway. Parse the integer part and the fraction
-// digits separately and scale; `examples/wire_values.cpp` shows the four lines
-// that takes.
+// digits separately and scale, as examples/wire_values.cpp does.
 //
 // Composes with the rest of the library through spans it already produces:
 //
@@ -368,7 +367,6 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<con
   const bool negative = text[0] == '-';
   const span<const char> digits = negative ? text.subspan(std::size_t{1}) : text;
 
-  // A runtime select between constants, rather than a runtime divide.
   using positive_t = detail::parse_limits<T>;
   using negative_t = detail::parse_negative_limits<T>;
   const auto limit_head = negative ? negative_t::head : positive_t::head;
@@ -406,7 +404,6 @@ METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<con
   const bool negative = text[0] == '-';
   const span<const char> digits = negative ? text.subspan(std::size_t{1}) : text;
 
-  // A runtime select between constants, rather than a runtime divide.
   using positive_t = detail::parse_limits<T>;
   using negative_t = detail::parse_negative_limits<T>;
   const auto limit_head = negative ? negative_t::head : positive_t::head;

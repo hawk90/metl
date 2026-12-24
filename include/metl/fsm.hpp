@@ -180,11 +180,12 @@ class fsm {
   ///         does not report a failure.
   /// @note The new state is committed BEFORE the transition action runs, so a
   ///       reentrant `dispatch()` from within the action observes the updated
-  ///       state and cannot re-fire this same transition. Such a dispatch
-  ///       chains: the state it leaves was never entered, so its exit hook is
-  ///       skipped, and this call's entry hook is skipped because the machine
-  ///       has moved on. `a -> b` whose action dispatches `b -> c` runs
-  ///       `exit a, enter c`.
+  ///       state and cannot re-fire this same transition, unless it is a
+  ///       self-transition: there, dispatching the same event from the action
+  ///       recurses without end. Such a dispatch chains: the state it leaves
+  ///       was never entered, so its exit hook is skipped, and this call's
+  ///       entry hook is skipped because the machine has moved on. `a -> b`
+  ///       whose action dispatches `b -> c` runs `exit a, enter c`.
   /// @note Not `noexcept`: a transition action that throws propagates out of
   ///       `dispatch`. An entry or exit hook that throws still terminates:
   ///       hooks are invoked from a `noexcept` helper. After a throwing action

@@ -11,8 +11,7 @@
 ///   | `swap` | wait-free, bounded by the larger `size()` |
 ///
 /// Push and pop are index arithmetic on a ring: nothing is shifted, nothing is
-/// searched, and the cost does not depend on how full the queue is. `clear` runs
-/// one destructor per live element, at most `Capacity` of them.
+/// searched, and the cost does not depend on how full the queue is.
 ///
 /// Single-threaded: this type does not synchronise. For a producer in an ISR and a
 /// consumer in the main loop, use `metl::spsc_queue`. For other sharing with an ISR

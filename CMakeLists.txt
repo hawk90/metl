@@ -68,8 +68,7 @@ option(METL_ENABLE_COVERAGE_MCDC "With METL_ENABLE_COVERAGE on Clang 18+, also r
 # ---------------------------------------------------------------------------
 # Public library  (umbrella header-only target)
 # ---------------------------------------------------------------------------
-# GLOBbed, not listed: a hand-kept copy of the tree had drifted nine headers
-# behind it. The list only feeds IDEs (INTERFACE_SOURCES); consumers get the
+# GLOBbed. The list only feeds IDEs (INTERFACE_SOURCES); consumers get the
 # include directory either way.
 file(GLOB_RECURSE _metl_headers CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/include/metl/*.hpp)
@@ -345,23 +344,12 @@ if(METL_BUILD_TESTS)
   # -------------------------------------------------------------------------
   # Fuzz-harness replay.
   #
-  # The harnesses under fuzz/ hold the only reference models in the tree -- #82
-  # put a std::map oracle behind flat_map and static_unordered_map, and the set
-  # harnesses carry hand-rolled ones. Without this replay those oracles run only in
-  # the `fuzz-smoke` job (Ubuntu, clang, libFuzzer) and ClusterFuzzLite: not on
-  # macOS, on gcc, on any cross target, or under QEMU.
+  # Without this replay, the reference models in the harnesses run only in the
+  # `fuzz-smoke` job and ClusterFuzzLite: not on macOS, on gcc, on a cross target
+  # or under QEMU. fuzz/replay_main.cpp supplies the bytes from a fixed seed. It
+  # does not replace fuzzing: it has no coverage guidance.
   #
-  # Nothing about a harness needs libFuzzer: LLVMFuzzerTestOneInput takes bytes.
-  # fuzz/replay_main.cpp supplies them from a fixed seed, which gives up the
-  # coverage guidance and keeps the oracles. Not a replacement for fuzzing --
-  # a PRNG does not reach what coverage-guided mutation reaches, and the
-  # accumulated corpus is worth more than any seed.
-  #
-  # GLOBbed rather than listed. A second copy of the harness list is exactly
-  # what check_docs.py rule D4 exists to prevent, and a harness silently missing
-  # from this list would be a harness whose oracle silently stops running.
-  # CONFIGURE_DEPENDS re-globs on build, so a new harness is picked up without
-  # anyone remembering to.
+  # GLOBbed, so a new harness cannot be missing here.
   # -------------------------------------------------------------------------
   file(GLOB _metl_fuzz_harnesses CONFIGURE_DEPENDS
        "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_*.cpp")
@@ -371,27 +359,10 @@ if(METL_BUILD_TESTS)
   endif()
   foreach(_h IN LISTS _metl_fuzz_harnesses)
     get_filename_component(_hn "${_h}" NAME_WE)
-    # -Wno-stringop-overflow, on GNU, on these targets only, and the reason is
-    # not "it was noisy".
-    #
-    # Ubuntu's gcc reports `writing 16 bytes into a region of size 15` on
-    # byte_reader::c_string with the note `at offset [50, 65] into destination
-    # object 'buf' of size 65`. The buffer is 65 bytes and the highest index
-    # written is 64: gcc vectorises the copy and widens its range for the
-    # length past what the clamp allows. Two attempts to make the bound
-    # provable -- restating it in the loop condition, then taking the array by
-    # reference so the size is a compile-time constant -- did not move it.
-    #
-    # What settles it is not the third attempt but the evidence: this code is
-    # ALREADY covered by AddressSanitizer and UndefinedBehaviorSanitizer at
-    # runtime, in `fuzz-smoke` and in every ClusterFuzzLite run, over the
-    # accumulated corpus. A runtime sanitizer over hostile input is strictly
-    # stronger than a static heuristic that mis-ranges a loop, so switching the
-    # heuristic off HERE costs no real detection.
-    #
-    # Scoped to the replay targets so the harnesses keep the warning everywhere
-    # else, and expressed in the build rather than as a pragma in the header,
-    # which would follow the code into the real fuzz builds too.
+    # Only for these targets. GCC reports a write past the 65-byte buffer in
+    # byte_reader::c_string, whose highest index is 64: it widens the range when it
+    # vectorises the copy, and stating the bound in the loop did not help.
+    # AddressSanitizer checks the same code in `fuzz-smoke`.
     metl_cc_test(
       NAME metl_replay_${_hn}
       SRCS ${_h} fuzz/replay_main.cpp
@@ -407,6 +378,7 @@ if(METL_BUILD_TESTS)
   # Header hygiene checks
   #   (a) self-containment: every public header compiles as its own TU
   #   (b) umbrella completeness: metl.hpp includes every other public header
+  #   (c) one definition: two TUs with every public header link into one program
   # Gated with the rest of the test surface (skipped e.g. on the freestanding
   # ARM cross build, whose curated freestanding check is embedded_smoke).
   # -------------------------------------------------------------------------

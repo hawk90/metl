@@ -16,9 +16,7 @@
 //
 // NOTE ON THE CLOCK: `Tick` is compared with plain `<`, so it must not wrap.
 // On hardware, widen the timer with metl::tick_extender (see its header) and
-// schedule on its 64-bit tick. Comparing signed differences instead is NOT a
-// strict weak ordering across a full period, and a heap needs one -- it would
-// misorder silently rather than fail.
+// schedule on its 64-bit tick.
 
 #include <cstddef>
 #include <cstdint>

@@ -1,7 +1,5 @@
-// object_pool vs handle_pool. Both now allocate in O(1) from an intrusive free
-// list; object_pool once scanned linearly for the first inactive slot, which is
-// what this benchmark was written to show (#20). Capacity stays the axis, so a
-// return of the scan would show as a gap that opens with capacity.
+// object_pool vs handle_pool. Both allocate in O(1) from a free list. Capacity is
+// the axis, so a scan would show as a gap that grows with it.
 
 #include "metl_bench.hpp"
 
@@ -12,9 +10,7 @@
 
 namespace {
 
-// Churn: fill the pool, then repeatedly free and re-allocate the LAST slot. That
-// was object_pool's worst case while it scanned: every try_emplace rescanned the
-// whole occupied prefix before reaching the hole.
+// Churn: fill the pool, then repeatedly free and re-allocate the LAST slot.
 template <std::size_t Capacity>
 void object_pool_tail_churn(std::uint64_t iterations) {
   metl::object_pool<std::uint32_t, Capacity> pool;
@@ -62,7 +58,7 @@ void handle_pool_resolve(std::uint64_t iterations) {
 
 int main(int argc, char** argv) {
   const auto cfg = metl_bench::config::from_args(argc, argv);
-  metl_bench::header(cfg, "pools — alloc/free churn at the tail (object_pool's worst case)");
+  metl_bench::header(cfg, "pools — alloc/free churn at the tail");
 
   metl_bench::run("object_pool<4>  alloc+free", cfg, object_pool_tail_churn<4>);
   metl_bench::run("handle_pool<4>  alloc+free", cfg, handle_pool_tail_churn<4>);

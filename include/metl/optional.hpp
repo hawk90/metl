@@ -253,15 +253,16 @@ using optional_base = enable_copy_move<optional_move_assign<T>,
 /// @brief A fixed-storage nullable value wrapper (in-place, no heap).
 ///
 /// Stores an optional `T` inside the object itself using an internal union; it
-/// never allocates. Copyable when `T` is. Each copy and move operation and the
-/// destructor is trivial when `T`'s is, as for `std::optional`, so
-/// `optional<int>` is trivially copyable. On C++20 it is a literal type, and these
-/// are usable in constant expressions: the empty, value and `in_place`
-/// constructors, `reset`, the destructor, `has_value` / `operator bool`,
-/// `operator*` on a const lvalue, the const overloads of `operator->` and
-/// `value()`, the comparisons, `and_then` and `transform` on a const optional when
-/// the callable is, and copy, move and assignment where they are trivial.
-/// `emplace`, `value_or` and the non-const observers are not.
+/// never allocates. Copyable when `T` is. Each copy and move constructor and the
+/// destructor is trivial when `T`'s is, and an assignment is trivial when `T`'s
+/// is and `T`'s matching constructor and destructor are too, as for
+/// `std::optional`, so `optional<int>` is trivially copyable. On C++20 it is a
+/// literal type, and these are usable in constant expressions: the empty, value
+/// and `in_place` constructors, `reset`, the destructor, `has_value` /
+/// `operator bool`, `operator*` on a const lvalue, the const overloads of
+/// `operator->` and `value()`, the comparisons, `and_then` and `transform` on a
+/// const optional when the callable is, and copy, move and assignment where they
+/// are trivial. `emplace`, `value_or` and the non-const observers are not.
 /// @par Reference invalidation
 /// A reference to the value stays valid until that object ends: `reset`,
 /// `= nullopt`, `emplace` (which replaces it), assigning an empty optional, `swap`
@@ -350,7 +351,6 @@ class optional : detail::optional_base<T> {
   /// @brief Constructs an engaged optional, building `T` in place.
   /// @tparam Args Constructor argument types forwarded to `T`.
   /// @param args Arguments forwarded to `T`'s constructor.
-  // in_place_t constructor.
   template <typename... Args>
   constexpr explicit optional(in_place_t, Args&&... args) {
     construct(std::forward<Args>(args)...);
@@ -677,9 +677,6 @@ class optional : detail::optional_base<T> {
   template <typename F>
   METL_NODISCARD constexpr optional or_else(F&& f) && {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
-    // The same type, as std::optional mandates: another optional would be
-    // converted, and an optional<U> that T is built from would become an
-    // engaged *this holding it, even when it is empty.
     static_assert(std::is_same_v<result_t, optional>,
                   "optional::or_else(F): F must return this same optional type");
     if (engaged) {
@@ -929,8 +926,9 @@ namespace detail {
 
 // std::hash<optional<T>> is enabled exactly when std::hash<remove_const_t<T>>
 // is, as for std::optional. A disabled specialization has no call operator and
-// cannot be constructed, so detection (is_invocable, is_default_constructible)
-// says no instead of picking it and failing inside the body (#316).
+// is not default constructible, so detection (is_invocable,
+// is_default_constructible) says no instead of picking it and failing inside
+// the body (#316).
 template <typename T, typename = void>
 struct optional_hash {
   optional_hash() = delete;

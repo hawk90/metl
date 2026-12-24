@@ -8,8 +8,6 @@
 # Every example returns 0 on success and a non-zero code on a broken
 # invariant, so each one is also registered with CTest and actually run.
 
-# One category-focused example per module family, plus the pre-existing
-# larger "realistic" sketches (sensor_pipeline, can_frame_parser).
 set(_metl_examples
   containers        # fixed_vector + flat_map + ring_buffer
   allocators        # arena_allocator + monotonic_buffer
@@ -48,16 +46,12 @@ foreach(_ex IN LISTS _metl_examples)
     DEPS metl::metl
   )
 
-  # Examples are advertised as compiling clean under the strict flag set, so
-  # build them that way (GNU/Clang; MSVC gets the /W4 equivalent).
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     target_compile_options(metl_example_${_ex} PRIVATE -Wall -Wextra -Werror)
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(metl_example_${_ex} PRIVATE /W4 /WX)
   endif()
 
-  # Run each example as a smoke test (they self-check and return non-zero on
-  # failure), so `ctest` catches an example that stops behaving correctly.
   add_test(NAME metl_example_${_ex} COMMAND metl_example_${_ex})
   set_tests_properties(metl_example_${_ex} PROPERTIES LABELS "metl;example" TIMEOUT 300)
 endforeach()

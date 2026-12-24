@@ -186,8 +186,6 @@ template <typename T>
 METL_NODISCARD std::size_t fnv1a(const T* data, std::size_t len) noexcept {
   std::size_t hash = detail::active_fnv::offset;
   const unsigned char* bytes = reinterpret_cast<const unsigned char*>(data);
-  // `len` counts elements: hashing only `len` bytes would ignore all
-  // but the first `len` bytes of a wider buffer.
   const std::size_t byte_count = len * sizeof(T);
   for (std::size_t i = 0; i < byte_count; ++i) {
     hash ^= static_cast<std::size_t>(bytes[i]);
@@ -201,7 +199,6 @@ METL_NODISCARD std::size_t fnv1a(const T* data, std::size_t len) noexcept {
 /// @param value The hash value to fold in.
 /// @return The combined hash. Uses the well-known boost::hash_combine recipe; the magic constant and
 ///         shift amounts are selected from `sizeof(std::size_t)` so 64-bit seeds get full mixing.
-/// @note constexpr and heap-free.
 METL_NODISCARD inline constexpr std::size_t hash_combine(std::size_t seed, std::size_t value) noexcept {
   seed ^= value + detail::active_hash_combine::magic + (seed << detail::active_hash_combine::left_shift) +
           (seed >> detail::active_hash_combine::right_shift);
@@ -318,9 +315,6 @@ struct fnv1a_hash {
       }
       return fnv1a(value, len);
     } else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) {
-      // A C string has no bound: a scan for its NUL reads past a buffer that
-      // has none. Without this branch a pointer would pass the
-      // unique-representation gate and be hashed by its ADDRESS.
       static_assert(detail::hash_char_pointer_refused_v<T>,
                     "fnv1a_hash does not hash a char pointer: its NUL scan reads past an unterminated "
                     "buffer. Hash a metl::span<const char>(text, length), a metl::fixed_string or a "
@@ -339,13 +333,6 @@ struct fnv1a_hash {
       }
       return hash;
     } else {
-      // Hashing the raw object representation is only sound when every distinct
-      // value has a unique byte pattern. For types with padding bytes or
-      // floating point (-0.0 vs +0.0), two equal objects can hash differently,
-      // breaking the hash/equality invariant. Gate the raw-bytes overload on
-      // has_unique_object_representations; other types need their own
-      // hasher. A pointer passes the gate and hashes by address, which is sound
-      // exactly when equality compares addresses.
       static_assert(std::has_unique_object_representations_v<T>,
                     "fnv1a_hash default overload hashes the raw object representation, which is only "
                     "sound for types with a unique object representation (no padding / no ambiguous "

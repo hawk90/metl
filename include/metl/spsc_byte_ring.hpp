@@ -52,9 +52,9 @@ METL_DETAIL_ABI_BEGIN
 /// `writable_size` / `writable_span` / `commit_write` / `try_write` / `write`.
 /// Exactly one consumer calls `readable_size` / `readable_span` / `consume` /
 /// `read`. Anything else is undefined. This is the same contract as `spsc_queue`,
-/// and it is what makes the span protocol safe: the producer only ever adds readable bytes and the consumer
-/// only ever frees writable ones, so each side's own view of the ring can grow underneath it but never
-/// shrink.
+/// and it is what makes the span protocol safe: the producer only ever adds
+/// readable bytes and the consumer only ever frees writable ones, so each side's
+/// own view of the ring can grow underneath it but never shrink.
 ///
 /// **Each side's own size query is conservative, never optimistic.**
 /// `writable_size()` on the producer and `readable_size()` on the consumer may
@@ -67,11 +67,9 @@ METL_DETAIL_ABI_BEGIN
 /// return the FIRST CONTIGUOUS RUN, which stops at the physical end of the buffer.
 /// So `writable_span().size()` can be smaller than `writable_size()` — that is the
 /// wrap, not a full ring. A caller that needs the rest calls again after
-/// committing/consuming. The alternative (returning two spans) pushes the same
-/// two-step onto every caller including the ones that never wrap; the alternative
-/// after that (mapping the pages twice) needs an MMU and an OS, which I1/I4 rule
-/// out. What is guaranteed: **an empty span means full (or empty) and nothing
-/// else** — if there is any room at all, the contiguous run is non-empty.
+/// committing/consuming. What is guaranteed: **an empty span means full (or
+/// empty) and nothing else** — if there is any room at all, the contiguous run is
+/// non-empty.
 ///
 /// @tparam Capacity Ring size in bytes. Power of two, at least 2, so the index
 ///         wrap is a mask rather than a division.
@@ -233,9 +231,6 @@ class spsc_byte_ring {
 
   /// @brief Consumer: copy out into @p destination and release what was copied.
   /// @return How many bytes were copied: `min(readable_size(), destination.size())`.
-  /// @note Returns a count, not a success flag — a short read is the normal case,
-  ///       not a failure, so this keeps its plain name (SCOPE.md section 9, R4).
-  ///       It is still `[[nodiscard]]`: dropping the count loses data silently.
   METL_NODISCARD size_type read(span<std::byte> destination) noexcept {
     const size_type tail = tail_.load(std::memory_order_acquire);
     const size_type head = head_.load(std::memory_order_relaxed);

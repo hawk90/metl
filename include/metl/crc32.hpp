@@ -14,10 +14,6 @@
 /// fixed eight shift-and-conditional-xor steps. Whole-buffer cost is that constant
 /// times the length, and the length is the caller's, so a caller with a deadline
 /// bounds it by choosing how much to feed in at a time.
-///
-/// A `char[N]`, string literals included, is checksummed up to its first NUL and
-/// never past N. A `char*` has no such bound, so it is refused: give the
-/// length, as `crc32(text, length)`.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"

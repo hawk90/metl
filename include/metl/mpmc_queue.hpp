@@ -120,9 +120,6 @@ class mpmc_queue {
                 "on any single-core target, where each interrupt that lands inside the retry loop "
                 "costs it another attempt, without a bound.");
 
-  // Same reasoning as spsc_queue: this is a no-exception library and the move
-  // into a slot and the pop path are noexcept, so a throwing move or destructor would terminate at
-  // runtime. Requiring nothrow here turns that into a compile error.
   static_assert(std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T> &&
                     std::is_nothrow_destructible_v<T>,
                 "metl::mpmc_queue requires T to be nothrow move-constructible, nothrow "

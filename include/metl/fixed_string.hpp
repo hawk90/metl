@@ -78,10 +78,10 @@ class fixed_string {
   constexpr fixed_string() noexcept : storage_{}, size_(0) { storage_[0] = '\0'; }
 
   /// Constructs from a null-terminated C string.
-  /// @pre `text` fits in Capacity. On overflow this asserts (the default handler
-  /// aborts) rather than silently truncating. Callers needing a recoverable,
-  /// non-asserting path should default-construct and call try_assign(), which reports
-  /// overflow via its bool result.
+  /// @pre `text != nullptr`, and it fits in Capacity. On overflow this asserts (the
+  /// default handler aborts) rather than silently truncating. Callers needing a
+  /// recoverable, non-asserting path should default-construct and call
+  /// try_assign(), which reports overflow via its bool result.
   /// `explicit`, so that assert is never hidden in a conversion at a call site.
   /// Compare with `s == "text"`, which reads the literal in place.
   explicit fixed_string(const char* text) : storage_{}, size_(0) {
@@ -377,7 +377,6 @@ class fixed_string {
   /// @}
 
  private:
-  // Removes the last character if there is one; false if the string is empty.
   METL_NODISCARD bool try_remove_last() noexcept {
     if (empty()) {
       return false;

@@ -214,8 +214,8 @@ class static_unordered_set
   /// @brief Construct an empty set with no elements.
   /// @note noexcept exactly when default-constructing `Hash` and `KeyEqual` is.
   /// Constant-initialized at namespace scope since C++20 (see
-  /// detail/constant_init.hpp): the empty state is all zeros, so the constant image
-  /// lands in `.bss`.
+  /// detail/constant_init.hpp): for a non-zero `Capacity` the empty state is all
+  /// zeros, so the constant image lands in `.bss`.
   constexpr static_unordered_set() noexcept(std::is_nothrow_default_constructible_v<Hash> &&
                                             std::is_nothrow_default_constructible_v<KeyEqual>)
       : key_equal_size_(detail::value_initialized_functor_t{}, size_type{0}),
@@ -251,10 +251,6 @@ class static_unordered_set
   /// @note If moving or hashing an element throws, @p other is emptied before the exception
   ///       propagates: some of its elements are already moved from, and those no
   ///       longer sit where their value belongs.
-  //
-  // The elements are re-inserted, which runs the hasher and key comparison, and
-  // the Hash and KeyEqual are copied first, so the move is noexcept only when all
-  // of those are.
   // The gated copy or move constructor, not a conversion (detail/copy_move_gate.hpp).
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   static_unordered_set(
@@ -298,7 +294,7 @@ class static_unordered_set
   ///        (self-assignment safe).
   /// @note The hasher and key-equal are copied, not moved, as in the move constructor
   ///       (#691). Every pointer into @p other is invalidated. A throw while the
-  ///       elements move empties @p other, as there.
+  ///       elements move empties @p other, as in the move constructor.
   static_unordered_set& operator=(
       detail::gated_param<std::is_move_constructible_v<value_type> &&
                               detail::functor_move_assignable_v<Hash> &&
@@ -693,8 +689,9 @@ class static_unordered_set
 
 /// @brief Swaps the contents of two static_unordered_sets of the same type and capacity.
 /// Declared only when the elements, the hasher and the key comparison are
-/// swappable; otherwise `using std::swap; swap(a, b)` still finds std::swap,
-/// which moves both whole containers.
+/// swappable.
+/// Otherwise `using std::swap; swap(a, b)` finds std::swap, but only if the
+/// container itself can be move constructed and move assigned.
 template <
     typename Key,
     std::size_t N,

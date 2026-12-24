@@ -13,12 +13,12 @@ namespace detail {
 ///        by a caller that owns NEITHER index -- clamped to `[0, capacity]`.
 ///
 /// Two loads of two counters that other threads are moving are not a snapshot.
-/// Whatever order they are loaded in, and whatever memory order is used, a pop
-/// can land between them and make `tail` read BEHIND `head`, and pushes can
-/// make it read more than `capacity` ahead. A plain subtraction would then wrap to
-/// nearly `SIZE_MAX`: a queue of four "holding" 1.8e19 elements. A backward
-/// reading means the queue was being drained, so it reports 0; an overshoot
-/// reports `capacity`.
+/// No load order avoids it: with `tail` read first, pops in between leave it
+/// BEHIND `head`; with `head` read first, pushes and pops in between put `tail`
+/// more than `capacity` ahead. Relaxed loads allow both. A plain subtraction would
+/// then wrap to nearly `SIZE_MAX` for the first: a queue of four "holding" 1.8e19
+/// elements. A backward reading means the queue was being drained, so it reports 0;
+/// an overshoot reports `capacity`.
 ///
 /// The real distance never exceeds `capacity`, far below half the index range,
 /// so anything in the upper half can only be a backward reading.

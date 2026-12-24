@@ -123,10 +123,6 @@ class tick_extender {
         std::is_integral_v<raw_type> && std::is_unsigned_v<raw_type> && !std::is_same_v<raw_type, bool>,
         "tick_extender read() must return an unsigned integer: a hardware counter is "
         "unsigned, and a signed result would sign-extend past the counter's width");
-    // The other mismatch is silent at run time, so it is refused here. A reading
-    // narrower than Bits wraps at its own width, and each of those wraps would be
-    // taken as a step of nearly 2^Bits -- the clock leaps ahead with no assert,
-    // because every value it sees is within `mask`.
     static_assert(
         !std::is_unsigned_v<raw_type> || static_cast<int>(Bits) <= std::numeric_limits<raw_type>::digits,
         "tick_extender Bits is wider than the type read() returns: that reading wraps "

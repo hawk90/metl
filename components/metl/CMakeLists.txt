@@ -6,10 +6,6 @@
 # that declares `REQUIRES metl` (or `PRIV_REQUIRES metl`) then gets metl's
 # public `include/` on its header search path and can `#include <metl/...>`.
 #
-# Layout follows the standard ESP-IDF "Build System / Components" convention:
-#   <component-root>/CMakeLists.txt      (this file — calls idf_component_register)
-#   <component-root>/idf_component.yml   (component-manager manifest)
-#   <component-root>/Kconfig             (the hardening level)
 # metl's headers live two levels up, at the repository root's include/ dir:
 #   components/metl/CMakeLists.txt  ->  ../../include/metl/*.hpp
 #

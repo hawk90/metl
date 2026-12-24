@@ -16,7 +16,6 @@
 #     DEPS    metl::core other::lib
 #     COPTS   -Wno-shadow
 #     DEFINES METL_FOO_FEATURE=1
-#     PUBLIC                              # exposes deps/defines to consumers
 #   )
 #
 #   metl_cc_test(
@@ -171,16 +170,8 @@ endfunction()
 # ---------------------------------------------------------------------------
 # metl_cc_benchmark
 #
-# Builds against the in-repo harness (bench/metl_bench.hpp), not google/benchmark.
-# That is a deliberate departure from what the original plan called for:
-# google/benchmark would be the first external dependency in a repo that has
-# none, and it would cost CI a network fetch plus a framework build. This project
-# already made the same call once, preferring a hand-rolled tests/metl_check.hpp
-# over gtest.
-#
-# The previous version of this function silently `return()`ed when
-# benchmark::benchmark was absent, which is why it had never built anything. It
-# now always builds; a missing prerequisite is a configure error, not a shrug.
+# Builds against the in-repo harness (bench/metl_bench.hpp), not google/benchmark;
+# that header says why.
 # ---------------------------------------------------------------------------
 function(metl_cc_benchmark)
   set(options "")

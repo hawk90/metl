@@ -69,10 +69,6 @@ class function_ref<R(Args...)> {
     METL_HARDEN(function != nullptr);
   }
 
-  // Bind an lvalue callable (const or non-const). Only lvalue references are
-  // accepted: F&& is a forwarding reference, so `is_lvalue_reference<F>` is true
-  // exactly when the argument is an lvalue. `Referenced` carries the callable's
-  // cv-qualification, so the correct (const or non-const) operator() is invoked.
   template <typename F,
             typename Referenced = std::remove_reference_t<F>,
             typename Decayed = std::decay_t<F>,
@@ -88,11 +84,6 @@ class function_ref<R(Args...)> {
   ///       `function_ref`, as with std::function_ref: it refers to the object,
   ///       which may be given a target before the call. Calling it while the
   ///       object is empty fails that object's own check.
-  // METL_LIFETIME_BOUND: function_ref stores a pointer to `function`; the bound
-  // callable must outlive this function_ref. clang diagnoses obvious dangling
-  // (a callable that dies before the function_ref) at the call site. This
-  // complements the deleted rvalue-binding overload below, which already
-  // rejects temporaries outright.
   function_ref(F&& function METL_LIFETIME_BOUND) noexcept
       : storage_(const_cast<void*>(static_cast<const void*>(detail::addressof(function)))),
         callback_(&invoke_object<Referenced>) {}
@@ -101,17 +92,16 @@ class function_ref<R(Args...)> {
   /// @warning Rejects temporaries to prevent dangling references. Bind
   ///          only to lvalues that outlive the function_ref. To pass a lambda
   ///          as an argument, name it first: `auto f = [&] {...}; call(f);`.
-  // Reject rvalue callables: function_ref would store a pointer to a temporary
-  // destroyed at the end of the full-expression (a dangling reference). This is
-  // STRICTER than std::function_ref (P0792), which accepts temporaries. Function
-  // pointers are unaffected — they use the dedicated pointer constructor above.
+  // This is STRICTER than std::function_ref (P0792), which accepts temporaries.
+  // Function pointers are unaffected — they use the dedicated pointer
+  // constructor above.
   //
   // Accepting rvalues would make `call([] {...})` work, and would rely on
   // METL_LIFETIME_BOUND to catch `function_ref<R()> f = [] {...};`. It does not
-  // catch it reliably enough to replace this overload: Clang 21 warns
-  // (-Wdangling) for a local variable, a member of a local aggregate and a
-  // return, but not for an assignment (`f = [] {...};`), and GCC 16 and MSVC
-  // have no such attribute, so there the dangling binding would compile silently.
+  // catch it reliably enough to replace this overload: Clang 21 warns for a
+  // local variable, a member of a local aggregate and a return, but not for an
+  // assignment (`f = [] {...};`), and METL_LIFETIME_BOUND is empty on GCC and
+  // MSVC, so there the dangling binding would compile silently.
   template <typename F,
             typename Decayed = std::decay_t<F>,
             typename = std::enable_if_t<!std::is_lvalue_reference_v<F>>,
@@ -186,8 +176,6 @@ class function_ref<R(Args...)> {
     }
   }
 
-  // Referenced carries cv-qualification, so a const callable dispatches to its
-  // const operator() and a non-const callable to its non-const operator().
   template <typename Referenced>
   static R invoke_object(storage bound, Args&&... args) {
     auto* function = static_cast<Referenced*>(bound.object);

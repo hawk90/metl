@@ -102,8 +102,6 @@ class ring_buffer : public detail::ring_core<T, Capacity> {
         this->pop_front();
         return this->emplace_back(static_cast<T&&>(value));
       } else {
-        // A non-movable T cannot be built aside; constructing it from the
-        // element it replaces is the caller's to avoid.
         this->pop_front();
       }
     }

@@ -47,9 +47,9 @@ template <bool Allowed, typename Param, int Which>
 using gated_param = std::conditional_t<Allowed, Param, const unusable_copy_move_parameter<Which>&>;
 
 /// @brief Empty base that deletes the implicit copy and move operations.
-/// @tparam Owner The class deriving from it. One type per class, so an
-///         `optional<fixed_vector<T, N>>` holds two different empty bases at
-///         offset 0 and the empty-base optimization still applies: two
+/// @tparam Owner The class deriving from it. One type per class, so a
+///         `fixed_vector<fixed_vector<T, N>, M>` holds two different empty bases
+///         at offset 0 and the empty-base optimization still applies: two
 ///         subobjects of one type could not share an address.
 template <typename Owner>
 struct no_implicit_copy_move {

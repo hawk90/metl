@@ -27,9 +27,9 @@ METL_DETAIL_ABI_BEGIN
 /// The access is volatile: the compiler neither drops nor merges it, and keeps
 /// it in order with other volatile accesses. Force-inlined for
 /// interrupt/time-critical paths.
-/// @tparam T Scalar value type (integer, enum or pointer), no wider than
-///         `std::uintptr_t`. A class type cannot be copied from a volatile
-///         lvalue: its copy constructor takes `const T&`.
+/// @tparam T Scalar value type (integer, enum, floating-point or pointer), no
+///         wider than `std::uintptr_t`. A class type cannot be copied from a
+///         volatile lvalue: its copy constructor takes `const T&`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @return The value read from `addr`.
 /// @warning Not ordered against ordinary memory: the compiler may move a plain
@@ -47,7 +47,8 @@ METL_NODISCARD METL_FORCE_INLINE T read_once(const volatile T* addr) noexcept {
 }
 
 /// @brief Volatile MMIO write that the optimizer may not fold or elide.
-/// @tparam T Scalar value type (integer, enum or pointer).
+/// @tparam T Scalar value type (integer, enum, floating-point or pointer), no
+///         wider than `std::uintptr_t`.
 /// @param addr Pointer to the volatile location; must be aligned for `T`.
 /// @param value The value to store at `addr`.
 /// @warning Ordered only against other volatile accesses, as `read_once` is: the

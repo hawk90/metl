@@ -14,10 +14,6 @@
 /// fixed eight shift-and-conditional-xor steps. Whole-buffer cost is that constant
 /// times the length, and the length is the caller's, so a caller with a deadline
 /// bounds it by choosing how much to feed in at a time.
-///
-/// A `char[N]`, string literals included, is checksummed up to its first NUL and
-/// never past N. A `char*` has no such bound, so it is refused: give the
-/// length, as `crc8(text, length)`.
 
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
@@ -69,8 +65,6 @@ constexpr std::uint8_t crc8_update_byte(std::uint8_t crc, std::uint8_t byte) noe
 /// @param bytes The bytes to checksum.
 /// @param params Initial and final-XOR values (default: both 0x00).
 /// @return The CRC-8 checksum. constexpr and heap-free.
-/// @note Uses a 16-entry nibble table by default (16 bytes of flash for this width).
-///       Set `METL_CRC_TABLE=0` for the table-free version; results are identical.
 METL_NODISCARD constexpr std::uint8_t crc8(span<const std::uint8_t> bytes, crc8_params params = {}) noexcept {
   return detail::crc_fold(bytes, params.initial, params.final_xor, detail::crc8_update_byte);
 }

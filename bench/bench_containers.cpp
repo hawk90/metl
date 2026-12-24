@@ -42,24 +42,8 @@ void ring_buffer_push_overwrite(std::uint64_t iterations) {
   }
 }
 
-// This benchmark took two tries to make real, and the instruction counter
-// rejected both of the wrong ones -- which is the whole argument for having it.
-//
-// v1 discarded try_push_back's result and anchored on `ring.size()`, which is
-// invariantly 0 after a matched push and pop. The compiler proved the ring
-// stays empty and deleted both operations: 2.06 instructions per iteration.
-//
-// v2 kept both results alive with do_not_optimize. Still 3.07 per iteration,
-// because an empty ring means push writes slot i and front() reads slot i in
-// the same iteration, so the store forwards straight to the load and the buffer
-// itself never has to exist. A `clobber_memory()` at the END of the body is too
-// late to stop that.
-//
-// v3 pre-fills to half capacity, so `front()` returns an element pushed 32
-// iterations ago and the forwarding would have to survive 32 rounds of
-// unrolling, and the barrier sits between the write and the read. It is also
-// the more honest workload: a ring in steady state is a partly full ring, not
-// one that is empty at every iteration boundary.
+// Pre-filled to half, with a barrier between write and read: on an empty ring
+// the compiler forwards the store to the load, or deletes both.
 void ring_buffer_push_pop(std::uint64_t iterations) {
   metl::ring_buffer<std::uint32_t, 64> ring;
   for (std::uint32_t i = 0; i < 32; ++i) {

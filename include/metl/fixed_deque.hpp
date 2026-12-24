@@ -12,8 +12,6 @@
 ///
 /// Both ends are index arithmetic on a ring, so a push or pop costs the same at
 /// either end and does not depend on how full the deque is -- nothing is shifted.
-/// `clear` runs one destructor per live element, so its bound is `size()` times
-/// `~T()`, at most `Capacity` of them.
 ///
 /// Single-threaded: this type does not synchronise.
 

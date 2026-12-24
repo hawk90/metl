@@ -67,7 +67,6 @@ class unexpected {
   constexpr explicit unexpected(in_place_t, Args&&... args) : value_(std::forward<Args>(args)...) {}
 
   /// @brief Returns a reference to the wrapped error value.
-  // error() accessors (std::unexpected interface).
   constexpr const E& error() const& noexcept { return value_; }
   constexpr E& error() & noexcept { return value_; }
   constexpr const E&& error() const&& noexcept { return static_cast<const E&&>(value_); }
@@ -85,12 +84,10 @@ class unexpected {
   E value_;
 };
 
-// CTAD guide.
 template <typename E>
 unexpected(E) -> unexpected<E>;
 
 /// @brief Equality comparison of two unexpected wrappers by error value.
-// Comparisons.
 template <typename E1, typename E2>
 constexpr auto operator==(const unexpected<E1>& lhs, const unexpected<E2>& rhs)
     -> decltype(lhs.error() == rhs.error(), bool()) {
@@ -104,7 +101,6 @@ constexpr auto operator!=(const unexpected<E1>& lhs, const unexpected<E2>& rhs)
 }
 
 /// @brief Swaps two unexpected wrappers.
-// Free swap for unexpected.
 template <typename E, std::enable_if_t<std::is_swappable_v<E>, int> = 0>
 void swap(unexpected<E>& lhs, unexpected<E>& rhs) noexcept(noexcept(lhs.swap(rhs))) {
   lhs.swap(rhs);
@@ -162,7 +158,7 @@ struct is_metl_expected_with_value<expected<T, G>, T> : std::true_type {};
 enum class expected_state : unsigned char { error, value, switching };
 
 // The one METL_HARDEN on the state, shared by every expected operation and by
-// the destructors in expected_members, so one set of trip tests reaches it.
+// destroy_active() in both cores, so one set of trip tests reaches it.
 inline METL_DETAIL_CONSTEXPR20 void require_settled(expected_state state) noexcept {
   METL_HARDEN(state != expected_state::switching);
 }
@@ -291,10 +287,10 @@ union expected_error_union<E, true> {
 METL_DETAIL_PADDING_OK_END
 
 // The members of expected<T, E> and the operations on them. The special
-// members are layered on top, one per operation (expected_members and the
-// expected_*_layer templates below), so each is trivial exactly when T's and
-// E's are (#163). Only expected reads the data members; the layers use the
-// constructors and the copy_assign / move_assign helpers.
+// members are layered on top, one per operation (the expected_*_layer
+// templates below), so each is trivial exactly when T's and E's are (#163).
+// Only expected reads the data members; the layers use the constructors and
+// the copy_assign / move_assign helpers.
 template <typename T, typename E>
 class expected_core {
  public:
@@ -418,7 +414,6 @@ class expected_core {
       *value_ptr() = std::forward<U>(value);
       return;
     }
-    // Currently holds an error; switch to the value state exception-safely.
     reinit_as_value(std::forward<U>(value));
   }
 
@@ -429,7 +424,6 @@ class expected_core {
       *error_ptr() = std::forward<G>(error);
       return;
     }
-    // Currently holds a value; switch to the error state exception-safely.
     reinit_as_error(std::forward<G>(error));
   }
 
@@ -577,8 +571,6 @@ class expected_core {
 template <typename E>
 class expected_void_core {
  public:
-  // Declared before the constructors: GCC 9 does not look ahead to later
-  // members from a noexcept-specifier.
   static constexpr bool nothrow_move_construct = std::is_nothrow_move_constructible_v<E>;
   static constexpr bool nothrow_move_assign =
       std::is_nothrow_move_constructible_v<E> && std::is_nothrow_move_assignable_v<E>;
@@ -786,7 +778,7 @@ struct expected_move_assign_layer<Base, false> : Base {
   ~expected_move_assign_layer() = default;
 };
 
-// The four layers over a core, with the operations its members do not allow
+// The five layers over a core, with the operations its members do not allow
 // deleted (detail/enable_copy_move.hpp).
 template <typename Core,
           bool TrivialDtor,
@@ -996,7 +988,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   // ---- Constructors --------------------------------------------------------
 
   /// @brief Constructs a value-state expected by default-constructing `T`.
-  // Default constructor (requires T default-constructible).
   template <typename U = T, typename = std::enable_if_t<std::is_default_constructible_v<U>>>
   constexpr expected() : members(detail::expected_state::value, in_place) {}
 
@@ -1065,7 +1056,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   /// @brief Constructs a value-state expected, building `T` in place.
   /// @tparam Args Constructor argument types forwarded to `T`.
   /// @param args Arguments forwarded to `T`'s constructor.
-  // in_place_t and unexpect_t tag constructors.
   template <typename... Args, typename = std::enable_if_t<std::is_constructible_v<T, Args...>>>
   constexpr explicit expected(in_place_t, Args&&... args)
       : members(detail::expected_state::value, in_place, std::forward<Args>(args)...) {}
@@ -1340,7 +1330,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   /// @brief Chains `f` on the value; forwards the error unchanged.
   /// @param f Callable `T -> expected<U, E>`; called only in the value state.
-  // and_then: F(T) -> expected<U, E>.
   template <typename F>
   METL_NODISCARD constexpr auto and_then(F&& f) & {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(**this))>>;
@@ -1393,7 +1382,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   /// @brief Maps the value through `f`; forwards the error unchanged.
   /// @param f Callable `T -> U` (U may be void); called only in the value state.
-  // transform: F(T) -> U  =>  expected<U, E>. (U may be void.)
   template <typename F>
   METL_NODISCARD constexpr auto transform(F&& f) & {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(**this))>>;
@@ -1458,7 +1446,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   /// @brief Recovers from the error via `f`; forwards the value unchanged.
   /// @param f Callable `E -> expected<T, G>`; called only in the error state.
-  // or_else: F(E) -> expected<T, G>.
   template <typename F>
   METL_NODISCARD constexpr auto or_else(F&& f) & {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(*error_ptr()))>>;
@@ -1511,7 +1498,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
 
   /// @brief Maps the error through `f`; forwards the value unchanged.
   /// @param f Callable `E -> G`; called only in the error state.
-  // transform_error: F(E) -> G  =>  expected<T, G>.
   template <typename F>
   METL_NODISCARD constexpr auto transform_error(F&& f) & {
     using result_error_t =
@@ -1576,12 +1562,8 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
     if constexpr (std::is_nothrow_move_constructible_v<E>) {
       E tmp(static_cast<E&&>(*e.error_ptr()));
       e.error_ptr()->~E();
-      // The rollback exists for the case where T's move CAN throw. In the
-      // instantiation where it cannot, this function is noexcept (see the
-      // signature) and the handler is unreachable -- GCC reports exactly that as
-      // -Wterminate, since it sees a `throw` inside a noexcept function. Saying
-      // so with `if constexpr` compiles the handler only where it can run,
-      // which is what the code already meant.
+      // Compiled only when T's move can throw: otherwise this function is
+      // noexcept, and GCC warns about the `throw` (-Wterminate).
 #if METL_NO_EXCEPTIONS
       e.construct_value(static_cast<T&&>(*v.value_ptr()));
 #else
@@ -1670,7 +1652,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   constexpr expected() noexcept : members(detail::expected_state::value) {}
 
   /// @brief Constructs a success-state expected<void, E> (no value to build).
-  // in_place_t: produces a value-state expected<void, E> (no T to construct).
   constexpr explicit expected(in_place_t) noexcept : members(detail::expected_state::value) {}
 
   /// @brief Constructs an error-state expected, building `E` in place.
@@ -1762,7 +1743,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   /// @brief Verifies the success state (returns void).
   /// @pre has_value()
   /// @warning Asserts (aborts by default) in the error state; it does not throw.
-  // value() returns void; asserts on error state.
   METL_DETAIL_CONSTEXPR20 void value() const& noexcept { METL_ASSERT(holds_value()); }
   /// @brief Verifies the success state (returns void).
   /// @pre has_value()
@@ -1772,7 +1752,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
   /// @brief Verifies the success state (returns void).
   /// @pre has_value()
   /// @warning Asserts (aborts by default) in the error state; it does not throw.
-  // operator*() returns void.
   METL_DETAIL_CONSTEXPR20 void operator*() const noexcept { METL_ASSERT(holds_value()); }
 
   /// @brief Returns a reference to the contained error.
@@ -1875,7 +1854,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Chains `f` on success; forwards the error unchanged.
   /// @param f Callable `() -> expected<U, E>`; called only in the success state.
-  // and_then: F() -> expected<U, E>.
   template <typename F>
   METL_NODISCARD constexpr auto and_then(F&& f) & {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
@@ -1926,7 +1904,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Maps success through `f`; forwards the error unchanged.
   /// @param f Callable `() -> U` (U may be void); called only on success.
-  // transform: F() -> U  =>  expected<U, E>. (U may be void.)
   template <typename F>
   METL_NODISCARD constexpr auto transform(F&& f) & {
     using result_value_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)())>>;
@@ -2005,7 +1982,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Recovers from the error via `f`; success passes through.
   /// @param f Callable `E -> expected<void, G>`; called only in the error state.
-  // or_else: F(E) -> expected<void, G>.
   template <typename F>
   METL_NODISCARD constexpr auto or_else(F&& f) & {
     using result_t = std::remove_cv_t<std::remove_reference_t<decltype(std::forward<F>(f)(*error_ptr()))>>;
@@ -2058,7 +2034,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Maps the error through `f`; success passes through.
   /// @param f Callable `E -> G`; called only in the error state.
-  // transform_error: F(E) -> G  =>  expected<void, G>.
   template <typename F>
   METL_NODISCARD constexpr auto transform_error(F&& f) & {
     using result_error_t =
@@ -2122,7 +2097,6 @@ void swap(expected<T, E>& lhs, expected<T, E>& rhs) noexcept(noexcept(lhs.swap(r
 // =============================================================================
 
 /// @brief Compares two expected objects (equal state and equal contents).
-// expected vs expected.
 template <typename T1, typename E1, typename T2, typename E2>
 constexpr auto operator==(const expected<T1, E1>& lhs, const expected<T2, E2>& rhs)
     -> decltype(*lhs == *rhs, lhs.error() == rhs.error(), bool()) {
@@ -2139,7 +2113,6 @@ constexpr auto operator!=(const expected<T1, E1>& lhs, const expected<T2, E2>& r
 }
 
 /// @brief Compares two void-expected objects (equal state, equal error if any).
-// expected<void, E1> vs expected<void, E2>.
 template <typename E1, typename E2>
 constexpr auto operator==(const expected<void, E1>& lhs, const expected<void, E2>& rhs)
     -> decltype(lhs.error() == rhs.error(), bool()) {
@@ -2156,7 +2129,6 @@ constexpr auto operator!=(const expected<void, E1>& lhs, const expected<void, E2
 }
 
 /// @brief Compares an expected against a bare value (true only in value state).
-// expected vs T (value comparison).
 template <typename T, typename E, typename U>
 constexpr auto operator==(const expected<T, E>& lhs, const U& rhs) -> decltype(*lhs == rhs, bool()) {
   return lhs.has_value() && (*lhs == rhs);
@@ -2178,7 +2150,6 @@ constexpr auto operator!=(const U& lhs, const expected<T, E>& rhs) -> decltype(l
 }
 
 /// @brief Compares an expected against an unexpected (true only in error state).
-// expected vs unexpected.
 template <typename T, typename E, typename E2>
 constexpr auto operator==(const expected<T, E>& lhs, const unexpected<E2>& rhs)
     -> decltype(lhs.error() == rhs.error(), bool()) {

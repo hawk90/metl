@@ -109,9 +109,7 @@
 // allocator overflow, ...). Active at FAST and above, so it stays on in release
 // by default; compiled out only at METL_HARDENING_NONE. A failure routes through
 // the [[noreturn]] assert path in <metl/assert.hpp>; the failing branch is
-// METL_PREDICT_FALSE so the success path stays straight-line. This is the right
-// macro for essentially every runtime precondition — reserve METL_DASSERT for
-// checks too expensive to keep in a shipping build.
+// METL_PREDICT_FALSE so the success path stays straight-line.
 #ifdef METL_ASSERT
 #error \
     "METL_ASSERT must not be predefined: it is METL's precondition check. Use METL_HARDENING to choose the level and metl::set_assert_handler to act on a failure"
@@ -161,10 +159,10 @@
 // triggers unused warnings.
 //
 // Use METL_DASSERT ONLY for checks too EXPENSIVE to keep in a shipping build
-// (e.g. an O(n) invariant scan, a whole-container consistency sweep). Ordinary
-// preconditions — including cheap hot-path bounds/non-empty checks on accessors
-// like operator[]/front/back — should use METL_ASSERT so they stay on in release
-// (metl is checked-by-default). METL_DASSERT is deliberately rare.
+// (e.g. an extra load, or 32 bytes of code at every call site of a hot path).
+// Ordinary preconditions — including cheap hot-path bounds/non-empty checks on
+// accessors like operator[]/front/back — should use METL_ASSERT so they stay on
+// in release (metl is checked-by-default). METL_DASSERT is deliberately rare.
 #ifdef METL_DASSERT
 #error \
     "METL_DASSERT must not be predefined: it is METL's debug check. Use METL_HARDENING to choose the level and metl::set_assert_handler to act on a failure"
@@ -180,9 +178,6 @@
 #define METL_PANIC(message) (::metl::panic((message), METL_DETAIL_CHECK_FILE, __LINE__))
 #endif
 
-// The library version: METL_VERSION_MAJOR, _MINOR and _PATCH are defined in
-// <metl/detail/abi.hpp>, where a release changes them, and the constants below
-// carry the same values for C++ code.
 namespace metl {
 METL_DETAIL_ABI_BEGIN
 

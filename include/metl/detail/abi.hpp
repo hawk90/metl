@@ -7,8 +7,8 @@
 //     metl::v<major>::<pre-release>h<hardening>_noexc<no-exceptions>_tabi<trivial-abi>
 //
 // through two inline namespaces, so code still names `metl::fixed_vector`. The
-// names exist for the linker. A setting that changes the code of an inline
-// function changes the name of every function METL defines, so:
+// names exist for the linker. A setting in the tag changes the name of every
+// function in the configuration's namespace, so:
 //
 // - Two translation units built with different settings, each using METL only
 //   inside itself, keep their own code. Without the tag the linker keeps one

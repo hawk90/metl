@@ -8,9 +8,8 @@
 #
 # Registered with ctest under the `bench` label and run with --quick, so CI can
 # prove they still build and run without pretending a shared runner produces
-# meaningful numbers. There is deliberately NO performance gate: a threshold on
-# a noisy machine either fires spuriously or is set so loose it never fires.
-# Run them by hand for real numbers.
+# meaningful times. No gate on time; tools/check_instructions.py gates the
+# instruction counts. Run them by hand for real numbers.
 # ---------------------------------------------------------------------------
 
 set(_metl_benchmarks

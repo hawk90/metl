@@ -5,7 +5,8 @@
 ///
 ///   | Operation                    | Guarantee                                            |
 ///   |------------------------------|------------------------------------------------------|
-///   | `attach*`, `try_attach*`     | wait-free, bounded by `Capacity` squared             |
+///   | `attach*`, `try_attach*`     | wait-free, bounded by `Capacity` squared; cubed      |
+///   |                              | inside nested rounds                                 |
 ///   | `detach`, `is_attached`      | wait-free, bounded by `Capacity`                     |
 ///   | `run_once`                   | bounded: O(n^2) in the n tasks attached, plus each   |
 ///   |                              | task's own poll cost                                 |
@@ -14,9 +15,9 @@
 /// The task table is a flat array searched linearly, so attaching, detaching and
 /// lookup are `Capacity`-bounded rather than constant -- attaching searches first,
 /// because a task is attached at most once. Attaching also picks an attachment
-/// number no live entry uses, which is up to `2 * Capacity + 1` such searches. The
-/// array is small and fixed, which is the trade this type makes for having no free
-/// list to corrupt.
+/// number no live entry uses, which is up to `2 * Capacity + 1` such searches,
+/// each also over the snapshot of every running round. The array is small and
+/// fixed, which is the trade this type makes for having no free list to corrupt.
 ///
 /// `run_once` visits each attached task once. Its own work is O(n^2) in the n
 /// tasks attached: before polling each entry of its snapshot it searches the live

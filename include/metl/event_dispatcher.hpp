@@ -89,8 +89,8 @@ class event_dispatcher<R(Args...), Capacity> {
 
   /// Neither copyable nor movable (#319). A copy would keep listeners the
   /// source later unsubscribes, and its ids would name unrelated listeners on
-  /// the other; a move would leave every `listener_id` and RAII subscription
-  /// pointing at the old address. Hold the dispatcher where it is used.
+  /// the other; a move would leave every pointer or reference kept for
+  /// `unsubscribe` naming the old object. Hold the dispatcher where it is used.
   event_dispatcher(const event_dispatcher&) = delete;
   event_dispatcher& operator=(const event_dispatcher&) = delete;
   event_dispatcher(event_dispatcher&&) = delete;
@@ -115,9 +115,8 @@ class event_dispatcher<R(Args...), Capacity> {
   ///        the subscription.
   /// @pre `listener` is not empty; an empty one asserts, as in `subscribe`.
   /// @return The new listener's id, or nullopt if the dispatcher is at capacity.
+  ///         Where the assert is compiled out, an empty listener gives nullopt too.
   METL_NODISCARD optional<listener_id> try_subscribe(delegate_type listener) noexcept {
-    // An empty listener is a programming error, not "full": nullopt means only
-    // that the dispatcher is full.
     METL_ASSERT(static_cast<bool>(listener));
     if (!listener) {
       return nullopt;

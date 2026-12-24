@@ -41,7 +41,6 @@
     defined(__cpp_constexpr) && __cpp_constexpr >= 201907L
 #include <memory>  // std::construct_at, constexpr std::destroy_at
 #define METL_DETAIL_CONSTEXPR_LIFETIME 1
-/// @brief `constexpr` when the C++20 constexpr-lifetime path is active, else empty.
 #define METL_DETAIL_CONSTEXPR20 constexpr
 #else
 #define METL_DETAIL_CONSTEXPR_LIFETIME 0

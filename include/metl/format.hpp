@@ -115,10 +115,6 @@ constexpr unsigned long long magnitude_of(long long value) noexcept {
   return value < 0 ? (0ULL - unsigned_value) : unsigned_value;
 }
 
-// `is_plain_integer_v` lives in metl/detail/plain_integer.hpp, shared with
-// metl/parse.hpp, so the two headers cannot drift into disagreeing about what an
-// integer is.
-
 }  // namespace detail
 
 // ---------------------------------------------------------------------------
