@@ -21,6 +21,7 @@
 /// `size_approx` is clamped to `[0, Capacity]` rather than trusted.
 
 #include "metl/config.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/index_distance.hpp"
 #include "metl/detail/word_atomic.hpp"
 #include "metl/optimization.hpp"
@@ -34,6 +35,54 @@
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
+
+METL_CACHELINE_PADDED_BEGIN
+namespace detail {
+
+// The members of a spsc_queue: their own class so that the queue's destructor
+// can be trivial (detail/destroy_layer.hpp).
+template <typename T, std::size_t Capacity>
+class spsc_state {
+ public:
+  constexpr spsc_state() noexcept : head_(0), cached_tail_(0), tail_(0), cached_head_(0) {}
+  ~spsc_state() = default;
+  spsc_state(const spsc_state&) = delete;
+  spsc_state& operator=(const spsc_state&) = delete;
+  spsc_state(spsc_state&&) = delete;
+  spsc_state& operator=(spsc_state&&) = delete;
+
+  // For the destructor only: no other thread uses the queue any more.
+  void clear() noexcept {
+    std::size_t head = head_.load(std::memory_order_relaxed);
+    const std::size_t tail = tail_.load(std::memory_order_relaxed);
+    while (head != tail) {
+      slot(head).ptr()->~T();
+      ++head;
+    }
+  }
+
+ protected:
+  storage_for<T>& slot(std::size_t index) noexcept { return slots_[index & (Capacity - 1)]; }
+
+  // Producer state, consumer state and the ring storage each occupy their own
+  // cache line so the two roles never contend on a shared line (false sharing).
+  //
+  // Each side's cached copy of the OTHER side's index deliberately shares a line
+  // with the index that side owns: cached_tail_ is read and written only by the
+  // consumer, so it belongs next to head_. Putting it anywhere else would
+  // reintroduce exactly the cross-line traffic the cache is there to avoid.
+  METL_CACHELINE_ALIGNED detail::word_atomic<std::size_t> head_;
+  std::size_t cached_tail_;
+  METL_CACHELINE_ALIGNED detail::word_atomic<std::size_t> tail_;
+  std::size_t cached_head_;
+  // The stricter of the two: alignas may not ask for less than T needs.
+  alignas(alignof(storage_for<T>) > METL_CACHELINE_SIZE
+              ? alignof(storage_for<T>)
+              : METL_CACHELINE_SIZE) storage_for<T> slots_[Capacity] = {};
+};
+
+}  // namespace detail
+METL_CACHELINE_PADDED_END
 
 /// @brief Lock-free single-producer / single-consumer bounded ring buffer.
 ///
@@ -57,7 +106,15 @@ METL_DETAIL_ABI_BEGIN
 ///          remaining elements and assumes no concurrent access.
 METL_CACHELINE_PADDED_BEGIN
 template <typename T, std::size_t Capacity>
-class spsc_queue {
+class spsc_queue
+    : detail::destroy_layer<detail::spsc_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
+  using state = detail::spsc_state<T, Capacity>;
+  using state::cached_head_;
+  using state::cached_tail_;
+  using state::head_;
+  using state::slot;
+  using state::tail_;
+
   static_assert(Capacity >= 2, "spsc_queue Capacity must be at least 2");
   static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be power of two");
 
@@ -79,16 +136,11 @@ class spsc_queue {
   ///       fires during start-up cannot have its pushes wiped by a constructor
   ///       running later. The slot storage is zero-filled to allow it -- free for
   ///       a global, which lives in .bss, and one memset for a local.
-  constexpr spsc_queue() noexcept : head_(0), cached_tail_(0), tail_(0), cached_head_(0) {}
+  // Not `= default`: value-initialization would then zero the whole buffer.
+  constexpr spsc_queue() noexcept {}
 
-  ~spsc_queue() {
-    std::size_t head = head_.load(std::memory_order_relaxed);
-    const std::size_t tail = tail_.load(std::memory_order_relaxed);
-    while (head != tail) {
-      slot(head).ptr()->~T();
-      ++head;
-    }
-  }
+  /// Destroys what is left in the queue; trivial when `T`'s destructor is (#271).
+  ~spsc_queue() = default;
 
   spsc_queue(const spsc_queue&) = delete;
   spsc_queue(spsc_queue&&) = delete;
@@ -181,25 +233,6 @@ class spsc_queue {
 
   /// @brief Fixed number of slots in the ring buffer.
   METL_NODISCARD static constexpr std::size_t capacity() noexcept { return Capacity; }
-
- private:
-  storage_for<T>& slot(std::size_t index) noexcept { return slots_[index & (Capacity - 1)]; }
-
-  // Producer state, consumer state and the ring storage each occupy their own
-  // cache line so the two roles never contend on a shared line (false sharing).
-  //
-  // Each side's cached copy of the OTHER side's index deliberately shares a line
-  // with the index that side owns: cached_tail_ is read and written only by the
-  // consumer, so it belongs next to head_. Putting it anywhere else would
-  // reintroduce exactly the cross-line traffic the cache is there to avoid.
-  METL_CACHELINE_ALIGNED detail::word_atomic<std::size_t> head_;
-  std::size_t cached_tail_;
-  METL_CACHELINE_ALIGNED detail::word_atomic<std::size_t> tail_;
-  std::size_t cached_head_;
-  // The stricter of the two: alignas may not ask for less than T needs.
-  alignas(alignof(storage_for<T>) > METL_CACHELINE_SIZE
-              ? alignof(storage_for<T>)
-              : METL_CACHELINE_SIZE) storage_for<T> slots_[Capacity] = {};
 };
 METL_CACHELINE_PADDED_END
 

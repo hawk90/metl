@@ -3,6 +3,7 @@
 #include "metl/attributes.hpp"
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/index_distance.hpp"
 #include "metl/optimization.hpp"
 #include "metl/type_traits.hpp"
@@ -27,6 +28,63 @@
 
 namespace metl {
 METL_DETAIL_ABI_BEGIN
+
+METL_CACHELINE_PADDED_BEGIN
+namespace detail {
+
+// The members of a mpmc_queue: their own class so that the queue's destructor
+// can be trivial (detail/destroy_layer.hpp).
+template <typename T, std::size_t Capacity>
+class mpmc_state {
+  using size_type = std::size_t;
+
+ public:
+  mpmc_state() noexcept : enqueue_pos_(0), dequeue_pos_(0) {
+    // Slot i starts "ready for the producer whose ticket is i".
+    for (size_type i = 0; i < Capacity; ++i) {
+      cells_[i].sequence.store(i, std::memory_order_relaxed);
+    }
+  }
+  ~mpmc_state() = default;
+  mpmc_state(const mpmc_state&) = delete;
+  mpmc_state& operator=(const mpmc_state&) = delete;
+  mpmc_state(mpmc_state&&) = delete;
+  mpmc_state& operator=(mpmc_state&&) = delete;
+
+  // For the destructor only.
+  void clear() noexcept {
+    // Single-threaded at destruction: every ticket between the two counters was
+    // claimed and constructed before its slot was published, so this range is
+    // exactly the live elements.
+    size_type pos = dequeue_pos_.load(std::memory_order_relaxed);
+    const size_type end = enqueue_pos_.load(std::memory_order_relaxed);
+    while (pos != end) {
+      cells_[pos & mask].storage.ptr()->~T();
+      ++pos;
+    }
+  }
+
+ protected:
+  static constexpr size_type mask = Capacity - 1;
+
+  // The sequence number shares a line with the slot it describes on purpose: a
+  // producer that claims a slot touches both, so splitting them would double the
+  // coherence traffic per operation.
+  struct cell {
+    std::atomic<size_type> sequence;
+    storage_for<T> storage;
+  };
+
+  // Producer and consumer tickets get their own lines; the two sides contend
+  // heavily on their own counter and not at all on the other's.
+  // The cells take the stricter alignment: alignas may not ask for less than T needs.
+  alignas(alignof(cell) > METL_CACHELINE_SIZE ? alignof(cell) : METL_CACHELINE_SIZE) cell cells_[Capacity];
+  METL_CACHELINE_ALIGNED std::atomic<size_type> enqueue_pos_;
+  METL_CACHELINE_ALIGNED std::atomic<size_type> dequeue_pos_;
+};
+
+}  // namespace detail
+METL_CACHELINE_PADDED_END
 
 /// @brief Bounded lock-free queue for multiple producers and multiple consumers.
 ///
@@ -104,7 +162,15 @@ METL_DETAIL_ABI_BEGIN
 /// the workload knowing that contention, not the queue, will be the limit.
 METL_CACHELINE_PADDED_BEGIN
 template <typename T, std::size_t Capacity>
-class mpmc_queue {
+class mpmc_queue
+    : detail::destroy_layer<detail::mpmc_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
+  using state = detail::mpmc_state<T, Capacity>;
+  using state::cells_;
+  using state::dequeue_pos_;
+  using state::enqueue_pos_;
+  using state::mask;
+  using typename state::cell;
+
   static_assert(Capacity >= 2, "mpmc_queue Capacity must be at least 2");
   static_assert((Capacity & (Capacity - 1)) == 0, "mpmc_queue Capacity must be a power of two");
 
@@ -137,12 +203,8 @@ class mpmc_queue {
   ///       that uses it, or share `spsc_queue` with the ISR instead. At
   ///       `METL_HARDENING_DEBUG`, a push or pop on a queue whose constructor has
   ///       not run yet stops at `METL_DASSERT` (Capacity > 2; #290).
-  mpmc_queue() noexcept : enqueue_pos_(0), dequeue_pos_(0) {
-    // Slot i starts "ready for the producer whose ticket is i".
-    for (size_type i = 0; i < Capacity; ++i) {
-      cells_[i].sequence.store(i, std::memory_order_relaxed);
-    }
-  }
+  // Not `= default`: value-initialization would then zero the whole buffer.
+  mpmc_queue() noexcept {}
 
   /// @note Not thread-safe: destroys whatever is left and assumes no concurrent
   ///       access, exactly like `spsc_queue`'s destructor.
@@ -151,17 +213,8 @@ class mpmc_queue {
   ///       `mpmc_queue<T>` require a DEFAULT-CONSTRUCTIBLE T -- a requirement
   ///       none of the static_asserts above state, that `spsc_queue` does not
   ///       have, and that would surface only as an error inside the destructor.
-  ~mpmc_queue() {
-    // Single-threaded at destruction: every ticket between the two counters was
-    // claimed and constructed before its slot was published, so this range is
-    // exactly the live elements.
-    size_type pos = dequeue_pos_.load(std::memory_order_relaxed);
-    const size_type end = enqueue_pos_.load(std::memory_order_relaxed);
-    while (pos != end) {
-      cells_[pos & mask].storage.ptr()->~T();
-      ++pos;
-    }
-  }
+  /// @note Trivial when `T`'s destructor is (#271).
+  ~mpmc_queue() = default;
 
   mpmc_queue(const mpmc_queue&) = delete;
   mpmc_queue& operator=(const mpmc_queue&) = delete;
@@ -312,22 +365,6 @@ class mpmc_queue {
     target->sequence.store(pos + 1, std::memory_order_release);
     return true;
   }
-  static constexpr size_type mask = Capacity - 1;
-
-  // The sequence number shares a line with the slot it describes on purpose: a
-  // producer that claims a slot touches both, so splitting them would double the
-  // coherence traffic per operation.
-  struct cell {
-    std::atomic<size_type> sequence;
-    storage_for<T> storage;
-  };
-
-  // Producer and consumer tickets get their own lines; the two sides contend
-  // heavily on their own counter and not at all on the other's.
-  // The cells take the stricter alignment: alignas may not ask for less than T needs.
-  alignas(alignof(cell) > METL_CACHELINE_SIZE ? alignof(cell) : METL_CACHELINE_SIZE) cell cells_[Capacity];
-  METL_CACHELINE_ALIGNED std::atomic<size_type> enqueue_pos_;
-  METL_CACHELINE_ALIGNED std::atomic<size_type> dequeue_pos_;
 };
 METL_CACHELINE_PADDED_END
 
