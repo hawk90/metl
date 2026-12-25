@@ -1,1 +1,0 @@
-- At `METL_HARDENING_DEBUG` the containers stop when code of an element (a constructor, copy, move, destructor, comparison, comparator or hasher) changes the container running it (#843). The destructor of an element removed by a pop, `erase` or `clear` may still remove others. The other levels gain no code and no RAM.

@@ -1,1 +1,0 @@
-- An element constructor that inserts into the container it is being inserted into aborts instead of corrupting memory, in `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set` and `fixed_vector::emplace` before the end (#839).

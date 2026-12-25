@@ -1,1 +1,0 @@
-- `flat_map` and `flat_set` share one implementation of erasing an element and closing the gap (#756). No behaviour change.

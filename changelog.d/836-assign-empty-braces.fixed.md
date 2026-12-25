@@ -1,1 +1,0 @@
-- `container = {}` compiles for a container whose elements can be moved but not copied; it was ambiguous (#836).

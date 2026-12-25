@@ -1,1 +1,0 @@
-- `METL_CRC_TABLE`, `METL_ASSERT_STRINGS`, `METL_NO_EXCEPTIONS` and `METL_INTRUSIVE_PTR_TRIVIAL_ABI` accept only 0 or 1. Another word, such as `ON`, was read as 0 and turned the feature off without a diagnostic; it is now a compile error (#835).

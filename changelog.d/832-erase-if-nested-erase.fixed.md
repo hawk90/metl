@@ -1,1 +1,0 @@
-- `metl::erase_if` on `flat_map` and `flat_set` no longer skips an element when the destructor of an erased element erases another one (#832).

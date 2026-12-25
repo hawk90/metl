@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-alpha.5] - 2026-12-25
+
+**Highlights.** The fifth 2.0 pre-release: one hardening level for a whole
+project, and ten fixes. The level is set once, in CMake, Kconfig or Conan, and a
+target that asks for another one does not compile. At `METL_HARDENING_DEBUG` a
+container now stops when an element's own code changes it in the middle of an
+operation. `ring_buffer` and `fixed_deque` hand out their elements as two spans.
+Every header comment was checked against the code, and METL's types are now
+compared with the standard library's on the same compile-time questions.
+
+**Upgrading from 2.0.0-alpha.4.** Rebuild everything: alpha.5's ABI namespace is
+`metl::v2::alpha5_...`, so an object built against alpha.4 does not link with one
+built against alpha.5. One change can fail to compile: `METL_CRC_TABLE`,
+`METL_ASSERT_STRINGS`, `METL_NO_EXCEPTIONS` and `METL_INTRUSIVE_PTR_TRIVIAL_ABI`
+defined to anything but 0 or 1. These compile and behave differently:
+
+- an element constructor that inserts into the container it is being inserted
+  into stops the program; it corrupted memory before;
+- at `METL_HARDENING_DEBUG`, so does any other element code that changes the
+  container running it;
+- on a 32-bit target, a map or set with 64-bit enum keys may iterate in another
+  order (the order was never specified);
+- `send_event()` takes one instruction more on ARM.
+
+### Added
+
+- One hardening level for a whole project (#679): `METL_HARDENING_LEVEL` in CMake, a Kconfig choice for Zephyr and ESP-IDF, and the Conan option `hardening_level`. Every target that uses METL gets the level, and one that defines `METL_HARDENING` to another value does not compile. Until now the linker had to notice, and it cannot when a function only returns a METL type. A METL installed with a level passes it on to the projects that find it. Without the setting nothing changes. A build system of your own can define `METL_PROJECT_HARDENING` for every file.
+- `ring_buffer::as_spans()` and `fixed_deque::as_spans()` (#823): the elements as two contiguous spans, oldest first, for a `memcpy`, a CRC or a transmit. The second span is empty when the ring has not wrapped.
+- At `METL_HARDENING_DEBUG` the containers stop when code of an element (a constructor, copy, move, destructor, comparison, comparator or hasher) changes the container running it (#843). The destructor of an element removed by a pop, `erase` or `clear` may still remove others. The other levels gain no code and no RAM.
+
+### Changed
+
+- **Breaking (ABI):** the 2.0.0-alpha.5 tree opens `metl::v2::alpha5_h<level>_noexc<0|1>_tabi<0|1>` (#717). An object built against 2.0.0-alpha.4 no longer links with one built against this tree, so rebuild everything.
+
+### Fixed
+
+- `metl::erase_if` on `flat_map` and `flat_set` no longer skips an element when the destructor of an erased element erases another one (#832).
+- Assigning to a `fixed_function` or `fixed_any_invocable` whose old target stores another target in it from its destructor destroys that target too; it was overwritten without its destructor running (#833).
+- `METL_CRC_TABLE`, `METL_ASSERT_STRINGS`, `METL_NO_EXCEPTIONS` and `METL_INTRUSIVE_PTR_TRIVIAL_ABI` accept only 0 or 1. Another word, such as `ON`, was read as 0 and turned the feature off without a diagnostic; it is now a compile error (#835).
+- `container = {}` compiles for a container whose elements can be moved but not copied; it was ambiguous (#836).
+- `send_event()` executes a `DSB` before `SEV` on ARM, so another core it wakes sees the flag stored before the call. It costs one instruction per call (#837).
+- `static_unordered_map` and `static_unordered_set` use all bits of an enum key that is wider than `std::size_t`, as they do for an integer key. On a 32-bit target, enum keys that differed only in the high word shared one bucket (#838).
+- An element constructor that inserts into the container it is being inserted into aborts instead of corrupting memory, in `flat_map`, `flat_set`, `static_unordered_map`, `static_unordered_set` and `fixed_vector::emplace` before the end (#839).
+- Under AddressSanitizer, `fixed_vector` poisons its unused tail again after an element's move throws in `emplace`, `erase` or `swap`, so an access past `size()` is still reported (#841).
+- `*std::move(o)` on a const `optional` is usable in a constant expression in C++20, like the other const accessors (#842).
+- Move assignment of `fixed_vector`, `ring_buffer`, `fixed_deque`, `fixed_queue`, `fixed_stack` and `fixed_priority_queue`, and `swap` of `fixed_vector`, `optional`, `expected` and `unexpected`, are `noexcept` also when the element's move assignment can throw, which they never call (#849).
+
 ## [2.0.0-alpha.4] - 2026-12-23
 
 **Highlights.** The fourth 2.0 pre-release: the last planned break, and a sweep

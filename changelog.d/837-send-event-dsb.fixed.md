@@ -1,1 +1,0 @@
-- `send_event()` executes a `DSB` before `SEV` on ARM, so another core it wakes sees the flag stored before the call. It costs one instruction per call (#837).
