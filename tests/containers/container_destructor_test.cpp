@@ -79,7 +79,10 @@ static_assert(trivial<metl::fixed_vector<int, 4>> == vector_is_trivial &&
               trivial<metl::fixed_priority_queue<int, 4>> == vector_is_trivial);
 static_assert(trivial<metl::ring_buffer<int, 4>> == tidy && trivial<metl::ring_buffer<int, 0>> == tidy);
 static_assert(trivial<metl::fixed_deque<int, 4>> == tidy && trivial<metl::fixed_queue<int, 4>> == tidy);
-static_assert(trivial<metl::spsc_queue<int, 4>> && trivial<metl::mpmc_queue<int, 4>>);
+static_assert(trivial<metl::spsc_queue<int, 4>>);
+#if !defined(__ARM_ARCH_6M__)  // which has no compare-exchange, so no mpmc_queue
+static_assert(trivial<metl::mpmc_queue<int, 4>>);
+#endif
 
 static_assert(!trivial<metl::fixed_vector<counted, 4>> && !trivial<metl::fixed_stack<counted, 4>> &&
               !trivial<metl::fixed_priority_queue<counted, 4>>);
@@ -109,7 +112,10 @@ struct counted_move : counted {
   counted_move(counted_move&& other) noexcept : counted(other.id) {}
   counted_move& operator=(counted_move&&) noexcept = default;
 };
-static_assert(!trivial<metl::spsc_queue<counted_move, 4>> && !trivial<metl::mpmc_queue<counted_move, 4>>);
+static_assert(!trivial<metl::spsc_queue<counted_move, 4>>);
+#if !defined(__ARM_ARCH_6M__)
+static_assert(!trivial<metl::mpmc_queue<counted_move, 4>>);
+#endif
 
 // The elements left in a queue when it dies, with its counters past a wrap.
 template <typename Q>
@@ -182,6 +188,8 @@ int main() {
   check<metl::fixed_queue<counted, 4>>([](auto& c, int i) { c.push(counted(i)); });
   check<metl::ring_buffer<counted, 4>>([](auto& c, int i) { (void)c.emplace_back(i); });
   check_queue<metl::spsc_queue<counted_move, 4>>();
+#if !defined(__ARM_ARCH_6M__)
   check_queue<metl::mpmc_queue<counted_move, 4>>();
+#endif
   return metl_test::exit_code();
 }

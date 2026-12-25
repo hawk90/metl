@@ -111,7 +111,7 @@ CANARY_BYTES = 1024
 # register. A pointer-walking loop spilled to the stack (14) and was not taken.
 _V7M_COUNTS = {
     "fixed_queue_push_pop": 2632,
-    "fixed_vector_fill_clear": 1620,
+    "fixed_vector_fill_clear": 1555,
     "flat_map_insert_find": 24167,
     "flat_map_lookup_walk": 17641,
     "intrusive_scheduler_attach_detach_16": 74119,
@@ -131,7 +131,7 @@ _V7M_COUNTS = {
 INSTRUCTION_BUDGETS = {
     "cortex-m0": {
         "fixed_queue_push_pop": 3399,
-        "fixed_vector_fill_clear": 1749,
+        "fixed_vector_fill_clear": 1686,
         "flat_map_insert_find": 37020,
         "flat_map_lookup_walk": 19304,
         "intrusive_scheduler_attach_detach_16": 89415,
