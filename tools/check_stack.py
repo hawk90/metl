@@ -17,7 +17,7 @@ A `--self-test` canary proves the gate can fail.
 
 TWO CHECKS, and the second is the one that cannot be argued with:
 
-  S1  the largest frame in the probe stays within budget.
+  S1  the largest frame in the probe is exactly its budget.
   S2  NO frame is `dynamic` or `bounded`. GCC's third column says how the size
       was determined: `static` is a fixed frame, `dynamic` means the function
       allocates at runtime (a VLA, or `alloca`). A dynamic frame is an
@@ -40,8 +40,13 @@ import sys
 #
 # A budget goes DOWN with the change that shrinks the frame. It goes UP only when
 # the probe was deliberately given more to do, with what and why in the commit
-# message -- never to make a red job green. The tolerance is larger than this
-# budget, so only growth past budget + tolerance is caught.
+# message -- never to make a red job green.
+#
+# There is no tolerance. The compiler version is fixed, and the figure did not move
+# by a byte over the eleven releases from 1.9.0 to 2.0.0-alpha.3. A 64-byte tolerance used
+# to stand here, larger than the budget itself. The runtime figure in
+# check_qemu_probes.py had the same one, and 40 bytes of growth passed through it
+# unseen (#583). A compiler update re-measures these, as it does the size budgets.
 #
 # The deepest frame is the probe's own churn_text, which declares the output
 # buffer that try_format_uint fills.
@@ -51,12 +56,6 @@ BUDGETS = {
     "cortex-m4": 48,
     "cortex-m7": 48,
 }
-
-# Room for a toolchain that spills a little differently. Small on purpose: the
-# regression this exists to catch is measured in kilobytes, so a generous
-# tolerance costs nothing in detection and a tight one risks false failures on a
-# compiler bump. 64 bytes is roughly a dozen spilled registers.
-TOLERANCE_BYTES = 64
 
 # Third column of a .su line. `static` is the only acceptable answer.
 ACCEPTABLE_QUALIFIERS = {"static"}
@@ -133,27 +132,22 @@ def check(entries, cpu, report):
                    f"THIS number, measured by this job, not a local one.")
         return 1, out
 
-    ceiling = budget + TOLERANCE_BYTES
-    if deepest > ceiling:
+    if deepest > budget:
         out.append(f"::error::{cpu} deepest frame grew to {deepest} bytes in "
-                   f"{deepest_name}, over the {budget}-byte budget "
-                   f"(+{TOLERANCE_BYTES} tolerance = {ceiling}).")
-        out.append("::error::A jump of this kind usually means an operation "
-                   "started building into a local buffer. Check what that "
-                   "function does before raising anything; do not pad.")
+                   f"{deepest_name}, over the {budget}-byte budget.")
+        out.append("::error::Growth of kilobytes usually means an operation started "
+                   "building into a local buffer. Check what that function does "
+                   "before raising anything; do not pad.")
         return 1, out
 
-    floor = budget - TOLERANCE_BYTES
-    if deepest < floor:
+    if deepest < budget:
         out.append(f"::error::{cpu} deepest frame shrank to {deepest} bytes in "
-                   f"{deepest_name}, under the {budget}-byte budget "
-                   f"(-{TOLERANCE_BYTES} tolerance = {floor}). Lower "
+                   f"{deepest_name}, under the {budget}-byte budget. Lower "
                    f"BUDGETS['{cpu}'] to {deepest} in this change, or the gap is "
                    f"room for a frame to grow unseen.")
         return 1, out
 
-    out.append(f"  within budget {budget} (+{TOLERANCE_BYTES} tolerance), "
-               f"{ceiling - deepest} bytes of room")
+    out.append(f"  at its budget, {budget} bytes")
     return 0, out
 
 
@@ -198,30 +192,20 @@ def self_test():
             if code != 0:
                 failures.append("S1 rejected a frame exactly at its budget")
 
-            # The tolerance must be a tolerance, not a second budget.
-            (root / "ok.su").write_text(
-                f"probe.cpp:1:5:edge\t{100 + TOLERANCE_BYTES}\tstatic\n")
+            # One byte either way fails; under budget names the number to record.
+            (root / "ok.su").write_text("probe.cpp:1:5:edge\t101\tstatic\n")
             code, _ = check(collect(root), "self-test-cpu", report=False)
-            if code != 0:
-                failures.append("S1 rejected a frame at exactly budget+tolerance")
-
-            # Under budget-tolerance fails too, naming the number to record;
-            # exactly at it passes.
-            BUDGETS["self-test-cpu"] = 100 + TOLERANCE_BYTES
-            (root / "ok.su").write_text("probe.cpp:1:5:edge\t100\tstatic\n")
-            code, _ = check(collect(root), "self-test-cpu", report=False)
-            if code != 0:
-                failures.append("S1 rejected a frame at exactly budget-tolerance")
+            if code == 0:
+                failures.append("S1 accepted a frame one byte over its budget")
             (root / "ok.su").write_text("probe.cpp:1:5:edge\t99\tstatic\n")
             code, out = check(collect(root), "self-test-cpu", report=False)
             if code == 0:
-                failures.append("S1 accepted a frame one byte under budget-tolerance")
+                failures.append("S1 accepted a frame one byte under its budget")
             if not any("to 99 " in line for line in out):
                 failures.append("S1's under-budget failure did not name the number to record")
             code, _ = check(collect(root), "self-test-cpu", report=True)
             if code != 0:
                 failures.append("S1 refused an under-budget frame under --report")
-            BUDGETS["self-test-cpu"] = 100
 
             # S2: a dynamic frame fails even when it is tiny and even when it is
             # far inside the budget. This is the check that has no escape hatch.
@@ -269,7 +253,7 @@ def self_test():
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
         return 1
     print("self-test passed: over-budget, under-budget and dynamic frames are rejected, "
-          "at-budget and edge frames are accepted, and an empty measurement fails")
+          "at-budget frames are accepted, and an empty measurement fails")
     return 0
 
 

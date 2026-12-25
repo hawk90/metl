@@ -177,7 +177,7 @@ patterns:
       under `if constexpr (N > 0)`.
     refs: ["#696", "#701"]
     caught_by:
-      - job: host-test
+      - job: host-test-macos
       - file: tests/containers/zero_length_test.cpp
 
   - id: several-empty-bases-on-msvc
@@ -193,3 +193,81 @@ patterns:
     caught_by:
       - job: host-test
       - file: tests/containers/zero_capacity_test.cpp
+
+  - id: silenced-copy-move-lint
+    title: "Turning off the clang-tidy checks for copy, move and implicit constructors"
+    symptom: >-
+      Dropping one of the four copy and move operations, or adding a conversion nobody
+      meant, is no longer reported for that class.
+    cause: >-
+      clang-tidy does not recognize a `gated_param` constructor as a copy or move
+      constructor (detail/copy_move_gate.hpp), so every gated class turns the checks off.
+      #621 counted 18 such places by hand; #764 added 2 in scope_exit.hpp and nobody saw it.
+    fix: >-
+      Use `= default` operations over `detail::enable_copy_move`, which the checks
+      understand. If only a gated operation fits, raise the count here and pin the
+      class's traits in one of the tests below.
+    refs: ["#621"]
+    check:
+      paths: ["include/**/*.hpp"]
+      comments: true
+      regex: 'NOLINT(?:NEXTLINE|BEGIN)?(?:\([^)]*(?:\*|special-member-functions|explicit-constructor)|(?![A-Z(]))'
+      bad:
+        - "// NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)"
+        - "widget(int);  // NOLINT(google-explicit-constructor)"
+        - "// NOLINTBEGIN(cppcoreguidelines-*)"
+        - "widget(int);  // NOLINT"
+      good:
+        - "// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)"
+        - "// NOLINTEND(google-explicit-constructor)"
+      allow:
+        - file: include/metl/detail/ring_core.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/fixed_vector.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/flat_map.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/flat_set.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/static_unordered_map.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/static_unordered_set.hpp
+          match: "NOLINT"
+          count: 3
+          why: "Gated: the class, its copy constructor and its move constructor."
+        - file: include/metl/scope_exit.hpp
+          match: "NOLINT"
+          count: 2
+          why: "Gated: the class and its move constructor."
+        - file: include/metl/detail/constant_init.hpp
+          match: "NOLINT"
+          count: 2
+          why: "Implicit on purpose: the storage is indexed like an array."
+        - file: include/metl/detail/contiguous_iterator.hpp
+          match: "NOLINT"
+          why: "Implicit on purpose: iterator to const_iterator."
+        - file: include/metl/intrusive_list.hpp
+          match: "NOLINT"
+          why: "Implicit on purpose: iterator to const_iterator."
+        - file: include/metl/intrusive_forward_list.hpp
+          match: "NOLINT"
+          why: "Implicit on purpose: iterator to const_iterator."
+        - file: include/metl/function_ref.hpp
+          match: "NOLINT"
+          why: "Implicit on purpose, as std::function_ref: it binds at a call site."
+        - file: include/metl/span.hpp
+          match: "NOLINT"
+          why: "Implicit on purpose, as std::span's range constructor."
+    caught_by:
+      - file: tests/containers/copy_move_traits_test.cpp
+      - file: tests/vocab/scope_exit_test.cpp
