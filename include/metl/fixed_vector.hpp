@@ -105,11 +105,11 @@ namespace detail {
 // ill-formed, no diagnostic required (S3 in tools/check_source_rules.py, #581).
 template <typename T, std::size_t Capacity>
 class vector_state : capacity_storage<array_storage<T, Capacity>> {
-  using base = capacity_storage<array_storage<T, Capacity>>;
+  using storage_holder = capacity_storage<array_storage<T, Capacity>>;
   using size_type = std::size_t;
 
  public:
-  constexpr vector_state() noexcept : size_(0) {
+  constexpr vector_state() noexcept {
     if (in_constant_evaluation()) {
       this->zero_storage_for_constant_init();
     } else {
@@ -148,8 +148,7 @@ class vector_state : capacity_storage<array_storage<T, Capacity>> {
     }
   }
 
- protected:
-  using base::storage;
+  using storage_holder::storage;
 
 #if METL_DETAIL_FIXED_VECTOR_ASAN
   // How many element destructors of this vector type are running on this
@@ -211,9 +210,8 @@ class vector_state : capacity_storage<array_storage<T, Capacity>> {
     vector_state& vector_;
   };
 
-  size_type size_;
+  size_type size_ = 0;
 
- public:
   METL_DETAIL_IN_USE_MEMBER
 };
 
@@ -251,11 +249,11 @@ class fixed_vector
     : detail::destroy_layer<detail::vector_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
-  using state = detail::vector_state<T, Capacity>;
-  using state::asan_unpoison_all_;
-  using state::destroy_element;
-  using state::size_;
-  using typename state::tail_guard;
+  using state_base = detail::vector_state<T, Capacity>;
+  using state_base::asan_unpoison_all_;
+  using state_base::destroy_element;
+  using state_base::size_;
+  using typename state_base::tail_guard;
 
  public:
   using value_type = T;
@@ -274,6 +272,7 @@ class fixed_vector
   /// Constant-initialized at namespace scope since C++20 (see
   /// detail/constant_init.hpp); a local one stores nothing to the buffer.
   // Not `= default`: value-initialization would then zero the whole buffer.
+  // NOLINTNEXTLINE(modernize-use-equals-default,hicpp-use-equals-default)
   constexpr fixed_vector() noexcept {}
 
   // Element-inserting constructors delegate to the empty constructor first.
@@ -517,10 +516,10 @@ class fixed_vector
   ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
   ///       while a container works on it").
   /// @pre Container is non-empty; asserts and aborts otherwise.
-  void pop_back() noexcept { state::pop_back(); }
+  void pop_back() noexcept { state_base::pop_back(); }
 
   /// Destroys all elements, leaving size() == 0.
-  void clear() noexcept { state::clear(); }
+  void clear() noexcept { state_base::clear(); }
 
   /// Inserts a copy of `value` before `pos` if there is room.
   /// @return true on success; false if the container is full (contents unchanged).
@@ -934,7 +933,7 @@ class fixed_vector
   }
 
  public:
-  METL_DETAIL_IN_USE_FROM(state)
+  METL_DETAIL_IN_USE_FROM(state_base)
 };
 
 /// Returns true if both vectors have the same size and equal elements.

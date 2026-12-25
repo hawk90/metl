@@ -48,7 +48,7 @@ using gated_param = std::conditional_t<Allowed, Param, const unusable_copy_move_
 
 /// @brief Empty base that deletes the implicit copy and move operations.
 /// @tparam Owner The class deriving from it. One type per class, so a
-///         `fixed_vector<fixed_vector<T, N>, M>` holds two different empty bases
+///         `flat_set<flat_set<T, N>, M>` holds two different empty bases
 ///         at offset 0 and the empty-base optimization still applies: two
 ///         subobjects of one type could not share an address.
 template <typename Owner>

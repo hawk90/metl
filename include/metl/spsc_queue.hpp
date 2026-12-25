@@ -61,7 +61,6 @@ class spsc_state {
     }
   }
 
- protected:
   storage_for<T>& slot(std::size_t index) noexcept { return slots_[index & (Capacity - 1)]; }
 
   // Producer state, consumer state and the ring storage each occupy their own
@@ -108,12 +107,12 @@ METL_CACHELINE_PADDED_BEGIN
 template <typename T, std::size_t Capacity>
 class spsc_queue
     : detail::destroy_layer<detail::spsc_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
-  using state = detail::spsc_state<T, Capacity>;
-  using state::cached_head_;
-  using state::cached_tail_;
-  using state::head_;
-  using state::slot;
-  using state::tail_;
+  using state_base = detail::spsc_state<T, Capacity>;
+  using state_base::cached_head_;
+  using state_base::cached_tail_;
+  using state_base::head_;
+  using state_base::slot;
+  using state_base::tail_;
 
   static_assert(Capacity >= 2, "spsc_queue Capacity must be at least 2");
   static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be power of two");
@@ -137,6 +136,7 @@ class spsc_queue
   ///       running later. The slot storage is zero-filled to allow it -- free for
   ///       a global, which lives in .bss, and one memset for a local.
   // Not `= default`: value-initialization would then zero the whole buffer.
+  // NOLINTNEXTLINE(modernize-use-equals-default,hicpp-use-equals-default)
   constexpr spsc_queue() noexcept {}
 
   /// Destroys what is left in the queue; trivial when `T`'s destructor is (#271).

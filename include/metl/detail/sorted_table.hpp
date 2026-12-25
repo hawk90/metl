@@ -28,7 +28,7 @@ namespace detail {
 // it is constexpr.
 template <typename Value, std::size_t Capacity, typename Compare>
 class sorted_table : capacity_storage<array_storage<Value, Capacity>> {
-  using base = capacity_storage<array_storage<Value, Capacity>>;
+  using storage_holder = capacity_storage<array_storage<Value, Capacity>>;
 
  public:
   /// Empty, with the given comparator, or a value-initialized one for
@@ -45,7 +45,7 @@ class sorted_table : capacity_storage<array_storage<Value, Capacity>> {
   sorted_table(sorted_table&&) = delete;
   sorted_table& operator=(sorted_table&&) = delete;
 
-  using base::storage;
+  using storage_holder::storage;
 
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never

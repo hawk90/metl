@@ -911,7 +911,7 @@ class flat_map : detail::no_implicit_copy_move<flat_map<Key, T, Capacity, Compar
     // One check covers every iterator a program can hold. Ours are whole
     // elements apart, and another container's storage does not overlap ours,
     // so its iterators land outside the range rather than inside it, misaligned.
-    METL_HARDEN(offset < table_.comp_size.value * sizeof(value_type));
+    METL_HARDEN(offset < size() * sizeof(value_type));
     return static_cast<size_type>(offset / sizeof(value_type));
   }
 

@@ -156,11 +156,11 @@ class ring_iterator {
 /// container's destructor can be trivial (detail/destroy_layer.hpp).
 template <typename T, std::size_t Capacity>
 class ring_state : capacity_storage<array_storage<T, Capacity>> {
-  using base = capacity_storage<array_storage<T, Capacity>>;
+  using storage_holder = capacity_storage<array_storage<T, Capacity>>;
   using size_type = std::size_t;
 
  public:
-  constexpr ring_state() noexcept : head_(0), size_(0) {
+  constexpr ring_state() noexcept {
     if (in_constant_evaluation()) {
       this->zero_storage_for_constant_init();
     }
@@ -192,8 +192,7 @@ class ring_state : capacity_storage<array_storage<T, Capacity>> {
     }
   }
 
- protected:
-  using base::storage;
+  using storage_holder::storage;
 
   // The index helpers never use `%`: ARMv6-M has no divide instruction, so
   // `% Capacity` for a capacity that is not a power of two is a call to
@@ -231,10 +230,9 @@ class ring_state : capacity_storage<array_storage<T, Capacity>> {
     return *std::launder(static_cast<const T*>(this->storage().slot(index)));
   }
 
-  size_type head_;
-  size_type size_;
+  size_type head_ = 0;
+  size_type size_ = 0;
 
- public:
   METL_DETAIL_IN_USE_MEMBER
 };
 
@@ -252,12 +250,12 @@ template <typename T, std::size_t Capacity>
 class ring_core : destroy_layer<ring_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
-  using state = ring_state<T, Capacity>;
-  using state::advance;
-  using state::head_;
-  using state::power_of_two_capacity;
-  using state::size_;
-  using state::storage_at;
+  using state_base = ring_state<T, Capacity>;
+  using state_base::advance;
+  using state_base::head_;
+  using state_base::power_of_two_capacity;
+  using state_base::size_;
+  using state_base::storage_at;
 
  public:
   using value_type = T;
@@ -269,6 +267,7 @@ class ring_core : destroy_layer<ring_state<T, Capacity>, std::is_trivially_destr
   // Constant-initialized at namespace scope since C++20 (see
   // detail/constant_init.hpp); a local one stores nothing to the buffer.
   // Not `= default`: value-initialization would then zero the whole buffer.
+  // NOLINTNEXTLINE(modernize-use-equals-default,hicpp-use-equals-default)
   constexpr ring_core() noexcept {}
 
   ~ring_core() = default;
@@ -493,10 +492,10 @@ class ring_core : destroy_layer<ring_state<T, Capacity>, std::is_trivially_destr
   ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
   ///       while a container works on it").
   /// @pre Non-empty; asserts and aborts otherwise.
-  void pop_front() noexcept { state::pop_front(); }
+  void pop_front() noexcept { state_base::pop_front(); }
 
   /// Removes all elements.
-  void clear() noexcept { state::clear(); }
+  void clear() noexcept { state_base::clear(); }
 
  protected:
   // Front insertion and back removal, which fixed_deque makes public. They live
@@ -635,7 +634,7 @@ class ring_core : destroy_layer<ring_state<T, Capacity>, std::is_trivially_destr
   }
 
  public:
-  METL_DETAIL_IN_USE_FROM(state)
+  METL_DETAIL_IN_USE_FROM(state_base)
 };
 
 }  // namespace detail

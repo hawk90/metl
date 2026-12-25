@@ -23,6 +23,13 @@ struct in_use {
   constexpr in_use() noexcept = default;
   in_use(const in_use&) = delete;  // a container copies its elements, not its state
   in_use& operator=(const in_use&) = delete;
+  // Element code destroyed the container that runs it. Checked here because a
+  // container of trivial elements has no destructor of its own (#271); at this
+  // level it therefore has one.
+  ~in_use() {
+    METL_HARDEN(running != element_code::any);
+    ++changes;  // for a const function, which compares it when the element code returns
+  }
 
   void inserts() noexcept {
     METL_HARDEN(running == element_code::none);

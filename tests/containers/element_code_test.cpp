@@ -447,9 +447,50 @@ void check(const char* container) {
   sweep<Ops>::removal_may_nest();
 }
 
+// The hook destroys the container itself. Its elements may have no destructor to
+// notice that; the container's in-use mark does (#271).
+struct plain {
+  int value;
+  explicit plain(int v) noexcept : value(v) {}
+  plain(const plain& other) noexcept : value(other.value) { run(step::copy); }
+  plain& operator=(const plain&) = default;
+};
+struct hooked_less {
+  bool operator()(int a, int b) const noexcept {
+    run(step::compare);
+    return a < b;
+  }
+};
+using plain_vector = metl::fixed_vector<plain, 4>;
+using plain_map = metl::flat_map<int, int, 4, hooked_less>;
+
+template <typename C>
+C* g_dying = nullptr;
+
+template <typename C, typename Op>
+void check_destroyed_while_running(Op op) {
+  alignas(C) static unsigned char room[sizeof(C)];
+  C* const container = ::new (static_cast<void*>(room)) C;
+  g_dying<C> = container;
+  g_countdown = -1;
+  op(*container);  // one element, so that the second call runs element code
+  g_hook = [] { g_dying<C>->~C(); };
+  g_countdown = 0;
+  CHECK(metl_test::trips([&] { op(*container); }));
+  g_countdown = -1;
+}
+
 }  // namespace
 
 int main() {
+  check_destroyed_while_running<plain_vector>([](plain_vector& c) {
+    const plain element(1);
+    (void)c.try_push_back(element);
+  });
+  check_destroyed_while_running<plain_map>([](plain_map& c) { (void)c.try_emplace(1, 1); });
+  check_destroyed_while_running<plain_map>([](plain_map& c) {
+    g_countdown < 0 ? static_cast<void>(c.try_emplace(1, 1)) : static_cast<void>(c.contains(1));
+  });
   check<vector_ops>("fixed_vector");
   check<deque_ops>("fixed_deque");
   check<ring_ops>("ring_buffer");

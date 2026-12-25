@@ -12,7 +12,7 @@ MUTANT = {
   /// @brief Insert @p key/@p value only if""",
     "new": """    do {
       erase_at(index);
-    } while (index < comp_size_.value && !precedes(key, data()[index].key));
+    } while (index < table_.comp_size.value && !precedes(key, data()[index].key));
     return true;
   }
 

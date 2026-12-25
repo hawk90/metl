@@ -8,6 +8,9 @@
 /// one. C++20 would put a `requires` clause on the destructor; C++17 selects a
 /// base class instead.
 ///
+/// At METL_HARDENING_DEBUG the containers with an `in_use` mark keep a destructor,
+/// which checks it (detail/in_use.hpp).
+///
 /// `Core` holds the elements, destroys none of them itself, and has `clear()`.
 ///
 /// Progress guarantee: the destructor's cost is that of `Core::clear()`.

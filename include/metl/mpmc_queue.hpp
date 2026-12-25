@@ -64,7 +64,6 @@ class mpmc_state {
     }
   }
 
- protected:
   static constexpr size_type mask = Capacity - 1;
 
   // The sequence number shares a line with the slot it describes on purpose: a
@@ -164,12 +163,12 @@ METL_CACHELINE_PADDED_BEGIN
 template <typename T, std::size_t Capacity>
 class mpmc_queue
     : detail::destroy_layer<detail::mpmc_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
-  using state = detail::mpmc_state<T, Capacity>;
-  using state::cells_;
-  using state::dequeue_pos_;
-  using state::enqueue_pos_;
-  using state::mask;
-  using typename state::cell;
+  using state_base = detail::mpmc_state<T, Capacity>;
+  using state_base::cells_;
+  using state_base::dequeue_pos_;
+  using state_base::enqueue_pos_;
+  using state_base::mask;
+  using typename state_base::cell;
 
   static_assert(Capacity >= 2, "mpmc_queue Capacity must be at least 2");
   static_assert((Capacity & (Capacity - 1)) == 0, "mpmc_queue Capacity must be a power of two");
@@ -204,6 +203,7 @@ class mpmc_queue
   ///       `METL_HARDENING_DEBUG`, a push or pop on a queue whose constructor has
   ///       not run yet stops at `METL_DASSERT` (Capacity > 2; #290).
   // Not `= default`: value-initialization would then zero the whole buffer.
+  // NOLINTNEXTLINE(modernize-use-equals-default,hicpp-use-equals-default)
   mpmc_queue() noexcept {}
 
   /// @note Not thread-safe: destroys whatever is left and assumes no concurrent

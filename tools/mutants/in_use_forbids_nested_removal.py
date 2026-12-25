@@ -5,8 +5,10 @@ MUTANT = {
     "file": "include/metl/detail/in_use.hpp",
     "why": """The destructor of a removed element may no longer remove others, the one exception to the rule (#843).""",
     "kills": "ctest:element_code",
-    "old": """    METL_HARDEN(running != element_code::any);
+    "old": """  void removes() noexcept {
+    METL_HARDEN(running != element_code::any);
 """,
-    "new": """    METL_HARDEN(running == element_code::none);
+    "new": """  void removes() noexcept {
+    METL_HARDEN(running == element_code::none);
 """,
 }

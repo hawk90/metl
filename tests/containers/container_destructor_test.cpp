@@ -24,7 +24,7 @@
 namespace {
 
 int live = 0;
-int copies_left = -1;  // the copy that brings this to 0 throws; negative: none does
+[[maybe_unused]] int copies_left = -1;  // the copy that brings this to 0 throws; negative: none does
 
 struct counted {
   int id;
@@ -56,24 +56,29 @@ struct untidy_less : std::less<int> {
 template <typename C>
 constexpr bool trivial = std::is_trivially_destructible_v<C>;
 
-static_assert(trivial<metl::flat_map<int, int, 4>> && trivial<metl::flat_map<int, int, 0>>);
-static_assert(trivial<metl::flat_set<int, 4>> && trivial<metl::flat_set<int, 0>>);
-static_assert(trivial<metl::static_unordered_map<int, int, 4>> &&
-              trivial<metl::static_unordered_map<int, int, 0>>);
-static_assert(trivial<metl::static_unordered_set<int, 4>> && trivial<metl::static_unordered_set<int, 0>>);
+// At DEBUG a container's in-use mark has a destructor, which notices element code
+// that destroys the container running it (detail/in_use.hpp).
+constexpr bool tidy = METL_HARDENING < METL_HARDENING_DEBUG;
+
+static_assert(trivial<metl::flat_map<int, int, 4>> == tidy && trivial<metl::flat_map<int, int, 0>> == tidy);
+static_assert(trivial<metl::flat_set<int, 4>> == tidy && trivial<metl::flat_set<int, 0>> == tidy);
+static_assert(trivial<metl::static_unordered_map<int, int, 4>> == tidy &&
+              trivial<metl::static_unordered_map<int, int, 0>> == tidy);
+static_assert(trivial<metl::static_unordered_set<int, 4>> == tidy &&
+              trivial<metl::static_unordered_set<int, 0>> == tidy);
 
 // AddressSanitizer builds keep fixed_vector's: it unpoisons the buffer.
 #if METL_DETAIL_FIXED_VECTOR_ASAN
 constexpr bool vector_is_trivial = false;
 #else
-constexpr bool vector_is_trivial = true;
+constexpr bool vector_is_trivial = tidy;
 #endif
 static_assert(trivial<metl::fixed_vector<int, 4>> == vector_is_trivial &&
               trivial<metl::fixed_vector<int, 0>> == vector_is_trivial &&
               trivial<metl::fixed_stack<int, 4>> == vector_is_trivial &&
               trivial<metl::fixed_priority_queue<int, 4>> == vector_is_trivial);
-static_assert(trivial<metl::ring_buffer<int, 4>> && trivial<metl::ring_buffer<int, 0>>);
-static_assert(trivial<metl::fixed_deque<int, 4>> && trivial<metl::fixed_queue<int, 4>>);
+static_assert(trivial<metl::ring_buffer<int, 4>> == tidy && trivial<metl::ring_buffer<int, 0>> == tidy);
+static_assert(trivial<metl::fixed_deque<int, 4>> == tidy && trivial<metl::fixed_queue<int, 4>> == tidy);
 static_assert(trivial<metl::spsc_queue<int, 4>> && trivial<metl::mpmc_queue<int, 4>>);
 
 static_assert(!trivial<metl::fixed_vector<counted, 4>> && !trivial<metl::fixed_stack<counted, 4>> &&
@@ -89,8 +94,8 @@ static_assert(!trivial<metl::static_unordered_map<counted, int, 4, counted_hash>
 static_assert(!trivial<metl::static_unordered_set<counted, 4, counted_hash>>);
 static_assert(!trivial<metl::flat_set<int, 4, untidy_less>>);
 
-// A trivial destructor must not make the container trivially copyable: that
-// would change how it is passed to a function.
+// A trivial destructor must not make a copyable container trivially copyable:
+// that would change how it is passed to a function.
 static_assert(!std::is_trivially_copyable_v<metl::fixed_vector<int, 4>> &&
               !std::is_trivially_copyable_v<metl::fixed_deque<int, 4>> &&
               !std::is_trivially_copyable_v<metl::ring_buffer<int, 4>> &&

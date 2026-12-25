@@ -16,12 +16,6 @@
 ///   `storage()` returns a fresh `Fields`. The empty storage types answer
 ///   `nullptr` for every address. A zero-capacity container never dereferences
 ///   one, because it never holds an element.
-///
-/// `Base` is the container's existing empty base (`no_implicit_copy_move`), if it
-/// has one. It is chained through this class rather than listed beside it: MSVC
-/// applies the empty-base optimisation to only one of several empty bases unless
-/// the class is marked `__declspec(empty_bases)`, and a chain has only one
-/// empty base per class.
 
 #include "metl/compiler.hpp"
 #include "metl/detail/abi.hpp"
@@ -45,11 +39,8 @@ namespace metl {
 METL_DETAIL_ABI_BEGIN
 namespace detail {
 
-/// The `Base` of a container that has no empty base of its own.
-struct no_storage_base {};
-
-template <typename Fields, typename Base = no_storage_base, bool = std::is_empty_v<Fields>>
-class capacity_storage : Base {
+template <typename Fields, bool = std::is_empty_v<Fields>>
+class capacity_storage {
  protected:
   // User-provided, and not `= default`: with a defaulted one, GCC 14 for
   // Cortex-M zero-filled the whole buffer with a memset call each time a
@@ -74,8 +65,8 @@ class capacity_storage : Base {
   Fields storage_;
 };
 
-template <typename Fields, typename Base>
-class capacity_storage<Fields, Base, true> : Base {
+template <typename Fields>
+class capacity_storage<Fields, true> {
  protected:
   capacity_storage() = default;
 
