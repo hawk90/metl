@@ -1,0 +1,1 @@
+- Move assignment of `fixed_vector`, `ring_buffer`, `fixed_deque`, `fixed_queue`, `fixed_stack` and `fixed_priority_queue`, and `swap` of `fixed_vector`, `optional`, `expected` and `unexpected`, are `noexcept` also when the element's move assignment can throw, which they never call (#849).

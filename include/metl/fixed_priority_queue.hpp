@@ -71,7 +71,9 @@ METL_DETAIL_ABI_BEGIN
 ///           has to move elements between slots to restore its invariant.
 /// @tparam Capacity Maximum number of elements (fixed at compile time).
 /// @tparam Compare Strict weak ordering. `comp(a, b) == true` means "a comes out
-///                 after b".
+///                 after b". A `std::less` you specialize for your element must not
+///                 throw if its `<` is `noexcept`: pop() would end in
+///                 `std::terminate` (#834).
 /// @note Moving from a container, by construction or assignment, leaves the source
 ///       valid but unspecified, as std's containers do: `clear()` it or assign to it
 ///       before relying on what it holds. Every pointer, reference and iterator into
@@ -278,8 +280,7 @@ class fixed_priority_queue {
     heap_array(heap_array&& other) noexcept(std::is_nothrow_move_constructible_v<T>) : heap_array() {
       take_from(other);
     }
-    heap_array& operator=(heap_array&& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
-                                                       std::is_nothrow_move_assignable_v<T>) {
+    heap_array& operator=(heap_array&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
       if (this != &other) {
         this->clear();
         take_from(other);

@@ -550,7 +550,6 @@ class optional : detail::optional_base<T> {
 
   /// @brief Swaps the contents (and engaged state) with another optional.
   void swap(optional& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
-                                      std::is_nothrow_move_assignable_v<T> &&
                                       std::is_nothrow_swappable_v<T>) {
     if (engaged && other.engaged) {
       using std::swap;

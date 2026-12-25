@@ -39,6 +39,7 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import re
 import pathlib
@@ -107,17 +108,10 @@ def load_mutants(directory=MUTANT_DIR):
 MUTANTS = load_mutants()
 
 
-# What a mutant costs, for --shard. A ctest gate rebuilds every translation
-# unit that includes the mutated file, and that rebuild is nearly all of its
-# time: so a file's cost is the work of those units, each counted as the
-# number of headers it pulls in. Against the per-mutant times of three green CI
-# runs (48991037508, 48997710588, 49013543274; 232 ctest mutants) this cost
-# correlates per file at 0.98; the units that include the file, uncounted, at
-# 0.96. The other gates do not rebuild the tree: a tool or tsan mutant took 4 s
-# on average there, which is NON_CTEST_COST units at 0.0093 s per unit. On those
-# runs' times, packing by mutant count gives shards of 16.7, 14.2, 14.2 and 6.8
-# minutes; packing by this cost gives 12.2, 13.0, 13.1 and 13.7.
-NON_CTEST_COST = 440
+# What a mutant costs, for --shard: the units its gate compiles, each counted as
+# the number of repository headers it pulls in, plus GATE_COST for what every
+# mutant pays (starting the build tool and ctest, or running a tool).
+GATE_COST = 40
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 
 
@@ -148,29 +142,26 @@ def include_closure(path, root, cache):
 
 
 def rebuild_costs(root=REPO):
-    """{repository-relative file: the cost of rebuilding what includes it}."""
+    """{ctest name of a unit: the headers it pulls in}."""
     cache, costs = {}, {}
     for unit in built_units(root):
-        closure = include_closure(unit.resolve(), root, cache)
-        for header in closure:
-            key = header.relative_to(root.resolve()).as_posix()
-            costs[key] = costs.get(key, 0) + len(closure)
+        prefix = "replay" if unit.stem.startswith("fuzz_") else "metl"
+        costs[f"{prefix}_{unit.stem}"] = len(include_closure(unit.resolve(), root, cache))
     return costs
 
 
 def mutant_cost(mutant, costs):
-    if mutant["kills"].startswith("ctest:"):
-        return max(costs.get(mutant["file"], 0), 1)
-    return NON_CTEST_COST
+    kind, _, rest = mutant["kills"].partition(":")
+    if kind != "ctest":
+        return GATE_COST
+    return GATE_COST + sum(size for name, size in costs.items() if re.search(rest, name))
 
 
 def shard(mutants, index, total, costs=None):
     """Shard `index` of `total` (0-based) of `mutants`, for a CI matrix.
 
-    Whole files, never split. A mutant rebuilds every translation unit that
-    includes its file, and restoring the file costs that rebuild again at the
-    next mutant of another file; mutants of one file run back to back share it.
-    A file split across shards pays for it in each. Files are packed costliest
+    Whole files, never split: mutants of one file are mostly killed by the same
+    tests, so a shard's compiler cache holds them. Files are packed costliest
     first (mutant_cost) onto the shard with the least cost so far (ties: the
     lower index), and each shard runs its files one after another.
     Deterministic: every shard computes the same split from the same checkout,
@@ -339,6 +330,23 @@ def cmake_build(build_dir, targets=None):
     return subprocess.run(command, capture_output=True, text=True, cwd=REPO)
 
 
+def ctest_targets(build_dir, regex):
+    """The targets that build the tests `regex` selects, or None when one of
+    them runs something else than an executable of `build_dir`."""
+    listed = subprocess.run(["ctest", "--test-dir", build_dir, "-R", regex, "--show-only=json-v1"],
+                            capture_output=True, text=True, cwd=REPO)
+    if listed.returncode != 0:
+        return None
+    root = (REPO / build_dir).resolve()
+    targets = set()
+    for test in json.loads(listed.stdout)["tests"]:
+        program = pathlib.Path((test.get("command") or [""])[0])
+        if not program.is_absolute() or root not in program.resolve().parents:
+            return None
+        targets.add(program.stem)
+    return sorted(targets) or None
+
+
 def run_ctest(build_dir, regex):
     """Runs the tests `regex` selects. Selecting none is an error, not a pass:
     a regex that matches nothing would otherwise read as a gate that did not
@@ -378,7 +386,9 @@ def run_gate(spec, build_dir, build=True):
         return True, output[output.index(TSAN_REPORT):][:800]
     if kind == "ctest":
         if build:
-            built = cmake_build(build_dir)
+            # Only the tests that judge it. Building every test took most of the
+            # time, and more with each test added (#850).
+            built = cmake_build(build_dir, ctest_targets(build_dir, rest))
             if built.returncode != 0:
                 # A mutant that stops the build is not a useful mutant: it proves
                 # the compiler noticed, not that a test did.
@@ -623,6 +633,7 @@ def self_test():
             # ctest fails on the mutated tree, broken when the build fails, and
             # the run fails when the build left behind cannot be rebuilt.
             original_build, original_ctest = globals()["cmake_build"], globals()["run_ctest"]
+            original_targets = globals()["ctest_targets"]
             builds = []
 
             def fake_build(_build_dir, targets=None, fail_at=None):
@@ -637,6 +648,7 @@ def self_test():
             ctest_mutant = dict(survivor, name="fixture_ctest", kills="ctest:fixture")
             try:
                 globals()["run_ctest"] = fake_ctest
+                globals()["ctest_targets"] = lambda _build_dir, regex: [regex]
                 for fail_at, want, label in ((None, 0, "a ctest: gate that rejects the mutant"),
                                              (2, 1, "a mutated tree that does not build"),
                                              (3, 1, "a restored tree that does not rebuild")):
@@ -647,8 +659,13 @@ def self_test():
                         failures.append(f"{label} gave the wrong verdict (wanted exit {want})")
                     if fake.read_text() != "int marker = 1;\n":
                         failures.append(f"the fixture was not restored after {label}")
+                    # Everything before and after, for a tree that is whole; the
+                    # judging test alone in between.
+                    if builds != [None, ["fixture"], None]:
+                        failures.append(f"{label} built {builds}")
             finally:
                 globals()["cmake_build"], globals()["run_ctest"] = original_build, original_ctest
+                globals()["ctest_targets"] = original_targets
 
             # A tsan: gate kills only with a ThreadSanitizer report. A test that
             # fails without one -- a crash, a timeout, an assertion -- did not
