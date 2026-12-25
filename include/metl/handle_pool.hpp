@@ -4,6 +4,7 @@
 #include "metl/attributes.hpp"
 #include "metl/compiler.hpp"
 #include "metl/config.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/type_traits.hpp"
 #include "metl/versioned_handle.hpp"
 
@@ -25,7 +26,7 @@ class handle_pool;
 namespace detail {
 
 // The whole pool except its destructor, so that the destructor can be trivial
-// when T's is (handle_pool_destroy_layer below, #271). handle_pool exposes the
+// when T's is (detail/destroy_layer.hpp, #271). handle_pool exposes the
 // public part; the documentation of each operation is here. Handles stay
 // tagged with handle_pool itself.
 template <typename T, std::size_t Capacity, typename GenT>
@@ -392,25 +393,10 @@ class handle_pool_core<T, 0, GenT> {
   }
 };
 
-// The destructor: trivial when T's is, so a namespace-scope pool of such a T
-// registers nothing through __cxa_atexit; otherwise it ends the live objects.
-template <typename T, std::size_t Capacity, typename GenT, bool = std::is_trivially_destructible_v<T>>
-class handle_pool_destroy_layer : public handle_pool_core<T, Capacity, GenT> {
- public:
-  using handle_pool_core<T, Capacity, GenT>::handle_pool_core;
-};
-
+// Adds the destructor: trivial when T's is (detail/destroy_layer.hpp).
 template <typename T, std::size_t Capacity, typename GenT>
-class handle_pool_destroy_layer<T, Capacity, GenT, false> : public handle_pool_core<T, Capacity, GenT> {
- public:
-  using handle_pool_core<T, Capacity, GenT>::handle_pool_core;
-  handle_pool_destroy_layer() noexcept = default;
-  ~handle_pool_destroy_layer() { this->clear(); }
-  handle_pool_destroy_layer(const handle_pool_destroy_layer&) = delete;
-  handle_pool_destroy_layer& operator=(const handle_pool_destroy_layer&) = delete;
-  handle_pool_destroy_layer(handle_pool_destroy_layer&&) = delete;
-  handle_pool_destroy_layer& operator=(handle_pool_destroy_layer&&) = delete;
-};
+using handle_pool_base =
+    destroy_layer<handle_pool_core<T, Capacity, GenT>, std::is_trivially_destructible_v<T>>;
 
 }  // namespace detail
 
@@ -480,10 +466,10 @@ class handle_pool_destroy_layer<T, Capacity, GenT, false> : public handle_pool_c
 /// @see object_pool for the pointer-addressed equivalent.
 
 template <typename T, std::size_t Capacity, typename GenT>
-class handle_pool : detail::handle_pool_destroy_layer<detail::object_or_placeholder_t<T>, Capacity, GenT> {
+class handle_pool : detail::handle_pool_base<detail::object_or_placeholder_t<T>, Capacity, GenT> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
-  using base = detail::handle_pool_destroy_layer<detail::object_or_placeholder_t<T>, Capacity, GenT>;
+  using base = detail::handle_pool_base<detail::object_or_placeholder_t<T>, Capacity, GenT>;
 
  public:
   using base::max_capacity;

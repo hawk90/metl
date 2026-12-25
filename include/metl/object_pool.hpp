@@ -23,6 +23,7 @@
 #include "metl/config.hpp"
 #include "metl/detail/bitset.hpp"
 #include "metl/detail/constant_init.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/type_traits.hpp"
 
 #include <cstddef>
@@ -38,7 +39,7 @@ METL_DETAIL_ABI_BEGIN
 namespace detail {
 
 // The whole pool except its destructor, so that the destructor can be trivial
-// when T's is (object_pool_destroy_layer below, #271). object_pool exposes the
+// when T's is (detail/destroy_layer.hpp, #271). object_pool exposes the
 // public part; the documentation of each operation is here.
 template <typename T, std::size_t Capacity>
 class object_pool_core {
@@ -295,21 +296,9 @@ class object_pool_core<T, 0> {
   METL_NODISCARD constexpr size_type available() const noexcept { return 0; }
 };
 
-// The destructor: trivial when T's is, so a namespace-scope pool of such a T
-// registers nothing through __cxa_atexit; otherwise it ends the live objects.
-template <typename T, std::size_t Capacity, bool = std::is_trivially_destructible_v<T>>
-class object_pool_destroy_layer : public object_pool_core<T, Capacity> {};
-
+// Adds the destructor: trivial when T's is (detail/destroy_layer.hpp).
 template <typename T, std::size_t Capacity>
-class object_pool_destroy_layer<T, Capacity, false> : public object_pool_core<T, Capacity> {
- public:
-  constexpr object_pool_destroy_layer() noexcept = default;
-  ~object_pool_destroy_layer() { this->clear(); }
-  object_pool_destroy_layer(const object_pool_destroy_layer&) = delete;
-  object_pool_destroy_layer& operator=(const object_pool_destroy_layer&) = delete;
-  object_pool_destroy_layer(object_pool_destroy_layer&&) = delete;
-  object_pool_destroy_layer& operator=(object_pool_destroy_layer&&) = delete;
-};
+using object_pool_base = destroy_layer<object_pool_core<T, Capacity>, std::is_trivially_destructible_v<T>>;
 
 }  // namespace detail
 
@@ -327,10 +316,10 @@ class object_pool_destroy_layer<T, Capacity, false> : public object_pool_core<T,
 /// @tparam T Pooled object type.
 /// @tparam Capacity Number of slots (fixed at compile time).
 template <typename T, std::size_t Capacity>
-class object_pool : detail::object_pool_destroy_layer<detail::object_or_placeholder_t<T>, Capacity> {
+class object_pool : detail::object_pool_base<detail::object_or_placeholder_t<T>, Capacity> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
-  using base = detail::object_pool_destroy_layer<detail::object_or_placeholder_t<T>, Capacity>;
+  using base = detail::object_pool_base<detail::object_or_placeholder_t<T>, Capacity>;
 
  public:
   using typename base::const_pointer;
