@@ -56,13 +56,19 @@ namespace parity {
 
 // ---- The elements ---------------------------------------------------------------
 
-#define PARITY_ORDERED(T)                                             \
-  friend constexpr bool operator==(const T& a, const T& b) noexcept { \
-    return a.v == b.v;                                                \
-  }                                                                   \
-  friend constexpr bool operator<(const T& a, const T& b) noexcept {  \
-    return a.v < b.v;                                                 \
+// All six comparisons: MSVC's std::optional compares its values in a noexcept
+// specification, so a missing one is an error there and not an answer.
+#define PARITY_COMPARE(T, op)                                          \
+  friend constexpr bool operator op(const T& a, const T& b) noexcept { \
+    return a.v op b.v;                                                 \
   }
+#define PARITY_ORDERED(T) \
+  PARITY_COMPARE(T, ==)   \
+  PARITY_COMPARE(T, !=)   \
+  PARITY_COMPARE(T, <)    \
+  PARITY_COMPARE(T, <=)   \
+  PARITY_COMPARE(T, >)    \
+  PARITY_COMPARE(T, >=)
 
 struct copyable {
   int v = 0;
@@ -139,7 +145,11 @@ struct from_anything {
   from_anything(U&&) noexcept : v(1) {}
   // Members: a container converts to this type too, so a friend would compare containers.
   bool operator==(const from_anything& o) const noexcept { return v == o.v; }
+  bool operator!=(const from_anything& o) const noexcept { return v != o.v; }
   bool operator<(const from_anything& o) const noexcept { return v < o.v; }
+  bool operator<=(const from_anything& o) const noexcept { return v <= o.v; }
+  bool operator>(const from_anything& o) const noexcept { return v > o.v; }
+  bool operator>=(const from_anything& o) const noexcept { return v >= o.v; }
 };
 struct no_default {
   int v;
@@ -153,6 +163,7 @@ struct own_less {  // std::less<own_less> is specialized below, and can throw
   PARITY_ORDERED(own_less)
 };
 #undef PARITY_ORDERED
+#undef PARITY_COMPARE
 
 struct hasher {
   template <typename T>
@@ -211,7 +222,8 @@ using copyable_keys = list<int,
                            explicit_from_int,
                            from_anything,
                            no_default>;
-// std::queue::emplace(1) returns `decltype(auto)`, so asking about it compiles its body.
+// Built from an int and from nothing: std::queue::emplace returns `decltype(auto)`,
+// so asking about it compiles its body.
 using queue_elements = list<int,
                             copyable,
                             move_only,
@@ -671,6 +683,9 @@ PARITY_ASK(resize, lvalue<C>().resize(2))
 PARITY_ASK(resize_value, lvalue<C>().resize(2, const_lvalue<E>()))
 PARITY_ASK(assign_count, lvalue<C>().assign(2u, const_lvalue<E>()))
 PARITY_ASK(assign_range, lvalue<C>().assign(rvalue<const E*>(), rvalue<const E*>()))
+// Asked only about elements these can build: MSVC 19.29 returns `decltype(auto)`
+// from emplace_back, so asking compiles its body.
+using emplace_ends = list<emplace_back_int, emplace_back_none, emplace_front_int>;
 using sequence = list<construct_from_list,
                       front,
                       front_const,
@@ -682,9 +697,6 @@ using sequence = list<construct_from_list,
                       at_const,
                       data,
                       data_const,
-                      emplace_back_int,
-                      emplace_back_none,
-                      emplace_front_int,
                       push_back_int,
                       push_back_copy,
                       push_back_move,
@@ -1268,7 +1280,7 @@ constexpr known_difference known[] = {
      what::unsafe_promise,
      varies,
      "a program's own std::less looks like the library's, so its operator is judged (#834)"},
-    {1u << 18, "pop", any, what::unsafe_promise, always, "as above"},
+    {1u << 18, "pop", any, what::unsafe_promise, varies, "as above"},
 
     // span.
     {spans_,
@@ -1341,6 +1353,11 @@ void ask_elements(list<Es...>) {
       differences().push_back({Family::mask, Family::name, Question::name, elements[i], kinds[i], offered});
     }
   }
+}
+// Of these elements only.
+template <typename Family, typename Elements, typename... Questions>
+void ask_of(list<Questions...>) {
+  (ask_elements<Family, Questions>(Elements{}), ...);
 }
 template <typename Family, typename... Questions>
 void ask_questions(list<Questions...>) {
@@ -1527,6 +1544,8 @@ void ask_everything() {
   namespace q = questions;
   ask_all<fixed_vector, q::lifetime, q::range, q::sequence>();
   ask_all<fixed_deque, q::lifetime, q::range, q::sequence>();
+  ask_of<fixed_vector, queue_elements>(q::emplace_ends{});
+  ask_of<fixed_deque, queue_elements>(q::emplace_ends{});
   ask_all<flat_map, q::lifetime, q::range, q::lookup, q::bounds, q::comparator, q::map>();
   ask_all<flat_map_key, q::lookup, q::bounds, q::comparator, q::map>();
   ask_all<flat_set, q::lifetime, q::range, q::lookup, q::bounds, q::comparator, q::set>();
@@ -1537,7 +1556,7 @@ void ask_everything() {
   ask_all<fixed_stack, q::lifetime, q::adaptor>();
   ask_all<fixed_priority_queue, q::lifetime, q::adaptor>();
   ask_all<optional, q::lifetime, q::wrapper, q::only_optional>();
-  ask_elements<optional, q::default_construct>(list<int>{});
+  ask_of<optional, list<int>>(q::constant{});
   ask_all<flat_set_throwing_less, q::lookup, q::bounds>();
   ask_all<flat_map_throwing_less, q::lookup, q::bounds>();
   ask_all<set_throwing_hash, q::lookup>();
@@ -1554,24 +1573,16 @@ void ask_everything() {
 #endif
 #if defined(__cpp_lib_expected)
   ask_all<expected_value, q::lifetime, q::wrapper>();
+  ask_of<expected_value, list<int>>(q::constant{});
   ask_all<expected_error, q::lifetime, q::error_side>();
   ask_all<expected_void, q::lifetime, q::error_side>();
 #endif
-}
-
-template <typename Family, typename... Questions>
-void ask_constant(list<Questions...>) {
-  (ask_elements<Family, Questions>(list<int>{}), ...);
 }
 
 }  // namespace parity
 
 int main() {
   parity::ask_everything();
-  parity::ask_constant<parity::optional>(parity::questions::constant{});
-#if defined(__cpp_lib_expected)
-  parity::ask_constant<parity::expected_value>(parity::questions::constant{});
-#endif
   parity::check_differences();
   parity::check_calls();
   std::printf("asked %d questions, %d answered differently, all listed: %s\n",
