@@ -8,7 +8,8 @@ stopped:
       cause and fix; at least one `#N` reference; and a `check`, a
       `caught_by`, or both.
   A2  a `check` regex reports every line of the tree that matches it, in the
-      files its `paths` globs select. Comments and #define lines are ignored.
+      files its `paths` globs select. Comments and #define lines are ignored,
+      unless the check says `comments: true`: then every line is read whole.
       A hit that is right where it is must be listed in `allow` with a `why`.
       An `allow` entry must match exactly `count` (default 1) hits in its file,
       so the list cannot outlive the code it excuses.
@@ -45,9 +46,13 @@ def strip_comment(line):
     return line if index < 0 else line[:index]
 
 
-def code_lines(text):
-    """(line number, code) for each line, with comments and #define lines blanked."""
+def code_lines(text, comments=False):
+    """(line number, code) for each line, with comments and #define lines blanked
+    unless `comments` asks for the whole line."""
     for number, line in enumerate(text.splitlines(), 1):
+        if comments:
+            yield number, line
+            continue
         code = strip_comment(line)
         yield number, "" if "#define" in code else code
 
@@ -113,7 +118,7 @@ def scan(root, regex, check):
     hits = []
     for path in sorted(files):
         relative = path.relative_to(root).as_posix()
-        for number, code in code_lines(path.read_text(encoding="utf-8")):
+        for number, code in code_lines(path.read_text(encoding="utf-8"), check.get("comments", False)):
             if regex.search(code):
                 hits.append((relative, number, code.strip()))
     problems = []
@@ -211,6 +216,9 @@ def self_test():
         header.write_text("good_call();\n// bad_call(); in a comment\n#define X bad_call()\n")
         if violations(entry()):
             failures.append(f"a clean tree was reported: {violations(entry())}")
+        in_comments = entry(check={**SELF_TEST_ENTRY["check"], "comments": True})
+        if not any("include/metl/x.hpp:2:" in v for v in violations(in_comments)):
+            failures.append("A2: `comments: true` did NOT report a match inside a comment")
 
         header.write_text("good_call();\n  bad_call();\n")
         found = violations(entry())
