@@ -813,7 +813,8 @@ def main():
         if not everything:
             command += ["--files", ",".join(changed)]
         if not (step("mutants: configure", ["cmake", "-B", str(build_dir), "-S", str(REPO),
-                                            "-DCMAKE_BUILD_TYPE=Debug", "-DMETL_INSTALL=OFF"])
+                                            "-DCMAKE_BUILD_TYPE=Debug", "-DMETL_INSTALL=OFF",
+                                            f"-DCMAKE_CXX_FLAGS={check_mutants.UNREACHABLE_TRAPS}"])
                 and step(f"check_mutants.py ({len(selected)} mutants)", command)):
             return 1
 

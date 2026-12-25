@@ -33,6 +33,8 @@ RULES.
     worse than no tool.
 
 Usage:
+    cmake -B build -DCMAKE_BUILD_TYPE=Debug \\
+        -DCMAKE_CXX_FLAGS="-fsanitize=unreachable -fsanitize-trap=unreachable"
     tools/check_mutants.py --build-dir build
     tools/check_mutants.py --build-dir build --only linear_scan
     tools/check_mutants.py --self-test
@@ -800,6 +802,13 @@ def self_test():
         except argparse.ArgumentTypeError:
             pass
 
+    for flags, missing in ((UNREACHABLE_TRAPS, False), (f"-O0 {UNREACHABLE_TRAPS} -g", False), ("", True),
+                           ("-fsanitize=unreachable", True)):
+        if missing_trap(f"A:BOOL=ON\nCMAKE_CXX_FLAGS:STRING={flags}\nB:BOOL=ON\n") != missing:
+            failures.append(f"a build with the flags {flags!r} was judged {'complete' if missing else 'to lack the trap'}")
+    if not missing_trap("A:BOOL=ON\n"):
+        failures.append("a cache without CMAKE_CXX_FLAGS was accepted")
+
     if failures:
         for failure in failures:
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
@@ -810,6 +819,19 @@ def self_test():
           "rejected, killed mutants pass, mutated and restored files are stamped newer "
           "than the build, and the tree is restored in every case")
     return 0
+
+
+# A mutant that lets a zero-capacity container reach METL_UNREACHABLE() runs on
+# into whatever the compiler placed next. Clang for macOS puts a trap there at -O0,
+# Clang for Linux nothing: a mutant was killed there only as long as the next
+# function happened to crash, and moving code let it survive (#855).
+UNREACHABLE_TRAPS = "-fsanitize=unreachable -fsanitize-trap=unreachable"
+
+
+def missing_trap(cache_text):
+    """Whether a CMakeCache.txt configures a build without UNREACHABLE_TRAPS."""
+    flags = re.search(r"^CMAKE_CXX_FLAGS:\w+=(.*)$", cache_text, re.MULTILINE)
+    return flags is None or any(flag not in flags.group(1).split() for flag in UNREACHABLE_TRAPS.split())
 
 
 def main():
@@ -875,6 +897,14 @@ def main():
     if shutil.which("cmake") is None:
         print("::error::cmake not found", file=sys.stderr)
         return 1
+
+    if any(m["kills"].startswith("ctest:") for m in selected):
+        cache = REPO / args.build_dir / "CMakeCache.txt"
+        if not cache.is_file() or missing_trap(cache.read_text(encoding="utf-8")):
+            print(f"::error::{args.build_dir} is not configured with "
+                  f"-DCMAKE_CXX_FLAGS=\"{UNREACHABLE_TRAPS}\"; without it a mutant that reaches "
+                  "METL_UNREACHABLE() has no defined verdict", file=sys.stderr)
+            return 1
 
     print(f"mutating the library and requiring the gates to notice "
           f"({len(selected)} mutant(s))")
