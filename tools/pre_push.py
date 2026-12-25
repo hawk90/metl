@@ -83,7 +83,7 @@ A gate left to CI is found red on a pushed branch instead of here; the
 amalgamation's exit codes, the clang-tidy ratchet, a mutant's anchor and a
 consumer's -Wconversion all were, before they moved into this script.
 
-Build directories live under build-prepush/ and are reused, so a second push
+Build directories live under build-prepush.noindex/ and are reused, so a second push
 only recompiles what changed.
 
 Usage:
@@ -110,7 +110,9 @@ sys.path.insert(0, str(REPO / "tools"))
 import check_mutants  # noqa: E402 -- it loads the mutants from tools/mutants/
 import clang_tidy_report  # noqa: E402
 import classify_change  # noqa: E402
-BUILD_ROOT = REPO / "build-prepush"
+# macOS does not index a directory whose name ends in .noindex. Under the plain name
+# Spotlight indexed every object file the hook wrote, while the hook ran.
+BUILD_ROOT = REPO / "build-prepush.noindex"
 GATES = [
     ["tools/check_docs.py"],
     ["tools/check_api_contract.py"],
@@ -801,7 +803,6 @@ def main():
         # is a behaviour change; one that only trips a warning (a variable left
         # unused by a deleted check) is still a mutant to kill, not a build error.
         build_dir = BUILD_ROOT / "mutants"
-        jobs = str(os.cpu_count() or 2)
         command = [python, "tools/check_mutants.py", "--build-dir", str(build_dir)]
         # The qemu: mutants need the ARM toolchain with picolibc, and QEMU;
         # CI's qemu-conformance job runs them when they are not here. A
@@ -813,7 +814,6 @@ def main():
             command += ["--files", ",".join(changed)]
         if not (step("mutants: configure", ["cmake", "-B", str(build_dir), "-S", str(REPO),
                                             "-DCMAKE_BUILD_TYPE=Debug", "-DMETL_INSTALL=OFF"])
-                and step("mutants: build", ["cmake", "--build", str(build_dir), "-j", jobs])
                 and step(f"check_mutants.py ({len(selected)} mutants)", command)):
             return 1
 
@@ -840,7 +840,7 @@ def main():
         profdata = subprocess.run([xcrun, "-f", "llvm-profdata"], capture_output=True, text=True).stdout.strip()
         if profdata:
             env = {"PATH": f"{Path(profdata).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
-    if not step("coverage.py", [python, "tools/coverage.py"], **({"env": env} if env else {})):
+    if not step("coverage.py", [python, "tools/coverage.py", "--build-root", str(BUILD_ROOT)], **({"env": env} if env else {})):
         return 1
 
     print("pre-push: all local checks passed (ARM budgets, QEMU, Zephyr and ESP-IDF run on CI)")

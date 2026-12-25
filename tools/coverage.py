@@ -140,7 +140,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-BUILD_DIR = REPO / "build-coverage"
+BUILD_NAME = "build-coverage"
 
 # The configurations whose `#if` arms the default build does not compile, each
 # with the flags that select it. Each is measured on its own (#387), and each
@@ -1246,6 +1246,8 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--min-lines", type=float, default=97.4)
     parser.add_argument("--min-branches", type=float, default=97.0)
+    parser.add_argument("--build-root", type=Path, default=REPO,
+                        help="where the build directories go (default: the repository)")
     parser.add_argument("--lcov", type=Path,
                         help="also write the include/metl lcov file it measured here")
     parser.add_argument("--configurations", action="store_true",
@@ -1267,7 +1269,8 @@ def main():
         print("error: llvm-profdata / llvm-cov not found on PATH", file=sys.stderr)
         return 2
 
-    measured = measure(BUILD_DIR, "", profdata, cov)
+    build_dir = args.build_root.resolve() / BUILD_NAME
+    measured = measure(build_dir, "", profdata, cov)
     if measured is None:
         return 1
     lcov, differing = measured[0], measured[1]
@@ -1275,7 +1278,7 @@ def main():
     if not per_file:
         print("error: the lcov export has no include/metl record", file=sys.stderr)
         return 1
-    (BUILD_DIR / "metl.lcov").write_text(lcov)
+    (build_dir / "metl.lcov").write_text(lcov)
     if args.lcov is not None:
         args.lcov.write_text(lcov)
         print(f"lcov: {len(per_file)} include/metl file(s) written to {args.lcov}")
@@ -1288,7 +1291,7 @@ def main():
         table.append(f"  branches {100.0 * br_hit / br_found:7.2f}%   lines "
                      f"{100.0 * hit / (hit + partial + miss):6.2f}%   {path}")
     print("\n" + "\n".join(table))
-    (BUILD_DIR / "report.txt").write_text("\n".join(table) + "\n")
+    (build_dir / "report.txt").write_text("\n".join(table) + "\n")
 
     hits, partials, misses, br_hit, br_found = lcov_totals(lcov)
     functions = [int(line[4:]) for line in lcov.splitlines() if line.startswith(("FNF:", "FNH:"))]
@@ -1306,7 +1309,7 @@ def main():
 
     failed = not records_checked(lcov, RECORDS_FILE.read_text())
     print("\n--- MC/DC build (-fcoverage-mcdc)")
-    measured = measure(REPO / "build-coverage-mcdc", "", profdata, cov, mcdc=True)
+    measured = measure(args.build_root.resolve() / "build-coverage-mcdc", "", profdata, cov, mcdc=True)
     if measured is None:
         print("FAIL: the MC/DC build did not build, run and export")
         failed = True

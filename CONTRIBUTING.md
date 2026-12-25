@@ -78,7 +78,7 @@ that is not `std::forward`ed, an rvalue-reference parameter that is not
 which runs most of the CI checks that can run on a workstation before the push
 leaves it. It tests the commit you push, so commit or stash every edit and
 untracked file first. What it runs, and what stays on CI and why, is listed at
-the top of that script. A few minutes cold, less once its `build-prepush/`
+the top of that script. A few minutes cold, less once its `build-prepush.noindex/`
 directories are warm; `--quick` stops after the source gates. A branch that
 changes `include/` also builds and runs the last release's tests and examples
 against its headers (`tools/check_source_compat.py`), about two minutes more.
