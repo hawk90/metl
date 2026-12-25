@@ -738,11 +738,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install ARM toolchain
+      - name: Install the ARM, AArch64 and RISC-V toolchains
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi
-          cache-key: gcc-arm-none-eabi
+          packages: gcc-arm-none-eabi g++-aarch64-linux-gnu g++-riscv64-linux-gnu
+          cache-key: arm-aarch64-riscv64-gxx
 
       - name: wait.hpp assembles, with the hints exactly where the core has them
         run: |
@@ -787,6 +787,14 @@ jobs:
           cortex-a7 -marm 3
           CPUS
           exit "${status}"
+
+      # A fence for threads (`dmb ish`, `fence rw,rw`) in place of one that
+      # reaches a DMA master passes every test (#271): read the instruction.
+      - name: The barrier check must still bite (canary)
+        run: tools/check_barriers.py --self-test
+
+      - name: register_access.hpp's barriers order device accesses
+        run: tools/check_barriers.py --require-all
 
   # ---------------------------------------------------------------------------
   # Big-endian build — exercises endian.hpp on a real big-endian target.
