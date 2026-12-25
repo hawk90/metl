@@ -72,7 +72,14 @@ class unchanged_pair {
 }  // namespace detail
 METL_DETAIL_ABI_END
 }  // namespace metl
-#define METL_DETAIL_IN_USE_MEMBER ::metl::detail::in_use in_use_state;
+#define METL_DETAIL_IN_USE_MEMBER      \
+  ::metl::detail::in_use in_use_state; \
+  METL_DETAIL_IN_USE_OF(*this)
+// For a container whose elements, and so the state, live in `object`.
+#define METL_DETAIL_IN_USE_OF(object)                         \
+  const ::metl::detail::in_use& in_use_now() const noexcept { \
+    return (object).in_use_state;                             \
+  }
 #define METL_DETAIL_INSERTS(object) (object).in_use_state.inserts();
 #define METL_DETAIL_REMOVES(object) (object).in_use_state.removes();
 #define METL_DETAIL_RUNS(name, object, code) \
@@ -83,13 +90,14 @@ METL_DETAIL_ABI_END
 // The value of an expression that compares elements of two const containers.
 #define METL_DETAIL_COMPARES(left, right, ...)                                             \
   ([&] {                                                                                   \
-    const ::metl::detail::unchanged_pair watch((left).in_use_state, (right).in_use_state); \
+    const ::metl::detail::unchanged_pair watch((left).in_use_now(), (right).in_use_now()); \
     const auto result = (__VA_ARGS__);                                                     \
     watch.check();                                                                         \
     return result;                                                                         \
   }())
 #else
 #define METL_DETAIL_IN_USE_MEMBER
+#define METL_DETAIL_IN_USE_OF(object)
 #define METL_DETAIL_INSERTS(object)
 #define METL_DETAIL_REMOVES(object)
 #define METL_DETAIL_RUNS(name, object, code)
