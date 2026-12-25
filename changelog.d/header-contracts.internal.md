@@ -1,1 +1,0 @@
-- Header comments and the build options' help texts were checked against the code and corrected. The `static_assert` messages of `fnv1a_hash` and `mpmc_queue` say what to do instead. No behaviour change.

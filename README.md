@@ -370,16 +370,12 @@ add_subdirectory(third_party/metl)
 include(FetchContent)
 FetchContent_Declare(metl
   GIT_REPOSITORY https://github.com/hawk90/metl.git
-  GIT_TAG        v2.0.0-alpha.4)
+  GIT_TAG        v2.0.0-alpha.5)
 FetchContent_MakeAvailable(metl)
 
 # 3. Installed: cmake -B build && cmake --install build --prefix <dir>
 find_package(metl CONFIG REQUIRED)
 ```
-
-This page describes `main`. `METL_HARDENING_LEVEL` and `as_spans()` are newer
-than 2.0.0-alpha.4: until 2.0.0-alpha.5 is out, pin a commit of `main` to use
-them.
 
 Then, whichever you chose:
 
@@ -729,7 +725,7 @@ METL is licensed under the [Apache License, Version 2.0](LICENSE).
 
 ## Status
 
-**2.0.0-alpha.4** — pre-release of 2.0. Every break planned for 2.0 is in, but
+**2.0.0-alpha.5** — pre-release of 2.0. Every break planned for 2.0 is in, but
 the API and ABI may still change before 2.0.0
 ([CHANGELOG.md](CHANGELOG.md)). The last stable release is
 [1.15.0](https://github.com/hawk90/metl/releases/tag/v1.15.0); it gets no further

@@ -1,1 +1,0 @@
-- `arena_allocator` and `monotonic_buffer` share the alignment arithmetic and its check; both are smaller on Cortex-M (#756).

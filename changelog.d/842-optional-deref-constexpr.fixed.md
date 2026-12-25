@@ -1,1 +1,0 @@
-- `*std::move(o)` on a const `optional` is usable in a constant expression in C++20, like the other const accessors (#842).

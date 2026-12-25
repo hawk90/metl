@@ -1,1 +1,0 @@
-- Assigning to a `fixed_function` or `fixed_any_invocable` whose old target stores another target in it from its destructor destroys that target too; it was overwritten without its destructor running (#833).

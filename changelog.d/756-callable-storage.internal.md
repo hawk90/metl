@@ -1,1 +1,0 @@
-- `fixed_function` and `fixed_any_invocable` share one storage class for moving, resetting, swapping and storing a target (#756). No behaviour change.
