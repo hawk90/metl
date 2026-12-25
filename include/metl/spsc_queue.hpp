@@ -61,6 +61,7 @@ class spsc_state {
     }
   }
 
+ protected:
   storage_for<T>& slot(std::size_t index) noexcept { return slots_[index & (Capacity - 1)]; }
 
   // Producer state, consumer state and the ring storage each occupy their own

@@ -64,6 +64,7 @@ class mpmc_state {
     }
   }
 
+ protected:
   static constexpr size_type mask = Capacity - 1;
 
   // The sequence number shares a line with the slot it describes on purpose: a

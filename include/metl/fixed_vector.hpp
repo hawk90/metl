@@ -210,8 +210,10 @@ class vector_state : capacity_storage<array_storage<T, Capacity>> {
     vector_state& vector_;
   };
 
+ protected:
   size_type size_ = 0;
 
+ public:
   METL_DETAIL_IN_USE_MEMBER
 };
 

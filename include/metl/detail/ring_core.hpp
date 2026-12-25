@@ -230,9 +230,11 @@ class ring_state : capacity_storage<array_storage<T, Capacity>> {
     return *std::launder(static_cast<const T*>(this->storage().slot(index)));
   }
 
+ protected:
   size_type head_ = 0;
   size_type size_ = 0;
 
+ public:
   METL_DETAIL_IN_USE_MEMBER
 };
 

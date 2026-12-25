@@ -28,7 +28,7 @@ struct in_use {
   // level it therefore has one.
   ~in_use() {
     METL_HARDEN(running != element_code::any);
-    ++changes;  // for a const function, which compares it when the element code returns
+    ++changes;  // for a const function, which compares it next; GCC may drop this store
   }
 
   void inserts() noexcept {
