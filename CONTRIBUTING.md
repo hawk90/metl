@@ -29,6 +29,23 @@ File bug reports as GitHub issues. A useful report includes:
 - The exact CMake configuration used.
 - Observed versus expected behavior.
 
+### Labels and milestones
+
+Every issue carries exactly one label, which says what kind of work it is:
+
+| Label | For |
+|---|---|
+| `bug` | the library does something wrong |
+| `enhancement` | something a user of the library gains |
+| `documentation` | documents and header comments |
+| `internal` | tests, CI, tools, refactoring: nothing a user sees |
+| `dependencies` | set by Renovate, not by hand |
+
+The milestone says which release it is for. An issue that will not be done, or
+repeats another, is closed with that reason instead of a label.
+`tools/release_gate.py` warns about an issue in the release's milestone that
+does not have exactly one label.
+
 ## Building locally
 
 ```sh

@@ -39,8 +39,11 @@ NO_RUN_MINUTES have passed, does the gate fail: CI never ran on this commit (an
 old one, or one from before the check existed), and waiting the full hour would
 point at the wrong cause.
 
+It also warns, without failing, about an issue in the release's milestone that
+does not have exactly one label (CONTRIBUTING.md, "Labels and milestones").
+
 Usage (in release.yml, with GH_TOKEN set and `checks: read`, `actions: read`,
-`security-events: read`):
+`security-events: read`, `issues: read`):
     tools/release_gate.py --repo owner/name --sha <sha> --ref <tag>
     tools/release_gate.py --self-test
 """
@@ -180,6 +183,36 @@ def on_main(sha):
     return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"]).returncode == 0
 
 
+def mislabelled(issues, milestone):
+    """(number, labels) of each issue in `milestone` without exactly one label."""
+    return [(i["number"], [label["name"] for label in i["labels"]]) for i in issues
+            if (i.get("milestone") or {}).get("title") == milestone and "pull_request" not in i
+            and len(i["labels"]) != 1]
+
+
+def warn_about_labels(repo, ref):
+    """A label is bookkeeping, so nothing here can stop a release."""
+    milestone = ref.rsplit("/", 1)[-1].removeprefix("v")
+    try:
+        titles = run(["gh", "api", "--paginate", "-X", "GET", f"repos/{repo}/milestones",
+                      "-f", "state=all", "-f", "per_page=100",
+                      "--jq", ".[] | [.number, .title] | @tsv"])
+        numbers = [number for number, title in (line.split("\t") for line in titles.splitlines())
+                   if title == milestone]
+        if not numbers:
+            print(f"::warning::no milestone is named {milestone}, so its issues' labels were not checked")
+            return
+        lines = run(["gh", "api", "--paginate", "-X", "GET", f"repos/{repo}/issues",
+                     "-f", f"milestone={numbers[0]}", "-f", "state=all", "-f", "per_page=100",
+                     "--jq", ".[]"])
+    except ApiError as error:
+        print(f"::warning::the milestone's labels were not checked: {error}")
+        return
+    for number, labels in mislabelled([json.loads(line) for line in lines.splitlines()], milestone):
+        print(f"::warning::issue #{number} has {', '.join(labels) or 'no label'}; it needs exactly "
+              f"one (CONTRIBUTING.md, Labels and milestones)")
+
+
 def self_test():
     ok, done_fail = {"status": "completed", "conclusion": "success"}, {"status": "completed",
                                                                       "conclusion": "failure"}
@@ -265,6 +298,14 @@ def self_test():
     except ApiError as error:
         if "HTTP 502" not in str(error):
             failures.append(f"run()'s error does not carry the command's output: {error}")
+    def issue(number, *labels, milestone="2.0.0", **extra):
+        return dict(number=number, labels=[{"name": name} for name in labels],
+                    milestone={"title": milestone} if milestone else None, **extra)
+    got = mislabelled([issue(1, "bug"), issue(2), issue(3, "bug", "internal"),
+                       issue(4, milestone="2.1.0"), issue(5, milestone=None),
+                       issue(6, pull_request={})], "2.0.0")
+    if got != [(2, []), (3, ["bug", "internal"])]:
+        failures.append(f"mislabelled = {got}, want issues 2 and 3")
     if set(REQUIRED) != {"main-gate", "analyze / c-cpp"}:
         failures.append(f"REQUIRED changed to {REQUIRED}; update the docstring and this test")
     if failures:
@@ -299,6 +340,8 @@ def main():
         print(f"::error::{args.ref} points at {args.sha}, which is not on main. Release only from "
               f"main: merge first, then tag the merge commit.")
         return 1
+    if args.ref:
+        warn_about_labels(args.repo, args.ref)
     failed_calls = 0
     for minute in range(WAIT_MINUTES + 1):
         try:
