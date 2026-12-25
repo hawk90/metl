@@ -23,6 +23,7 @@
 #include "metl/detail/capacity_storage.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/in_use.hpp"
 #include "metl/scope_exit.hpp"
 #include "metl/span.hpp"
@@ -151,6 +152,92 @@ class ring_iterator {
   std::size_t index_;
 };
 
+/// The elements, head and size of a `ring_core`: its own class so that the
+/// container's destructor can be trivial (detail/destroy_layer.hpp).
+template <typename T, std::size_t Capacity>
+class ring_state : capacity_storage<array_storage<T, Capacity>> {
+  using base = capacity_storage<array_storage<T, Capacity>>;
+  using size_type = std::size_t;
+
+ public:
+  constexpr ring_state() noexcept : head_(0), size_(0) {
+    if (in_constant_evaluation()) {
+      this->zero_storage_for_constant_init();
+    }
+  }
+  ~ring_state() = default;
+  ring_state(const ring_state&) = delete;
+  ring_state& operator=(const ring_state&) = delete;
+  ring_state(ring_state&&) = delete;
+  ring_state& operator=(ring_state&&) = delete;
+
+  void pop_front() noexcept {
+    // Hard, not METL_ASSERT: unchecked, an empty pop would destroy a dead slot
+    // and wrap size_ to SIZE_MAX, and the destructor would then loop ~2^64
+    // times (fixed_vector's pop_back has the same guard).
+    METL_HARDEN(size_ > 0);
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
+    // Unlink first, then destroy: a destructor that calls back into the ring
+    // must see the element gone, not destroy it a second time.
+    T& leaving = storage_at(head_);
+    head_ = advance(head_);
+    --size_;
+    leaving.~T();
+  }
+
+  void clear() noexcept {
+    while (size_ != 0) {
+      pop_front();
+    }
+  }
+
+ protected:
+  using base::storage;
+
+  // The index helpers never use `%`: ARMv6-M has no divide instruction, so
+  // `% Capacity` for a capacity that is not a power of two is a call to
+  // __aeabi_uidivmod on every access (#644). `advance` and `physical_index`
+  // mask when Capacity is a power of two and compare otherwise; `retreat`
+  // always compares. `if constexpr`, not `?:`: a zero-capacity ring must not even
+  // instantiate the arithmetic, or MSVC warns of a possible division by zero
+  // (C4724).
+  static constexpr bool power_of_two_capacity = Capacity != 0 && (Capacity & (Capacity - 1)) == 0;
+
+  // `index` is below Capacity, so `index + 1` is at most Capacity.
+  constexpr size_type advance(size_type index) const noexcept {
+    if constexpr (Capacity == 0) {
+      (void)index;
+      return 0;
+    } else if constexpr (power_of_two_capacity) {
+      return (index + 1) & (Capacity - 1);
+    } else {
+      return index + 1 == Capacity ? 0 : index + 1;
+    }
+  }
+
+  // Through the slot's byte address, not `data() + index`: GCC 14 for Cortex-M
+  // makes the range-for up to 28 B larger with the latter.
+  T& storage_at(size_type index) noexcept {
+    if constexpr (Capacity == 0) {
+      METL_DETAIL_NO_SLOT_IS_REACHED();
+    }
+    return *std::launder(static_cast<T*>(this->storage().slot(index)));
+  }
+  const T& storage_at(size_type index) const noexcept {
+    if constexpr (Capacity == 0) {
+      METL_DETAIL_NO_SLOT_IS_REACHED();
+    }
+    return *std::launder(static_cast<const T*>(this->storage().slot(index)));
+  }
+
+  size_type head_;
+  size_type size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
+};
+
 /// Circular fixed-capacity storage shared by `ring_buffer` and `fixed_deque`.
 ///
 /// Stores up to `Capacity` elements inline; performs NO heap allocation. Not
@@ -162,9 +249,15 @@ template <typename T, std::size_t Capacity>
 // The copy and move operations are the gated ones below, which clang-tidy does not
 // recognize as such (detail/copy_move_gate.hpp).
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
-class ring_core
-    : capacity_storage<array_storage<T, Capacity>, no_implicit_copy_move<ring_core<T, Capacity>>> {
+class ring_core : destroy_layer<ring_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+
+  using state = ring_state<T, Capacity>;
+  using state::advance;
+  using state::head_;
+  using state::power_of_two_capacity;
+  using state::size_;
+  using state::storage_at;
 
  public:
   using value_type = T;
@@ -175,13 +268,10 @@ class ring_core
   /// Constructs an empty core.
   // Constant-initialized at namespace scope since C++20 (see
   // detail/constant_init.hpp); a local one stores nothing to the buffer.
-  constexpr ring_core() noexcept : head_(0), size_(0) {
-    if (in_constant_evaluation()) {
-      this->zero_storage_for_constant_init();
-    }
-  }
+  // Not `= default`: value-initialization would then zero the whole buffer.
+  constexpr ring_core() noexcept {}
 
-  ~ring_core() { clear(); }
+  ~ring_core() = default;
 
   /// Copy-constructs by copying each element of `other` in order.
   // Element-inserting constructors delegate to the empty constructor first.
@@ -403,27 +493,10 @@ class ring_core
   ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
   ///       while a container works on it").
   /// @pre Non-empty; asserts and aborts otherwise.
-  void pop_front() noexcept {
-    // Hard, not METL_ASSERT: unchecked, an empty pop would destroy a dead slot
-    // and wrap size_ to SIZE_MAX, and the destructor would then loop ~2^64
-    // times (fixed_vector's pop_back has the same guard).
-    METL_HARDEN(size_ > 0);
-    METL_DETAIL_REMOVES(*this)
-    METL_DETAIL_RUNS(code, *this, removed)
-    // Unlink first, then destroy: a destructor that calls back into the ring
-    // must see the element gone, not destroy it a second time.
-    T& leaving = storage_at(head_);
-    head_ = advance(head_);
-    --size_;
-    leaving.~T();
-  }
+  void pop_front() noexcept { state::pop_front(); }
 
   /// Removes all elements.
-  void clear() noexcept {
-    while (size_ != 0) {
-      pop_front();
-    }
-  }
+  void clear() noexcept { state::clear(); }
 
  protected:
   // Front insertion and back removal, which fixed_deque makes public. They live
@@ -520,27 +593,6 @@ class ring_core
   }
 
  private:
-  // The index helpers never use `%`: ARMv6-M has no divide instruction, so
-  // `% Capacity` for a capacity that is not a power of two is a call to
-  // __aeabi_uidivmod on every access (#644). `advance` and `physical_index`
-  // mask when Capacity is a power of two and compare otherwise; `retreat`
-  // always compares. `if constexpr`, not `?:`: a zero-capacity ring must not even
-  // instantiate the arithmetic, or MSVC warns of a possible division by zero
-  // (C4724).
-  static constexpr bool power_of_two_capacity = Capacity != 0 && (Capacity & (Capacity - 1)) == 0;
-
-  // `index` is below Capacity, so `index + 1` is at most Capacity.
-  constexpr size_type advance(size_type index) const noexcept {
-    if constexpr (Capacity == 0) {
-      (void)index;
-      return 0;
-    } else if constexpr (power_of_two_capacity) {
-      return (index + 1) & (Capacity - 1);
-    } else {
-      return index + 1 == Capacity ? 0 : index + 1;
-    }
-  }
-
   constexpr size_type retreat(size_type index) const noexcept {
     if constexpr (Capacity == 0) {
       (void)index;
@@ -581,26 +633,9 @@ class ring_core
     // store. With the byte address, push_overwrite took one more instruction.
     return this->storage().data() + index;
   }
-  // Through the slot's byte address, not `data() + index`: GCC 14 for Cortex-M
-  // makes the range-for up to 28 B larger with the latter.
-  T& storage_at(size_type index) noexcept {
-    if constexpr (Capacity == 0) {
-      METL_DETAIL_NO_SLOT_IS_REACHED();
-    }
-    return *std::launder(static_cast<T*>(this->storage().slot(index)));
-  }
-  const T& storage_at(size_type index) const noexcept {
-    if constexpr (Capacity == 0) {
-      METL_DETAIL_NO_SLOT_IS_REACHED();
-    }
-    return *std::launder(static_cast<const T*>(this->storage().slot(index)));
-  }
-
-  size_type head_;
-  size_type size_;
 
  public:
-  METL_DETAIL_IN_USE_MEMBER
+  METL_DETAIL_IN_USE_FROM(state)
 };
 
 }  // namespace detail

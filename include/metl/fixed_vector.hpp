@@ -27,6 +27,7 @@
 #include "metl/detail/capacity_storage.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/in_use.hpp"
 #include "metl/detail/three_way.hpp"
 #include "metl/scope_exit.hpp"
@@ -90,6 +91,134 @@ template <typename It>
 inline constexpr bool is_reverse_iterator_over_pointer_v = is_reverse_iterator_over_pointer<It>::value;
 }  // namespace detail
 
+namespace detail {
+
+// The elements and size of a fixed_vector: its own class so that the vector's
+// destructor can be trivial (detail/destroy_layer.hpp).
+//
+// The elements live in the base's storage (detail/capacity_storage.hpp, empty at
+// Capacity 0): one aligned byte buffer reached as a single T[Capacity] array
+// object, so data() + i is in-array arithmetic (the reasoning is in
+// detail/array_storage.hpp). array_storage::data() goes through a
+// reinterpret_cast, which is never constant-evaluable, so nothing that reaches
+// it is constexpr: a constexpr function that can never be constant-evaluated is
+// ill-formed, no diagnostic required (S3 in tools/check_source_rules.py, #581).
+template <typename T, std::size_t Capacity>
+class vector_state : capacity_storage<array_storage<T, Capacity>> {
+  using base = capacity_storage<array_storage<T, Capacity>>;
+  using size_type = std::size_t;
+
+ public:
+  constexpr vector_state() noexcept : size_(0) {
+    if (in_constant_evaluation()) {
+      this->zero_storage_for_constant_init();
+    } else {
+      asan_poison_tail_();
+    }
+  }
+#if METL_DETAIL_FIXED_VECTOR_ASAN
+  // Unpoison the whole buffer before the storage dies so no stale poison
+  // outlives it (which would false-positive when the memory is reused).
+  ~vector_state() { asan_unpoison_all_(); }
+#else
+  ~vector_state() = default;
+#endif
+  vector_state(const vector_state&) = delete;
+  vector_state& operator=(const vector_state&) = delete;
+  vector_state(vector_state&&) = delete;
+  vector_state& operator=(vector_state&&) = delete;
+
+  void pop_back() noexcept {
+    // Hard: an empty pop would destroy data()[-1] and wrap size_ to SIZE_MAX,
+    // after which the next push writes far out of bounds.
+    METL_HARDEN(size_ > 0);
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
+    const tail_guard guard(*this);
+    // Shrink first, then destroy: a destructor that calls back into this
+    // vector (a handle that unregisters itself) must see the element gone,
+    // not destroy it a second time.
+    --size_;
+    destroy_element(size_);
+  }
+
+  void clear() noexcept {
+    while (size_ > 0) {
+      pop_back();
+    }
+  }
+
+ protected:
+  using base::storage;
+
+#if METL_DETAIL_FIXED_VECTOR_ASAN
+  // How many element destructors of this vector type are running on this
+  // thread. A destructor may re-enter its vector (#190), and a nested removal
+  // would poison the tail -- including the slot whose destructor is still on
+  // the stack, so a destructor that touched its own members after, say,
+  // clear() was reported as a use-after-poison (#321). While any is running,
+  // the tail is left for the outermost operation to poison once it returns.
+  // Shared by every vector of the type, so a nested operation on a sibling
+  // vector also leaves its tail unpoisoned until its next operation: a missed
+  // report at worst, never a false one.
+  static unsigned& asan_destroying() noexcept {
+    static thread_local unsigned depth = 0;
+    return depth;
+  }
+
+  void destroy_element(size_type index) noexcept {
+    ++asan_destroying();
+    storage().data()[index].~T();
+    --asan_destroying();
+  }
+
+  // Poison the unused-capacity tail [size_, Capacity). Rounding in the ASan
+  // interface never poisons into the live range [0, size_), so element access
+  // and iteration never false-positive.
+  void asan_poison_tail_() noexcept {
+    if (asan_destroying() != 0) {
+      return;
+    }
+    if (size_ < Capacity) {
+      ASAN_POISON_MEMORY_REGION(this->storage().slot(size_), (Capacity - size_) * sizeof(T));
+    }
+  }
+  // Expose the whole buffer while a mutating op rearranges elements internally.
+  void asan_unpoison_all_() noexcept {
+    if (Capacity != 0) {
+      ASAN_UNPOISON_MEMORY_REGION(this->storage().slot(0), Capacity * sizeof(T));
+    }
+  }
+#else
+  // No-ops. constexpr so the constexpr default constructor stays constexpr.
+  void destroy_element(size_type index) noexcept { storage().data()[index].~T(); }
+  constexpr void asan_poison_tail_() noexcept {}
+  constexpr void asan_unpoison_all_() noexcept {}
+#endif
+
+  // Exposes the whole buffer to a mutator, and poisons the tail on every way
+  // out of it, a throw included (#841).
+  class tail_guard {
+   public:
+    explicit tail_guard(vector_state& vector) noexcept : vector_(vector) { vector_.asan_unpoison_all_(); }
+    tail_guard(const tail_guard&) = delete;
+    tail_guard& operator=(const tail_guard&) = delete;
+    tail_guard(tail_guard&&) = delete;
+    tail_guard& operator=(tail_guard&&) = delete;
+    ~tail_guard() { vector_.asan_poison_tail_(); }
+
+   private:
+    vector_state& vector_;
+  };
+
+  size_type size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
+};
+
+}  // namespace detail
+
 /// Contiguous sequence container with a compile-time FIXED capacity.
 ///
 /// Stores up to `Capacity` elements inline; performs NO heap allocation.
@@ -118,9 +247,15 @@ template <typename T, std::size_t Capacity>
 // The copy and move operations are the gated ones below, which clang-tidy does not
 // recognize as such (detail/copy_move_gate.hpp).
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
-class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>,
-                                              detail::no_implicit_copy_move<fixed_vector<T, Capacity>>> {
+class fixed_vector
+    : detail::destroy_layer<detail::vector_state<T, Capacity>, std::is_trivially_destructible_v<T>> {
   static_assert(std::is_object_v<T> && !std::is_array_v<T>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
+
+  using state = detail::vector_state<T, Capacity>;
+  using state::asan_unpoison_all_;
+  using state::destroy_element;
+  using state::size_;
+  using typename state::tail_guard;
 
  public:
   using value_type = T;
@@ -138,13 +273,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Constructs an empty vector.
   /// Constant-initialized at namespace scope since C++20 (see
   /// detail/constant_init.hpp); a local one stores nothing to the buffer.
-  constexpr fixed_vector() noexcept : size_(0) {
-    if (detail::in_constant_evaluation()) {
-      this->zero_storage_for_constant_init();
-    } else {
-      asan_poison_tail_();
-    }
-  }
+  // Not `= default`: value-initialization would then zero the whole buffer.
+  constexpr fixed_vector() noexcept {}
 
   // Element-inserting constructors delegate to the empty constructor first.
   // Once it returns the object is fully constructed, so if copying or moving
@@ -187,12 +317,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
   }
 
-  ~fixed_vector() {
-    clear();
-    // Unpoison the whole buffer before the storage dies so no stale poison
-    // outlives it (which would false-positive when the memory is reused).
-    asan_unpoison_all_();
-  }
+  /// Destroys every element; trivial when `T`'s destructor is (#271).
+  ~fixed_vector() = default;
 
   fixed_vector& operator=(
       detail::gated_param<std::is_copy_constructible_v<T>, const fixed_vector&, 2> other) {
@@ -391,26 +517,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
   ///       while a container works on it").
   /// @pre Container is non-empty; asserts and aborts otherwise.
-  void pop_back() noexcept {
-    // Hard: an empty pop would destroy data()[-1] and wrap size_ to SIZE_MAX,
-    // after which the next push writes far out of bounds.
-    METL_HARDEN(size_ > 0);
-    METL_DETAIL_REMOVES(*this)
-    METL_DETAIL_RUNS(code, *this, removed)
-    const tail_guard guard(*this);
-    // Shrink first, then destroy: a destructor that calls back into this
-    // vector (a handle that unregisters itself) must see the element gone,
-    // not destroy it a second time.
-    --size_;
-    destroy_element(size_);
-  }
+  void pop_back() noexcept { state::pop_back(); }
 
   /// Destroys all elements, leaving size() == 0.
-  void clear() noexcept {
-    while (size_ > 0) {
-      pop_back();
-    }
-  }
+  void clear() noexcept { state::clear(); }
 
   /// Inserts a copy of `value` before `pos` if there is room.
   /// @return true on success; false if the container is full (contents unchanged).
@@ -823,78 +933,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
   }
 
-#if METL_DETAIL_FIXED_VECTOR_ASAN
-  // How many element destructors of this vector type are running on this
-  // thread. A destructor may re-enter its vector (#190), and a nested removal
-  // would poison the tail -- including the slot whose destructor is still on
-  // the stack, so a destructor that touched its own members after, say,
-  // clear() was reported as a use-after-poison (#321). While any is running,
-  // the tail is left for the outermost operation to poison once it returns.
-  // Shared by every vector of the type, so a nested operation on a sibling
-  // vector also leaves its tail unpoisoned until its next operation: a missed
-  // report at worst, never a false one.
-  static unsigned& asan_destroying() noexcept {
-    static thread_local unsigned depth = 0;
-    return depth;
-  }
-
-  void destroy_element(size_type index) noexcept {
-    ++asan_destroying();
-    data()[index].~T();
-    --asan_destroying();
-  }
-
-  // Poison the unused-capacity tail [size_, Capacity). Rounding in the ASan
-  // interface never poisons into the live range [0, size_), so element access
-  // and iteration never false-positive.
-  void asan_poison_tail_() noexcept {
-    if (asan_destroying() != 0) {
-      return;
-    }
-    if (size_ < Capacity) {
-      ASAN_POISON_MEMORY_REGION(this->storage().slot(size_), (Capacity - size_) * sizeof(T));
-    }
-  }
-  // Expose the whole buffer while a mutating op rearranges elements internally.
-  void asan_unpoison_all_() noexcept {
-    if (Capacity != 0) {
-      ASAN_UNPOISON_MEMORY_REGION(this->storage().slot(0), Capacity * sizeof(T));
-    }
-  }
-#else
-  // No-ops. constexpr so the constexpr default constructor stays constexpr.
-  void destroy_element(size_type index) noexcept { data()[index].~T(); }
-  constexpr void asan_poison_tail_() noexcept {}
-  constexpr void asan_unpoison_all_() noexcept {}
-#endif
-
-  // Exposes the whole buffer to a mutator, and poisons the tail on every way
-  // out of it, a throw included (#841).
-  class tail_guard {
-   public:
-    explicit tail_guard(fixed_vector& vector) noexcept : vector_(vector) { vector_.asan_unpoison_all_(); }
-    tail_guard(const tail_guard&) = delete;
-    tail_guard& operator=(const tail_guard&) = delete;
-    tail_guard(tail_guard&&) = delete;
-    tail_guard& operator=(tail_guard&&) = delete;
-    ~tail_guard() { vector_.asan_poison_tail_(); }
-
-   private:
-    fixed_vector& vector_;
-  };
-
-  // Elements live in the base's storage (detail/capacity_storage.hpp, empty at
-  // Capacity 0): one aligned byte buffer reached as a single T[Capacity]
-  // array object, so data() + i is in-array arithmetic (the
-  // reasoning is in detail/array_storage.hpp). array_storage::data() goes
-  // through a reinterpret_cast, which is never constant-evaluable, so nothing
-  // that reaches it is constexpr: a constexpr function that can never be
-  // constant-evaluated is ill-formed, no diagnostic required (S3 in
-  // tools/check_source_rules.py, #581).
-  size_type size_;
-
  public:
-  METL_DETAIL_IN_USE_MEMBER
+  METL_DETAIL_IN_USE_FROM(state)
 };
 
 /// Returns true if both vectors have the same size and equal elements.

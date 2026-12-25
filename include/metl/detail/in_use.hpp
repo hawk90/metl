@@ -75,6 +75,10 @@ METL_DETAIL_ABI_END
 #define METL_DETAIL_IN_USE_MEMBER      \
   ::metl::detail::in_use in_use_state; \
   METL_DETAIL_IN_USE_OF(*this)
+// For a container that has them in a private base.
+#define METL_DETAIL_IN_USE_FROM(base) \
+  using base::in_use_state;           \
+  using base::in_use_now;
 // For a container whose elements, and so the state, live in `object`.
 #define METL_DETAIL_IN_USE_OF(object)                         \
   const ::metl::detail::in_use& in_use_now() const noexcept { \
@@ -98,6 +102,7 @@ METL_DETAIL_ABI_END
 #else
 #define METL_DETAIL_IN_USE_MEMBER
 #define METL_DETAIL_IN_USE_OF(object)
+#define METL_DETAIL_IN_USE_FROM(base)
 #define METL_DETAIL_INSERTS(object)
 #define METL_DETAIL_REMOVES(object)
 #define METL_DETAIL_RUNS(name, object, code)
