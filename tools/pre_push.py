@@ -762,6 +762,10 @@ def main():
     mode.add_argument("--quick", action="store_true", help="self-tests and source gates only")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
+    # The builds use every core. At a lower priority whatever else the machine is
+    # doing gets the CPU first; an idle one builds as fast (20.1 s either way).
+    if hasattr(os, "nice"):  # not on Windows
+        os.nice(10)
     python = sys.executable
 
     print("pre-push: the CI checks that can run on this machine")
