@@ -30,8 +30,9 @@
 /// compares two different keys.
 ///
 /// @par Constructors and destructors that use the map
-/// A constructor of the new element must not insert into the map: that aborts,
-/// at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into the map aborts at every hardening level (#839).
 ///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates
@@ -310,8 +311,10 @@ class static_unordered_map
                           0> other)
       : static_unordered_map(
             empty_with{}, other.table_.hash_index.functor(), other.table_.key_equal_size.functor()) {
+    METL_DETAIL_READS(seen, other.table_)
     for (const auto& item : other) {
       emplace(item.key, item.value);
+      METL_DETAIL_READ(seen, other.table_)
     }
   }
 
@@ -336,8 +339,11 @@ class static_unordered_map
       : static_unordered_map(empty_with{},
                              detail::functor_move_source(other.table_.hash_index.functor()),
                              detail::functor_move_source(other.table_.key_equal_size.functor())) {
-    for (auto& item : other) {
-      emplace(item.key, static_cast<T&&>(item.value));
+    {
+      METL_DETAIL_RUNS(code, other.table_, any)
+      for (auto& item : other) {
+        emplace(item.key, static_cast<T&&>(item.value));
+      }
     }
     other.clear();
   }
@@ -358,8 +364,10 @@ class static_unordered_map
     clear();
     table_.hash_index.functor() = other.table_.hash_index.functor();
     table_.key_equal_size.functor() = other.table_.key_equal_size.functor();
+    METL_DETAIL_READS(seen, other.table_)
     for (const auto& item : other) {
       emplace(item.key, item.value);
+      METL_DETAIL_READ(seen, other.table_)
     }
     return *this;
   }
@@ -386,8 +394,11 @@ class static_unordered_map
     table_.hash_index.functor() = detail::functor_move_assign_source(other.table_.hash_index.functor());
     table_.key_equal_size.functor() =
         detail::functor_move_assign_source(other.table_.key_equal_size.functor());
-    for (auto& item : other) {
-      emplace(item.key, static_cast<T&&>(item.value));
+    {
+      METL_DETAIL_RUNS(code, other.table_, any)
+      for (auto& item : other) {
+        emplace(item.key, static_cast<T&&>(item.value));
+      }
     }
     other.clear();
     return *this;
@@ -569,6 +580,8 @@ class static_unordered_map
       const size_type hash = table_.mixed_hash(key);
       size_type index = table_.find_slot(key, hash);
       if (index != npos) {
+        METL_DETAIL_INSERTS(table_)
+        METL_DETAIL_RUNS(code, table_, any)
         table_.slot_value(index)->value = std::forward<V>(value);
         return {iterator(this, index, detail::at_slot), false};
       }
@@ -709,6 +722,10 @@ class static_unordered_map
   // each index still describes its own elements, so an element destructor that
   // looks here, when a throw ends an element early, finds live ones only.
   void swap_contents(static_unordered_map& other, spare_element& spare) noexcept(swap_cannot_throw) {
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_INSERTS(other.table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    METL_DETAIL_RUNS(other_code, other.table_, any)
     for (size_type i = 0; i < slot_count; ++i) {
       if (table_.index().is_live(i) && other.table_.index().is_live(i)) {
         // A const key cannot be swapped, so both elements are relocated. A slot
@@ -744,7 +761,9 @@ class static_unordered_map
   // unused_slot aborts an insert past Capacity before anything is built.
   template <typename K, typename V>
   METL_NODISCARD size_type construct_new(size_type hash, K&& key, V&& value) {
+    METL_DETAIL_INSERTS(table_)
     const size_type slot = table_.index().unused_slot();
+    METL_DETAIL_RUNS(code, table_, any)
     ::new (table_.storage.items[slot].addr())
         value_type{std::forward<K>(key), detail::direct_init<T>(std::forward<V>(value))};
     // A constructor that inserted took this slot too (#839).

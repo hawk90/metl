@@ -16,6 +16,7 @@
 /// Progress guarantee: wait-free, bounded by the number of elements moved.
 #include "metl/config.hpp"
 #include "metl/detail/destroy_except.hpp"
+#include "metl/detail/in_use.hpp"
 
 #include <cstddef>
 #include <new>
@@ -38,10 +39,13 @@ namespace detail {
 ///       on: the elements no longer follow the container's order, so it ends up
 ///       empty, as after a throwing insert.
 /// @pre `index < size`; `[0, size)` hold elements.
-template <typename T, typename Storage>
-void erase_relocating(Storage& storage,
+template <typename T, typename Owner, typename Storage>
+void erase_relocating([[maybe_unused]] Owner& owner,
+                      Storage& storage,
                       std::size_t& size,
                       std::size_t index) noexcept(std::is_nothrow_move_constructible_v<T>) {
+  METL_DETAIL_REMOVES(owner)
+  METL_DETAIL_RUNS(code, owner, any)
   T leaving(static_cast<T&&>(storage.data()[index]));
   storage.data()[index].~T();
   if constexpr (std::is_nothrow_move_constructible_v<T>) {
@@ -63,12 +67,14 @@ void erase_relocating(Storage& storage,
     } catch (...) {
       const std::size_t end = size;
       size = 0;
+      METL_DETAIL_RUNS_NOW(code, removed)
       destroy_except(storage.data(), end, dead);
       throw;
     }
 #endif
   }
   --size;
+  METL_DETAIL_RUNS_NOW(code, removed)
   // `leaving` is destroyed here, with the container already consistent.
   static_cast<void>(leaving);
 }

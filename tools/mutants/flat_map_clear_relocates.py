@@ -7,6 +7,8 @@ MUTANT = {
            "N needless moves, and std::terminate when the move throws.",
     "kills": "ctest:throwing_element",
     "old": """    while (comp_size_.value > 0) {
+      METL_DETAIL_REMOVES(*this)
+      METL_DETAIL_RUNS(code, *this, removed)
       --comp_size_.value;
       data()[comp_size_.value].~value_type();
     }""",

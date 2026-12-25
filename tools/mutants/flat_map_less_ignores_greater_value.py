@@ -6,10 +6,12 @@ MUTANT = {
     "why": "operator< no longer stops at a greater lhs value, so the size "
            "decides instead.",
     "kills": "ctest:flat_map_test",
-    "old": """    if (rhs.begin().operator->()[i].value < lhs.begin().operator->()[i].value) {
+    "old": """    if (greater_value) {
       return false;
-    }""",
-    "new": """    if (rhs.begin().operator->()[i].value < lhs.begin().operator->()[i].value && false) {
+    }
+""",
+    "new": """    if (greater_value && false) {
       return false;
-    }""",
+    }
+""",
 }

@@ -38,6 +38,7 @@
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/erase_relocating.hpp"
 #include "metl/detail/functor_move.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/detail/nothrow_call.hpp"
 #include "metl/detail/transparent.hpp"
 #include "metl/type_traits.hpp"
@@ -67,8 +68,9 @@ METL_DETAIL_ABI_BEGIN
 /// gives.)
 ///
 /// @par Constructors and destructors that use the set
-/// A constructor of the new element must not insert into or erase from the set:
-/// that aborts, at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into or erases from the set aborts at every hardening level (#839).
 ///
 /// `erase`, `erase_if` and `swap` relocate elements, and so does inserting when `Key`
 /// cannot be move-assigned: each is moved to its new slot, then the original is destroyed.
@@ -475,18 +477,17 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   }
 
   /// @brief Remove all elements (destroys each; size becomes 0).
-  /// @note An element's destructor may erase from this container, but must not
-  ///       insert into it: clear() and the destructor destroy each element in
-  ///       place, and an insert would build into the slot being destroyed.
-  ///       `erase` does allow it. For a `Key` that is copied when it is
-  ///       relocated, see "Constructors and destructors that use the
-  ///       set" above.
+  /// @note An element's destructor may erase from this container, but not insert.
+  ///       `erase` allows it too, except for an element that is copied when it is
+  ///       relocated: see "Constructors and destructors that use the set" above.
   void clear() noexcept {
     // From the back, in place, as fixed_vector::pop_back: the last element never
     // needs relocating, so nothing is moved and nothing here can throw. size()
     // drops before each destructor runs, so a destructor that erases its own
     // element from this container finds it already gone.
     while (comp_size_.value > 0) {
+      METL_DETAIL_REMOVES(*this)
+      METL_DETAIL_RUNS(code, *this, removed)
       --comp_size_.value;
       data()[comp_size_.value].~value_type();
     }
@@ -523,6 +524,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // elements, but for slot `dead` when that is below `end`. It is empty before
   // the first destructor runs (detail/destroy_except.hpp).
   void discard(size_type end, size_type dead) noexcept {
+    METL_DETAIL_RUNS(code, *this, removed)
     comp_size_.value = 0;
     detail::destroy_except(data(), end, dead);
   }
@@ -530,6 +532,10 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(flat_set& other) noexcept(swap_cannot_throw) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_INSERTS(other)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     using std::swap;
     swap(comp_size_.functor(), other.comp_size_.functor());
     const size_type common =
@@ -557,9 +563,13 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // as it is built, so a throwing copy leaves the ones before it to the
   // destructor.
   void append_copies_from(const flat_set& other) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_READS(seen, other)
     for (const auto& item : other) {
       ::new (slot_address(comp_size_.value)) value_type(item);
       ++comp_size_.value;
+      METL_DETAIL_READ(seen, other)
     }
   }
   // Leaves `other` empty, also when a move throws part-way: the elements
@@ -585,6 +595,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // Moves every element of `other` (sorted, unique) onto the end of this empty
   // container, in order.
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     for (size_type i = 0; i < other.comp_size_.value; ++i) {
       ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
       ++comp_size_.value;
@@ -620,7 +633,10 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   template <typename A, typename B>
   METL_NODISCARD bool precedes(const A& a, const B& b) const
       noexcept(detail::nothrow_binary_call_v<const Compare, const A&, const B&>) {
-    return static_cast<bool>(comp_size_.functor()(a, b));
+    METL_DETAIL_READS(seen, *this)
+    const bool result = static_cast<bool>(comp_size_.functor()(a, b));
+    METL_DETAIL_READ(seen, *this)
+    return result;
   }
 
   template <typename K>
@@ -680,6 +696,8 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       return false;
     }
 
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const size_type size_before = comp_size_.value;
     value_type entry(std::forward<K>(key));
     // As in flat_map: a constructor that inserted or erased made `index` and
@@ -787,7 +805,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
     // By value at Capacity 0, where the storage takes no room.
     auto&& storage = this->storage();
-    detail::erase_relocating<value_type>(storage, comp_size_.value, index);
+    detail::erase_relocating<value_type>(*this, storage, comp_size_.value, index);
   }
 
   // The entries live in the capacity_storage base: one aligned byte buffer
@@ -800,6 +818,9 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // The comparator shares a member with the size, so an empty one takes no
   // room (detail/ebo_pair.hpp, #318).
   detail::ebo_pair<Compare, size_type> comp_size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
 };
 
 /// @brief Swaps the contents of two flat_sets of the same type, capacity and comparator.
@@ -831,7 +852,9 @@ METL_NODISCARD bool operator==(const flat_set<Key, N1, Compare>& lhs, const flat
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs.begin().operator->()[i] == rhs.begin().operator->()[i])) {
+    const bool same = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i] == rhs.begin().operator->()[i]));
+    if (!same) {
       return false;
     }
   }
@@ -849,10 +872,14 @@ template <typename Key, std::size_t N1, std::size_t N2, typename Compare>
 METL_NODISCARD bool operator<(const flat_set<Key, N1, Compare>& lhs, const flat_set<Key, N2, Compare>& rhs) {
   const std::size_t common = lhs.size() < rhs.size() ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < common; ++i) {
-    if (lhs.begin().operator->()[i] < rhs.begin().operator->()[i]) {
+    const bool less = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, lhs.begin().operator->()[i] < rhs.begin().operator->()[i]));
+    if (less) {
       return true;
     }
-    if (rhs.begin().operator->()[i] < lhs.begin().operator->()[i]) {
+    const bool greater = static_cast<bool>(
+        METL_DETAIL_COMPARES(lhs, rhs, rhs.begin().operator->()[i] < lhs.begin().operator->()[i]));
+    if (greater) {
       return false;
     }
   }

@@ -27,6 +27,7 @@
 #include "metl/detail/capacity_storage.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/detail/three_way.hpp"
 #include "metl/scope_exit.hpp"
 #include "metl/span.hpp"
@@ -154,8 +155,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor)
   fixed_vector(detail::gated_param<std::is_copy_constructible_v<T>, const fixed_vector&, 0> other)
       : fixed_vector() {
+    METL_DETAIL_READS(seen, other)
     for (const auto& value : other) {
       emplace_back(value);
+      METL_DETAIL_READ(seen, other)
     }
   }
 
@@ -166,8 +169,11 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   fixed_vector(detail::gated_param<std::is_move_constructible_v<T>, fixed_vector&&, 1> other) noexcept(
       std::is_nothrow_move_constructible_v<T>)
       : fixed_vector() {
-    for (auto& value : other) {
-      emplace_back(static_cast<T&&>(value));
+    {
+      METL_DETAIL_RUNS(code, other, any)
+      for (auto& value : other) {
+        emplace_back(static_cast<T&&>(value));
+      }
     }
     other.clear();
   }
@@ -195,8 +201,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
 
     clear();
+    METL_DETAIL_READS(seen, other)
     for (const auto& value : other) {
       emplace_back(value);
+      METL_DETAIL_READ(seen, other)
     }
 
     return *this;
@@ -212,8 +220,11 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
 
     clear();
-    for (auto& value : other) {
-      emplace_back(static_cast<T&&>(value));
+    {
+      METL_DETAIL_RUNS(code, other, any)
+      for (auto& value : other) {
+        emplace_back(static_cast<T&&>(value));
+      }
     }
     other.clear();
 
@@ -319,14 +330,16 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
 
   /// Constructs an element in place at the back if there is room.
   /// @return true on success; false if the container is full (no assert).
-  /// @note An element constructor may insert into this container, or throw,
-  ///       but not both: inserting and then throwing stops at `METL_HARDEN` (#638).
+  /// @note `T`'s constructor must not use this container (docs/CHOOSING.md, "What
+  ///       an element may do while a container works on it").
   template <typename... Args>
   METL_NODISCARD bool try_emplace_back(Args&&... args) {
     if (full()) {
       return false;
     }
 
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const tail_guard guard(*this);
     // Claim the slot before T's constructor runs: a constructor that pushes
     // into this vector then gets the next slot instead of this one. Undone if
@@ -375,14 +388,16 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   reference push_back(T&& value) { return emplace_back(static_cast<T&&>(value)); }
 
   /// Removes the last element.
-  /// @note The element leaves the container before its destructor runs, so a
-  ///       destructor that calls back to remove elements sees it gone. It must
-  ///       not insert: the slot being destroyed may be the next one handed out.
+  /// @note The element leaves the container before its destructor runs, which may
+  ///       remove others but not insert (docs/CHOOSING.md, "What an element may do
+  ///       while a container works on it").
   /// @pre Container is non-empty; asserts and aborts otherwise.
   void pop_back() noexcept {
     // Hard: an empty pop would destroy data()[-1] and wrap size_ to SIZE_MAX,
     // after which the next push writes far out of bounds.
     METL_HARDEN(size_ > 0);
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
     const tail_guard guard(*this);
     // Shrink first, then destroy: a destructor that calls back into this
     // vector (a handle that unregisters itself) must see the element gone,
@@ -487,6 +502,8 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
     // Build the new value before shifting: `args` may refer to an element of
     // this vector (`v.insert(v.begin(), v[0])`), which the shift moves from.
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const size_type size_before = size_;
     T value(std::forward<Args>(args)...);
     METL_HARDEN(size_ == size_before);
@@ -554,11 +571,14 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   iterator erase(const_iterator pos) noexcept(std::is_nothrow_move_assignable_v<T>) {
     METL_HARDEN(pos >= begin() && pos < end());
     const size_type index = static_cast<size_type>(pos - begin());
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const tail_guard guard(*this);
     for (size_type i = index; i + 1 < size_; ++i) {
       data()[i] = static_cast<T&&>(data()[i + 1]);
     }
     --size_;  // shrink first, as in pop_back
+    METL_DETAIL_RUNS_NOW(code, removed)
     destroy_element(size_);
     return position_after_erase(index);
   }
@@ -575,12 +595,15 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     if (erase_count == 0) {
       return begin() + first_index;
     }
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, any)
     const tail_guard guard(*this);
     for (size_type i = last_index; i < size_; ++i) {
       data()[i - erase_count] = static_cast<T&&>(data()[i]);
     }
     const size_type old_size = size_;
     size_ -= erase_count;  // shrink first, as in pop_back
+    METL_DETAIL_RUNS_NOW(code, removed)
     for (size_type i = size_; i < old_size; ++i) {
       destroy_element(i);
     }
@@ -704,6 +727,10 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
     }
     // Both buffers are written past their current sizes below, so expose the
     // full capacity of each for the duration of the swap.
+    METL_DETAIL_INSERTS(*this)
+    METL_DETAIL_INSERTS(other)
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     const tail_guard guard(*this);
     const tail_guard other_guard(other);
     using std::swap;
@@ -743,6 +770,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   // keeps its elements in an order a throw has just broken (fixed_priority_queue):
   // clear() would show the broken rest to each destructor.
   void discard_elements() noexcept {
+    METL_DETAIL_RUNS(code, *this, removed)
     const tail_guard guard(*this);
     size_type left = size_;
     size_ = 0;
@@ -866,6 +894,9 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   // constant-evaluated is ill-formed, no diagnostic required (S3 in
   // tools/check_source_rules.py, #581).
   size_type size_;
+
+ public:
+  METL_DETAIL_IN_USE_MEMBER
 };
 
 /// Returns true if both vectors have the same size and equal elements.
@@ -875,7 +906,8 @@ inline bool operator==(const fixed_vector<T, N1>& lhs, const fixed_vector<T, N2>
     return false;
   }
   for (std::size_t i = 0; i < lhs.size(); ++i) {
-    if (!(lhs[i] == rhs[i])) {
+    const bool same = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] == rhs[i]));
+    if (!same) {
       return false;
     }
   }
@@ -897,7 +929,7 @@ inline detail::synth_three_way_result<T> operator<=>(const fixed_vector<T, N1>& 
                                                         const fixed_vector<T, N2>& rhs) {
   const std::size_t n = (lhs.size() < rhs.size()) ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < n; ++i) {
-    if (const auto order = detail::synth_three_way(lhs[i], rhs[i]); std::is_neq(order)) {
+    if (const auto order = METL_DETAIL_COMPARES(lhs, rhs, detail::synth_three_way(lhs[i], rhs[i])); std::is_neq(order)) {
       return order;
     }
   }
@@ -911,10 +943,12 @@ template <typename T, std::size_t N1, std::size_t N2>
 inline bool operator<(const fixed_vector<T, N1>& lhs, const fixed_vector<T, N2>& rhs) {
   const std::size_t n = (lhs.size() < rhs.size()) ? lhs.size() : rhs.size();
   for (std::size_t i = 0; i < n; ++i) {
-    if (lhs[i] < rhs[i]) {
+    const bool less = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, lhs[i] < rhs[i]));
+    if (less) {
       return true;
     }
-    if (rhs[i] < lhs[i]) {
+    const bool greater = static_cast<bool>(METL_DETAIL_COMPARES(lhs, rhs, rhs[i] < lhs[i]));
+    if (greater) {
       return false;
     }
   }
@@ -953,12 +987,16 @@ typename fixed_vector<T, N>::size_type erase_if(fixed_vector<T, N>& v, Pred pred
   using size_type = typename fixed_vector<T, N>::size_type;
   size_type write = 0;
   const size_type old_size = v.size();
-  for (size_type read = 0; read < old_size; ++read) {
-    if (!pred(v[read])) {
-      if (write != read) {
-        v[write] = static_cast<T&&>(v[read]);
+  {
+    METL_DETAIL_REMOVES(v)
+    METL_DETAIL_RUNS(code, v, any)
+    for (size_type read = 0; read < old_size; ++read) {
+      if (!pred(v[read])) {
+        if (write != read) {
+          v[write] = static_cast<T&&>(v[read]);
+        }
+        ++write;
       }
-      ++write;
     }
   }
   const size_type removed = old_size - write;

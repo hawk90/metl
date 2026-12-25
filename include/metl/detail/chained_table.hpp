@@ -13,6 +13,7 @@
 #include "metl/detail/chained_index.hpp"
 #include "metl/detail/constant_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
+#include "metl/detail/in_use.hpp"
 #include "metl/detail/nothrow_call.hpp"
 #include "metl/type_traits.hpp"
 
@@ -98,6 +99,7 @@ class chained_table {
     return held;
   }
   void destroy_slots(const typename chains::live_set& held) noexcept {
+    METL_DETAIL_RUNS(code, *this, removed)
     for (size_type i = held.find_next_set(0); i < slot_count; i = held.find_next_set(i + 1)) {
       slot_value(i)->~Value();
     }
@@ -109,6 +111,8 @@ class chained_table {
   // ends an element early and its destructor looks here, it finds live ones only.
   template <bool Nothrow>
   void swap_rest(chained_table& other) noexcept(Nothrow) {
+    METL_DETAIL_RUNS(code, *this, any)
+    METL_DETAIL_RUNS(other_code, other, any)
     using std::swap;
     for (size_type i = 0; i < slot_count; ++i) {
       const bool mine = index().is_live(i);
@@ -133,7 +137,10 @@ class chained_table {
   // of strided keys would put them all in a few buckets.
   template <typename K>
   size_type mixed_hash(const K& key) const noexcept(lookup_cannot_throw<K>) {
-    return hash_mix(hash_key(hash_index.functor(), key));
+    METL_DETAIL_READS(seen, *this)
+    const size_type result = hash_mix(hash_key(hash_index.functor(), key));
+    METL_DETAIL_READ(seen, *this)
+    return result;
   }
 
   // Whether the element in a slot has this key. Not a lambda: MSVC 19.29 does not
@@ -144,7 +151,11 @@ class chained_table {
     const K* key;
 
     METL_NODISCARD bool operator()(size_type slot) const noexcept(lookup_cannot_throw<K>) {
-      return table->key_equal_size.functor()(KeyOf{}(table->slot_value(slot)), *key);
+      METL_DETAIL_READS(seen, *table)
+      const bool result =
+          static_cast<bool>(table->key_equal_size.functor()(KeyOf{}(table->slot_value(slot)), *key));
+      METL_DETAIL_READ(seen, *table)
+      return result;
     }
   };
 
@@ -184,6 +195,8 @@ class chained_table {
   // that erases from this container sees it gone. It must not insert: the slot
   // being destroyed is the next one handed out.
   void destroy_at(link* at) noexcept {
+    METL_DETAIL_REMOVES(*this)
+    METL_DETAIL_RUNS(code, *this, removed)
     const size_type slot = index().detach(at);
     --key_equal_size.value;
     slot_value(slot)->~Value();
@@ -196,6 +209,7 @@ class chained_table {
   // without room.
   ebo_pair<KeyEqual, size_type> key_equal_size;
   ebo_pair<Hash, chains> hash_index;
+  METL_DETAIL_IN_USE_MEMBER
 };
 
 }  // namespace detail

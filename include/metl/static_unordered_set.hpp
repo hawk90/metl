@@ -30,8 +30,9 @@
 /// compares two different keys.
 ///
 /// @par Constructors and destructors that use the set
-/// A constructor of the new element must not insert into the set: that aborts,
-/// at every hardening level (#839).
+/// The rule for every container is in docs/CHOOSING.md, "What an element may do
+/// while a container works on it". A constructor of the new element that inserts
+/// into the set aborts at every hardening level (#839).
 ///
 /// `erase`, `erase_if` and `clear` take an element out before its destructor runs,
 /// so there a destructor may look up and erase, but not insert. `swap` relocates
@@ -234,8 +235,10 @@ class static_unordered_set
                           0> other)
       : static_unordered_set(
             empty_with{}, other.table_.hash_index.functor(), other.table_.key_equal_size.functor()) {
+    METL_DETAIL_READS(seen, other.table_)
     for (const auto& item : other) {
       emplace(item);
+      METL_DETAIL_READ(seen, other.table_)
     }
   }
 
@@ -280,8 +283,10 @@ class static_unordered_set
     clear();
     table_.hash_index.functor() = other.table_.hash_index.functor();
     table_.key_equal_size.functor() = other.table_.key_equal_size.functor();
+    METL_DETAIL_READS(seen, other.table_)
     for (const auto& item : other) {
       emplace(item);
+      METL_DETAIL_READ(seen, other.table_)
     }
     return *this;
   }
@@ -502,6 +507,7 @@ class static_unordered_set
   // under /W4). The callers' noexcept-specifiers cover what emplace may throw.
   void insert_elements_of(static_unordered_set& other) {
     if constexpr (Capacity != 0) {
+      METL_DETAIL_RUNS(code, other.table_, any)
       for (size_type i = other.table_.index().live().find_next_set(0); i < slot_count;
            i = other.table_.index().live().find_next_set(i + 1)) {
         emplace(static_cast<Key&&>(*other.table_.slot_value(i)));
@@ -537,6 +543,10 @@ class static_unordered_set
   // temporary, say) and its destructor looks here, it finds live ones only.
   void swap_contents(static_unordered_set& other) noexcept(swap_cannot_throw) {
     using std::swap;
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_INSERTS(other.table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    METL_DETAIL_RUNS(other_code, other.table_, any)
     for (size_type i = 0; i < slot_count; ++i) {
       if (table_.index().is_live(i) && other.table_.index().is_live(i)) {
         swap(*table_.slot_value(i), *other.table_.slot_value(i));
@@ -558,7 +568,9 @@ class static_unordered_set
   // unused_slot aborts an insert past Capacity before anything is built.
   template <typename K>
   METL_NODISCARD size_type construct_new(size_type hash, K&& key) {
+    METL_DETAIL_INSERTS(table_)
     const size_type slot = table_.index().unused_slot();
+    METL_DETAIL_RUNS(code, table_, any)
     ::new (table_.storage.items[slot].addr()) value_type(std::forward<K>(key));
     // A constructor that inserted took this slot too (#839).
     if constexpr (!std::is_trivially_constructible_v<value_type, K&&>) {
