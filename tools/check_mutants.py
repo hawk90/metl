@@ -347,6 +347,17 @@ def ctest_targets(build_dir, regex):
     return sorted(targets) or None
 
 
+def judging_targets(build_dir, mutants):
+    """The targets of every ctest: gate of `mutants`, or None to build them all."""
+    targets = set()
+    for spec in {m["kills"] for m in mutants if m["kills"].startswith("ctest:")}:
+        found = ctest_targets(build_dir, spec.partition(":")[2])
+        if found is None:
+            return None
+        targets.update(found)
+    return sorted(targets)
+
+
 def run_ctest(build_dir, regex):
     """Runs the tests `regex` selects. Selecting none is an error, not a pass:
     a regex that matches nothing would otherwise read as a gate that did not
@@ -433,7 +444,7 @@ def baselines_pass(mutants, build_dir, say):
     -- would report every mutant it names as killed."""
     specs = sorted({m["kills"] for m in mutants})
     if any(spec.startswith("ctest:") for spec in specs):
-        built = cmake_build(build_dir)
+        built = cmake_build(build_dir, judging_targets(build_dir, mutants))
         if built.returncode != 0:
             say(f"the unmutated tree does not build in {build_dir}: {first_error(built)}", error=True)
             return False
@@ -504,7 +515,7 @@ def check(mutants, build_dir, quiet=False):
     # Observed: 2 phantom failures out of 90 after a clean, all-killed run.
     rebuilds = []
     if any(m["kills"].startswith("ctest:") for m in mutants):
-        rebuilds.append((build_dir, cmake_build(build_dir)))
+        rebuilds.append((build_dir, cmake_build(build_dir, judging_targets(build_dir, mutants))))
     for target in sorted({m["kills"].partition(":")[2] for m in mutants if m["kills"].startswith("tsan:")}):
         rebuilds.append((f"{tsan_build_dir(build_dir)} ({target})", build_tsan_target(build_dir, target)))
     for where, rebuilt in rebuilds:
@@ -659,9 +670,8 @@ def self_test():
                         failures.append(f"{label} gave the wrong verdict (wanted exit {want})")
                     if fake.read_text() != "int marker = 1;\n":
                         failures.append(f"the fixture was not restored after {label}")
-                    # Everything before and after, for a tree that is whole; the
-                    # judging test alone in between.
-                    if builds != [None, ["fixture"], None]:
+                    # Only the judging test, before, on the mutant and after.
+                    if builds != [["fixture"]] * 3:
                         failures.append(f"{label} built {builds}")
             finally:
                 globals()["cmake_build"], globals()["run_ctest"] = original_build, original_ctest
