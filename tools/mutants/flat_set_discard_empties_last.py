@@ -6,10 +6,10 @@ MUTANT = {
     "why": "A container that destroys its elements before it reports itself empty lets a "
            "destructor that erases its own element destroy it a second time.",
     "kills": "ctest:invariant_sweep",
-    "old": """    comp_size_.value = 0;
+    "old": """    table_.comp_size.value = 0;
     detail::destroy_except(data(), end, dead);
 """,
     "new": """    detail::destroy_except(data(), end, dead);
-    comp_size_.value = 0;
+    table_.comp_size.value = 0;
 """,
 }

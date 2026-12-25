@@ -6,11 +6,11 @@ MUTANT = {
     "why": "positional access returns the NEXT element.",
     "kills": "ctest:replay_fuzz_flat_set",
     "old": """  METL_NODISCARD const_reference nth(size_type index) const noexcept {
-    METL_ASSERT(index < comp_size_.value);
+    METL_ASSERT(index < table_.comp_size.value);
     return data()[index];
   }""",
     "new": """  METL_NODISCARD const_reference nth(size_type index) const noexcept {
-    METL_ASSERT(index < comp_size_.value);
-    return data()[index + 1 < comp_size_.value ? index + 1 : index];
+    METL_ASSERT(index < table_.comp_size.value);
+    return data()[index + 1 < table_.comp_size.value ? index + 1 : index];
   }""",
 }

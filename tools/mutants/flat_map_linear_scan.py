@@ -7,7 +7,7 @@ MUTANT = {
            "same sizes -- only the comparison count moves.",
     "kills": "ctest:operation_count",
     "old": """    size_type first = 0;
-    size_type count = comp_size_.value;
+    size_type count = table_.comp_size.value;
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
@@ -24,7 +24,7 @@ MUTANT = {
   template <typename K>
   size_type upper_bound_index""",
     "new": """    size_type first = 0;
-    while (first < comp_size_.value && precedes(data()[first].key, key)) {
+    while (first < table_.comp_size.value && precedes(data()[first].key, key)) {
       ++first;
     }
     return first;

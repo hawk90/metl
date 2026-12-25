@@ -7,8 +7,8 @@ MUTANT = {
            "stay alongside the copied ones.",
     "kills": "ctest:conformance_copy",
     "old": """    clear();
-    comp_size_.functor() = other.comp_size_.functor();
+    table_.comp_size.functor() = other.table_.comp_size.functor();
     append_copies_from(other);""",
-    "new": """    comp_size_.functor() = other.comp_size_.functor();
+    "new": """    table_.comp_size.functor() = other.table_.comp_size.functor();
     append_copies_from(other);""",
 }
