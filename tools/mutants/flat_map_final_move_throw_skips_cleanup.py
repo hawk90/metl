@@ -7,7 +7,7 @@ MUTANT = {
            "size_: the destructor destroys it and leaks the last element.",
     "kills": "ctest:throwing_element",
     "old": """    } catch (...) {
-      discard(comp_size_.value + 1, index);
+      discard(table_.comp_size.value + 1, index);
       throw;
     }""",
     "new": """    } catch (...) {

@@ -139,10 +139,10 @@ import tempfile
 # count-trailing-zeros instruction) and Thumb-1 code is less dense. The current
 # values come from the unordered containers' chained index (#699).
 BUDGETS = {
-    "cortex-m0": 4300,
-    "cortex-m3": 4220,
-    "cortex-m4": 4224,
-    "cortex-m7": 4228,
+    "cortex-m0": 4136,
+    "cortex-m3": 4044,
+    "cortex-m4": 4044,
+    "cortex-m7": 4056,
 }
 
 # No tolerance on any of the three sizes (#587). The toolchain does not move them
@@ -159,10 +159,10 @@ TOLERANCE_BYTES = 0
 # selection the way `.text` does. Much of it is the file names and expression
 # text that the METL_HARDEN checks store.
 RODATA_BUDGETS = {
-    "cortex-m0": 636,
-    "cortex-m3": 636,
-    "cortex-m4": 636,
-    "cortex-m7": 636,
+    "cortex-m0": 624,
+    "cortex-m3": 624,
+    "cortex-m4": 624,
+    "cortex-m7": 624,
 }
 RODATA_TOLERANCE_BYTES = 0
 

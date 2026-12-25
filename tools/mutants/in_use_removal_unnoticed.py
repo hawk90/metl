@@ -5,7 +5,9 @@ MUTANT = {
     "file": "include/metl/detail/in_use.hpp",
     "why": """Element code other than a removed element's destructor removes from the container running it and nothing stops it (#843).""",
     "kills": "ctest:element_code",
-    "old": """    METL_HARDEN(running != element_code::any);
+    "old": """  void removes() noexcept {
+    METL_HARDEN(running != element_code::any);
 """,
-    "new": """""",
+    "new": """  void removes() noexcept {
+""",
 }

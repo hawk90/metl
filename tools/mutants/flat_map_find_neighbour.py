@@ -8,12 +8,12 @@ MUTANT = {
     "kills": "ctest:flat_map|recoverable_api|associative_find",
     "old": """  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
+    if (index < table_.comp_size.value && !precedes(key, data()[index].key)) {
       return iterator_at(index);
     }""",
     "new": """  METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index].key)) {
-      return iterator_at(index + 1 < comp_size_.value ? index + 1 : index);
+    if (index < table_.comp_size.value && !precedes(key, data()[index].key)) {
+      return iterator_at(index + 1 < table_.comp_size.value ? index + 1 : index);
     }""",
 }

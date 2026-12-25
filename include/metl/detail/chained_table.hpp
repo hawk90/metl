@@ -28,7 +28,7 @@ namespace detail {
 
 /// @tparam KeyOf Gives the key of a `Value`: a stateless `const Key& (const Value*) noexcept`.
 ///
-/// Its destructor destroys no element: the owner's calls `clear()`.
+/// Its destructor destroys no element: `destroy_layer` calls `clear()`.
 template <typename Value,
           typename Key,
           std::size_t Capacity,

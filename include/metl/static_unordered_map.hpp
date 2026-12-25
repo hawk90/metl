@@ -82,6 +82,7 @@
 #include "metl/detail/chained_index.hpp"
 #include "metl/detail/chained_table.hpp"
 #include "metl/detail/copy_move_gate.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/direct_init.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/functor_move.hpp"
@@ -160,7 +161,9 @@ class static_unordered_map
   struct key_of {
     const Key& operator()(const value_type* item) const noexcept { return item->key; }
   };
-  using table = detail::chained_table<value_type, Key, Capacity, Hash, KeyEqual, key_of>;
+  using table =
+      detail::destroy_layer<detail::chained_table<value_type, Key, Capacity, Hash, KeyEqual, key_of>,
+                            std::is_trivially_destructible_v<value_type>>;
   using chains = typename table::chains;
   static constexpr size_type npos = chains::npos;
   static constexpr size_type slot_count = chains::slot_count;
@@ -348,8 +351,8 @@ class static_unordered_map
     other.clear();
   }
 
-  /// @brief Destroy all contained elements.
-  ~static_unordered_map() { clear(); }
+  /// @brief Destroy all contained elements; trivial when their destructor is (#271).
+  ~static_unordered_map() = default;
 
   /// @brief Copy-assign from @p other (self-assignment safe).
   static_unordered_map& operator=(

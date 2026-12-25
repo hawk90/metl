@@ -174,7 +174,7 @@ if(METL_BUILD_TESTS)
     containers/static_unordered_map_emplace containers/lookup_table
     containers/recoverable_api containers/fixed_priority_queue containers/sequence_queries
     containers/operation_count containers/alias_insert containers/unordered_erase_iteration
-    containers/throwing_element containers/invariant_sweep containers/sequence_sweep containers/array_storage containers/self_range containers/sequence_reentrancy containers/constructor_reentry containers/element_code
+    containers/throwing_element containers/invariant_sweep containers/sequence_sweep containers/array_storage containers/self_range containers/sequence_reentrancy containers/constructor_reentry containers/element_code containers/container_destructor
     containers/recoverable_unchanged
     containers/contract_edges containers/associative_erase_iterator containers/container_edges
     containers/associative_find containers/associative_erase_key

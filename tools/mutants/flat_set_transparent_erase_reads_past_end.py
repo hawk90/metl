@@ -8,7 +8,7 @@ MUTANT = {
     "kills": "ctest:flat_set_test",
     "old": """  bool erase(const K& key) noexcept(compare_cannot_throw<K> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
-    if (index >= comp_size_.value || precedes(key, data()[index])) {
+    if (index >= table_.comp_size.value || precedes(key, data()[index])) {
       return false;
     }""",
     "new": """  bool erase(const K& key) noexcept(compare_cannot_throw<K> && relocate_cannot_throw) {

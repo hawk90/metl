@@ -35,11 +35,13 @@
 #include "metl/detail/contiguous_iterator.hpp"
 #include "metl/detail/copy_move_gate.hpp"
 #include "metl/detail/destroy_except.hpp"
+#include "metl/detail/destroy_layer.hpp"
 #include "metl/detail/ebo_pair.hpp"
 #include "metl/detail/erase_relocating.hpp"
 #include "metl/detail/functor_move.hpp"
 #include "metl/detail/in_use.hpp"
 #include "metl/detail/nothrow_call.hpp"
+#include "metl/detail/sorted_table.hpp"
 #include "metl/detail/transparent.hpp"
 #include "metl/type_traits.hpp"
 
@@ -96,8 +98,7 @@ template <typename Key, std::size_t Capacity, typename Compare = std::less<Key>>
 // The copy and move operations are the gated ones below, which clang-tidy does not
 // recognize as such (detail/copy_move_gate.hpp).
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
-class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
-                                          detail::no_implicit_copy_move<flat_set<Key, Capacity, Compare>>> {
+class flat_set : detail::no_implicit_copy_move<flat_set<Key, Capacity, Compare>> {
   static_assert(std::is_object_v<Key> && !std::is_array_v<Key>, METL_DETAIL_OBJECT_TYPE_MESSAGE);
 
  public:
@@ -136,13 +137,11 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// Constant-initialized at namespace scope since C++20 (see
   /// detail/constant_init.hpp); a local one stores nothing to the buffer.
   constexpr flat_set() noexcept(std::is_nothrow_default_constructible_v<Compare>)
-      : comp_size_(detail::value_initialized_functor_t{}, size_type{0}) {
-    this->zero_storage_for_constant_init();
-  }
+      : table_(detail::value_initialized_functor_t{}) {}
 
   /// @brief Construct an empty set using the given comparator.
   explicit flat_set(const Compare& comp) noexcept(std::is_nothrow_copy_constructible_v<Compare>)
-      : comp_size_(comp, size_type{0}) {}
+      : table_(comp) {}
 
   /// @brief Copy-construct, copying every element from @p other.
   // Element-inserting constructors delegate to the empty constructor first.
@@ -155,7 +154,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       detail::gated_param<std::is_copy_constructible_v<value_type> && std::is_copy_constructible_v<Compare>,
                           const flat_set&,
                           0> other)
-      : flat_set(other.comp_size_.functor()) {
+      : flat_set(other.table_.comp_size.functor()) {
     append_copies_from(other);
   }
 
@@ -174,15 +173,15 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                                flat_set&&,
                                1> other) noexcept(std::is_nothrow_move_constructible_v<value_type> &&
                                                   detail::functor_nothrow_move_constructible_v<Compare>)
-      : flat_set(adopt_compare{}, detail::functor_move_source(other.comp_size_.functor())) {
+      : flat_set(adopt_compare{}, detail::functor_move_source(other.table_.comp_size.functor())) {
     // `other` is already sorted and unique, so its elements are appended in
     // order: no comparison runs, which is what makes the noexcept above true
     // for a comparator that can throw.
     take_elements_from(other);
   }
 
-  /// @brief Destroy all contained elements.
-  ~flat_set() { clear(); }
+  /// @brief Destroy all contained elements; trivial when their destructor is (#271).
+  ~flat_set() = default;
 
   /// @brief Copy-assign from @p other (self-assignment safe).
   flat_set& operator=(
@@ -194,7 +193,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     }
 
     clear();
-    comp_size_.functor() = other.comp_size_.functor();
+    table_.comp_size.functor() = other.table_.comp_size.functor();
     append_copies_from(other);
     return *this;
   }
@@ -214,7 +213,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     }
 
     clear();
-    comp_size_.functor() = detail::functor_move_assign_source(other.comp_size_.functor());
+    table_.comp_size.functor() = detail::functor_move_assign_source(other.table_.comp_size.functor());
     take_elements_from(other);
     return *this;
   }
@@ -225,27 +224,31 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   METL_NODISCARD const_iterator cbegin() const noexcept { return const_iterator(data()); }
 
   /// @brief Iterator one past the last element.
-  METL_NODISCARD iterator end() noexcept { return iterator(data() + comp_size_.value); }
-  METL_NODISCARD const_iterator end() const noexcept { return const_iterator(data() + comp_size_.value); }
-  METL_NODISCARD const_iterator cend() const noexcept { return const_iterator(data() + comp_size_.value); }
+  METL_NODISCARD iterator end() noexcept { return iterator(data() + table_.comp_size.value); }
+  METL_NODISCARD const_iterator end() const noexcept {
+    return const_iterator(data() + table_.comp_size.value);
+  }
+  METL_NODISCARD const_iterator cend() const noexcept {
+    return const_iterator(data() + table_.comp_size.value);
+  }
 
   /// @brief True if the set holds no elements.
-  METL_NODISCARD bool empty() const noexcept { return comp_size_.value == 0; }
+  METL_NODISCARD bool empty() const noexcept { return table_.comp_size.value == 0; }
   /// @brief True if the set has reached its fixed capacity.
-  METL_NODISCARD bool full() const noexcept { return comp_size_.value == Capacity; }
+  METL_NODISCARD bool full() const noexcept { return table_.comp_size.value == Capacity; }
   /// @brief Current number of elements.
-  METL_NODISCARD size_type size() const noexcept { return comp_size_.value; }
+  METL_NODISCARD size_type size() const noexcept { return table_.comp_size.value; }
   /// @brief Fixed maximum number of elements (the compile-time @c Capacity).
   METL_NODISCARD size_type capacity() const noexcept { return Capacity; }
 
   /// @brief Copy of the key comparator.
   METL_NODISCARD Compare key_comp() const noexcept(std::is_nothrow_copy_constructible_v<Compare>) {
-    return comp_size_.functor();
+    return table_.comp_size.functor();
   }
 
   /// @brief Copy of the value comparator (same as the key comparator for a set).
   METL_NODISCARD Compare value_comp() const noexcept(std::is_nothrow_copy_constructible_v<Compare>) {
-    return comp_size_.functor();
+    return table_.comp_size.functor();
   }
 
   /// @brief Explicit positional accessor: the element at 0-based @p index in sorted order.
@@ -253,7 +256,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   ///       subscript cannot be mistaken for a key lookup.
   /// @pre @p index < size(); a violation asserts.
   METL_NODISCARD const_reference nth(size_type index) const noexcept {
-    METL_ASSERT(index < comp_size_.value);
+    METL_ASSERT(index < table_.comp_size.value);
     return data()[index];
   }
 
@@ -295,13 +298,13 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @brief True if the given key is present.
   METL_NODISCARD bool contains(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    return index < comp_size_.value && !precedes(key, data()[index]);
+    return index < table_.comp_size.value && !precedes(key, data()[index]);
   }
 
   /// @brief Iterator to the element equal to @p key, or end().
   METL_NODISCARD iterator find(const key_type& key) noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index])) {
+    if (index < table_.comp_size.value && !precedes(key, data()[index])) {
       return iterator_at(index);
     }
     return end();
@@ -309,7 +312,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
 
   METL_NODISCARD const_iterator find(const key_type& key) const noexcept(compare_cannot_throw<key_type>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index])) {
+    if (index < table_.comp_size.value && !precedes(key, data()[index])) {
       return iterator_at(index);
     }
     return end();
@@ -368,7 +371,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD bool contains(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    return index < comp_size_.value && !precedes(key, data()[index]);
+    return index < table_.comp_size.value && !precedes(key, data()[index]);
   }
 
   template <typename K,
@@ -376,7 +379,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD iterator find(const K& key) noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index])) {
+    if (index < table_.comp_size.value && !precedes(key, data()[index])) {
       return iterator_at(index);
     }
     return end();
@@ -387,7 +390,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                                         !std::is_same_v<std::decay_t<K>, key_type>>>
   METL_NODISCARD const_iterator find(const K& key) const noexcept(compare_cannot_throw<K>) {
     const size_type index = lower_bound_index(key);
-    if (index < comp_size_.value && !precedes(key, data()[index])) {
+    if (index < table_.comp_size.value && !precedes(key, data()[index])) {
       return iterator_at(index);
     }
     return end();
@@ -404,7 +407,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
                                           std::is_convertible_v<const K&, const_iterator>)>>
   bool erase(const K& key) noexcept(compare_cannot_throw<K> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
-    if (index >= comp_size_.value || precedes(key, data()[index])) {
+    if (index >= table_.comp_size.value || precedes(key, data()[index])) {
       return false;
     }
 
@@ -428,7 +431,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       return try_emplace(static_cast<key_type&&>(converted));
     } else {
       const size_type index = lower_bound_index(key);
-      if (index < comp_size_.value && !precedes(key, data()[index])) {
+      if (index < table_.comp_size.value && !precedes(key, data()[index])) {
         return {iterator_at(index), false};
       }
       if (!try_insert_at(index, std::forward<K>(key))) {
@@ -456,7 +459,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   ///       several calls, add to an integer: `auto` deduces `bool` here.
   bool erase(const key_type& key) noexcept(compare_cannot_throw<key_type> && relocate_cannot_throw) {
     const size_type index = lower_bound_index(key);
-    if (index >= comp_size_.value || precedes(key, data()[index])) {
+    if (index >= table_.comp_size.value || precedes(key, data()[index])) {
       return false;
     }
 
@@ -480,18 +483,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   /// @note An element's destructor may erase from this container, but not insert.
   ///       `erase` allows it too, except for an element that is copied when it is
   ///       relocated: see "Constructors and destructors that use the set" above.
-  void clear() noexcept {
-    // From the back, in place, as fixed_vector::pop_back: the last element never
-    // needs relocating, so nothing is moved and nothing here can throw. size()
-    // drops before each destructor runs, so a destructor that erases its own
-    // element from this container finds it already gone.
-    while (comp_size_.value > 0) {
-      METL_DETAIL_REMOVES(*this)
-      METL_DETAIL_RUNS(code, *this, removed)
-      --comp_size_.value;
-      data()[comp_size_.value].~value_type();
-    }
-  }
+  void clear() noexcept { table_.clear(); }
 
   /// @brief Swaps contents and comparators with @p other, element by element: the
   ///        elements both hold are swapped in place, and the longer one's
@@ -524,37 +516,38 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // elements, but for slot `dead` when that is below `end`. It is empty before
   // the first destructor runs (detail/destroy_except.hpp).
   void discard(size_type end, size_type dead) noexcept {
-    METL_DETAIL_RUNS(code, *this, removed)
-    comp_size_.value = 0;
+    METL_DETAIL_RUNS(code, table_, removed)
+    table_.comp_size.value = 0;
     detail::destroy_except(data(), end, dead);
   }
-  void discard() noexcept { discard(comp_size_.value, comp_size_.value); }
+  void discard() noexcept { discard(table_.comp_size.value, table_.comp_size.value); }
 
   // The body of swap, without its clear-both-on-throw.
   void swap_contents(flat_set& other) noexcept(swap_cannot_throw) {
-    METL_DETAIL_INSERTS(*this)
-    METL_DETAIL_INSERTS(other)
-    METL_DETAIL_RUNS(code, *this, any)
-    METL_DETAIL_RUNS(other_code, other, any)
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_INSERTS(other.table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    METL_DETAIL_RUNS(other_code, other.table_, any)
     using std::swap;
-    swap(comp_size_.functor(), other.comp_size_.functor());
-    const size_type common =
-        (comp_size_.value < other.comp_size_.value) ? comp_size_.value : other.comp_size_.value;
+    swap(table_.comp_size.functor(), other.table_.comp_size.functor());
+    const size_type common = (table_.comp_size.value < other.table_.comp_size.value)
+                                 ? table_.comp_size.value
+                                 : other.table_.comp_size.value;
     for (size_type i = 0; i < common; ++i) {
       swap(data()[i], other.data()[i]);
     }
-    if (comp_size_.value != other.comp_size_.value) {
-      flat_set& shorter = (comp_size_.value < other.comp_size_.value) ? *this : other;
-      flat_set& longer = (comp_size_.value < other.comp_size_.value) ? other : *this;
+    if (table_.comp_size.value != other.table_.comp_size.value) {
+      flat_set& shorter = (table_.comp_size.value < other.table_.comp_size.value) ? *this : other;
+      flat_set& longer = (table_.comp_size.value < other.table_.comp_size.value) ? other : *this;
       // Counted into `shorter` as each one exists, so a throw leaves each
       // owning exactly the elements it holds for swap's handler to destroy.
-      for (size_type i = common; i < longer.comp_size_.value; ++i) {
+      for (size_type i = common; i < longer.table_.comp_size.value; ++i) {
         ::new (shorter.slot_address(i)) value_type(static_cast<value_type&&>(longer.data()[i]));
-        ++shorter.comp_size_.value;
+        ++shorter.table_.comp_size.value;
       }
-      while (longer.comp_size_.value > common) {
-        --longer.comp_size_.value;
-        longer.data()[longer.comp_size_.value].~value_type();
+      while (longer.table_.comp_size.value > common) {
+        --longer.table_.comp_size.value;
+        longer.data()[longer.table_.comp_size.value].~value_type();
       }
     }
   }
@@ -563,13 +556,13 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // as it is built, so a throwing copy leaves the ones before it to the
   // destructor.
   void append_copies_from(const flat_set& other) {
-    METL_DETAIL_INSERTS(*this)
-    METL_DETAIL_RUNS(code, *this, any)
-    METL_DETAIL_READS(seen, other)
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    METL_DETAIL_READS(seen, other.table_)
     for (const auto& item : other) {
-      ::new (slot_address(comp_size_.value)) value_type(item);
-      ++comp_size_.value;
-      METL_DETAIL_READ(seen, other)
+      ::new (slot_address(table_.comp_size.value)) value_type(item);
+      ++table_.comp_size.value;
+      METL_DETAIL_READ(seen, other.table_)
     }
   }
   // Leaves `other` empty, also when a move throws part-way: the elements
@@ -595,12 +588,12 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // Moves every element of `other` (sorted, unique) onto the end of this empty
   // container, in order.
   void append_sorted_from(flat_set& other) noexcept(std::is_nothrow_move_constructible_v<value_type>) {
-    METL_DETAIL_INSERTS(*this)
-    METL_DETAIL_RUNS(code, *this, any)
-    METL_DETAIL_RUNS(other_code, other, any)
-    for (size_type i = 0; i < other.comp_size_.value; ++i) {
-      ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(other.data()[i]));
-      ++comp_size_.value;
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    METL_DETAIL_RUNS(other_code, other.table_, any)
+    for (size_type i = 0; i < other.table_.comp_size.value; ++i) {
+      ::new (slot_address(table_.comp_size.value)) value_type(static_cast<value_type&&>(other.data()[i]));
+      ++table_.comp_size.value;
     }
   }
   // Empty set built from the source's comparator as the move
@@ -608,10 +601,10 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   struct adopt_compare {};
   flat_set(adopt_compare, detail::functor_move_source_t<Compare> comp) noexcept(
       detail::functor_nothrow_move_constructible_v<Compare>)
-      : comp_size_(static_cast<detail::functor_move_source_t<Compare>>(comp), size_type{0}) {}
+      : table_(static_cast<detail::functor_move_source_t<Compare>>(comp)) {}
 
-  METL_NODISCARD value_type* data() noexcept { return this->storage().data(); }
-  METL_NODISCARD const value_type* data() const noexcept { return this->storage().data(); }
+  METL_NODISCARD value_type* data() noexcept { return table_.storage().data(); }
+  METL_NODISCARD const value_type* data() const noexcept { return table_.storage().data(); }
   // The iterator at an element index, built from the pointer: an index is a
   // size_type, and the iterator's arithmetic takes a difference_type.
   iterator iterator_at(size_type index) noexcept { return iterator(data() + index); }
@@ -623,7 +616,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     if constexpr (Capacity == 0) {
       METL_DETAIL_NO_SLOT_IS_REACHED();
     }
-    return this->storage().slot(index);
+    return table_.storage().slot(index);
   }
 
   // Every comparison goes through here: the const overload of the comparator, on
@@ -633,16 +626,16 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   template <typename A, typename B>
   METL_NODISCARD bool precedes(const A& a, const B& b) const
       noexcept(detail::nothrow_binary_call_v<const Compare, const A&, const B&>) {
-    METL_DETAIL_READS(seen, *this)
-    const bool result = static_cast<bool>(comp_size_.functor()(a, b));
-    METL_DETAIL_READ(seen, *this)
+    METL_DETAIL_READS(seen, table_)
+    const bool result = static_cast<bool>(table_.comp_size.functor()(a, b));
+    METL_DETAIL_READ(seen, table_)
     return result;
   }
 
   template <typename K>
   size_type lower_bound_index(const K& key) const noexcept(compare_cannot_throw<K>) {
     size_type first = 0;
-    size_type count = comp_size_.value;
+    size_type count = table_.comp_size.value;
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
@@ -659,7 +652,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   template <typename K>
   size_type upper_bound_index(const K& key) const noexcept(compare_cannot_throw<K>) {
     size_type first = 0;
-    size_type count = comp_size_.value;
+    size_type count = table_.comp_size.value;
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
@@ -676,7 +669,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   template <typename K>
   size_type upper_bound_index_from(const K& key, size_type lo) const noexcept(compare_cannot_throw<K>) {
     size_type first = lo;
-    size_type count = comp_size_.value - lo;
+    size_type count = table_.comp_size.value - lo;
     while (count > 0) {
       const size_type step = count / 2;
       const size_type index = first + step;
@@ -696,13 +689,13 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       return false;
     }
 
-    METL_DETAIL_INSERTS(*this)
-    METL_DETAIL_RUNS(code, *this, any)
-    const size_type size_before = comp_size_.value;
+    METL_DETAIL_INSERTS(table_)
+    METL_DETAIL_RUNS(code, table_, any)
+    const size_type size_before = table_.comp_size.value;
     value_type entry(std::forward<K>(key));
     // As in flat_map: a constructor that inserted or erased made `index` and
     // the check for room out of date (#839).
-    METL_HARDEN(comp_size_.value == size_before);
+    METL_HARDEN(table_.comp_size.value == size_before);
     insert_shifting(index, static_cast<value_type&&>(entry));
     return true;
   }
@@ -717,18 +710,18 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // container is cleared to restore its invariant before rethrowing.
   void insert_shifting(size_type index, value_type&& entry) {
     if constexpr (std::is_move_assignable_v<value_type>) {
-      if (index == comp_size_.value) {
-        ::new (slot_address(comp_size_.value)) value_type(static_cast<value_type&&>(entry));
-        ++comp_size_.value;
+      if (index == table_.comp_size.value) {
+        ::new (slot_address(table_.comp_size.value)) value_type(static_cast<value_type&&>(entry));
+        ++table_.comp_size.value;
         return;
       }
-      ::new (slot_address(comp_size_.value))
-          value_type(static_cast<value_type&&>(data()[comp_size_.value - 1]));
-      ++comp_size_.value;
+      ::new (slot_address(table_.comp_size.value))
+          value_type(static_cast<value_type&&>(data()[table_.comp_size.value - 1]));
+      ++table_.comp_size.value;
 #if !METL_NO_EXCEPTIONS
       try {
 #endif
-        for (size_type i = comp_size_.value - 2; i > index; --i) {
+        for (size_type i = table_.comp_size.value - 2; i > index; --i) {
           data()[i] = static_cast<value_type&&>(data()[i - 1]);
         }
         data()[index] = static_cast<value_type&&>(entry);
@@ -750,11 +743,11 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
         ::new (slot_address(index)) value_type(static_cast<value_type&&>(entry));
 #if !METL_NO_EXCEPTIONS
       } catch (...) {
-        discard(comp_size_.value + 1, index);
+        discard(table_.comp_size.value + 1, index);
         throw;
       }
 #endif
-      ++comp_size_.value;
+      ++table_.comp_size.value;
     }
   }
 
@@ -765,7 +758,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
   // skipped: it is already dead, and destroying it again would be a double
   // destroy.
   void shift_right_from(size_type index) {
-    size_type i = comp_size_.value;
+    size_type i = table_.comp_size.value;
 #if !METL_NO_EXCEPTIONS
     try {
 #endif
@@ -775,7 +768,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
       }
 #if !METL_NO_EXCEPTIONS
     } catch (...) {
-      discard(comp_size_.value + 1, i);
+      discard(table_.comp_size.value + 1, i);
       throw;
     }
 #endif
@@ -785,7 +778,7 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     const size_type index = position_index(pos);
     erase_at(index);
     // A destructor run by the erase may have erased more; never past the end.
-    return iterator(data() + (index < comp_size_.value ? index : comp_size_.value));
+    return iterator(data() + (index < table_.comp_size.value ? index : table_.comp_size.value));
   }
 
   // The index of a dereferenceable iterator, checked: an iterator from another
@@ -798,29 +791,22 @@ class flat_set : detail::capacity_storage<detail::array_storage<Key, Capacity>,
     // One check covers every iterator a program can hold. Ours are whole
     // elements apart, and another container's storage does not overlap ours,
     // so its iterators land outside the range rather than inside it, misaligned.
-    METL_HARDEN(offset < comp_size_.value * sizeof(value_type));
+    METL_HARDEN(offset < size() * sizeof(value_type));
     return static_cast<size_type>(offset / sizeof(value_type));
   }
 
   void erase_at(size_type index) noexcept(relocate_cannot_throw) {
     // By value at Capacity 0, where the storage takes no room.
-    auto&& storage = this->storage();
-    detail::erase_relocating<value_type>(*this, storage, comp_size_.value, index);
+    auto&& storage = table_.storage();
+    detail::erase_relocating<value_type>(table_, storage, table_.comp_size.value, index);
   }
 
-  // The entries live in the capacity_storage base: one aligned byte buffer
-  // reached as a single value_type[Capacity] array object, so data() + i is
-  // in-array arithmetic (the reasoning is in detail/array_storage.hpp), and
-  // nothing at all at Capacity 0 (#696). array_storage::data() goes through a
-  // reinterpret_cast, which is never constant-evaluable, so nothing that
-  // reaches it is constexpr. The constructor is, as it never calls data().
-  //
-  // The comparator shares a member with the size, so an empty one takes no
-  // room (detail/ebo_pair.hpp, #318).
-  detail::ebo_pair<Compare, size_type> comp_size_;
+  detail::destroy_layer<detail::sorted_table<value_type, Capacity, Compare>,
+                        std::is_trivially_destructible_v<value_type>>
+      table_;
 
  public:
-  METL_DETAIL_IN_USE_MEMBER
+  METL_DETAIL_IN_USE_OF(table_)
 };
 
 /// @brief Swaps the contents of two flat_sets of the same type, capacity and comparator.

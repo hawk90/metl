@@ -87,7 +87,7 @@
 // Not a setting. The #ifndef is for tools/check_abi_tag.py, which builds two
 // pre-releases from one tree.
 #ifndef METL_DETAIL_ABI_PRERELEASE
-#define METL_DETAIL_ABI_PRERELEASE alpha5_
+#define METL_DETAIL_ABI_PRERELEASE alpha6_
 #endif
 
 // An on/off macro must be 0 or 1. The preprocessor reads an unknown word as 0, so

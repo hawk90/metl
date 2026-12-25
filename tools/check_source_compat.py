@@ -265,6 +265,11 @@ EXPECTED_BREAKS = {
         "tests/containers/unordered_reclaim_test.cpp": _CHAINED + ", by its bucket_count",
         "tests/core/ram_footprint_test.cpp": _CHAINED + ", by its bucket_count and size",
     },
+    "v2.0.0-alpha.5": {
+        "tests/containers/zero_capacity_test.cpp": "it pins sizeof(flat_map<int, int, 0>) to two words, one of "
+                                                   "them padding; #271 drops the padding, and no document "
+                                                   "promised that size",
+    },
 }
 
 # Where a tree states its own version: (file, pattern whose group 2 is the version).
