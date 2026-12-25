@@ -74,7 +74,6 @@ class unexpected {
 
   /// @brief Swaps the wrapped error with another unexpected.
   void swap(unexpected& other) noexcept(std::is_nothrow_move_constructible_v<E> &&
-                                        std::is_nothrow_move_assignable_v<E> &&
                                         std::is_nothrow_swappable_v<E>) {
     using std::swap;
     swap(value_, other.value_);
@@ -1309,8 +1308,6 @@ class METL_NODISCARD expected : detail::expected_base<T, E> {
   /// @pre `T` or `E` is nothrow move constructible (static_assert).
   void swap(expected& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
                                       std::is_nothrow_move_constructible_v<E> &&
-                                      std::is_nothrow_move_assignable_v<T> &&
-                                      std::is_nothrow_move_assignable_v<E> &&
                                       std::is_nothrow_swappable_v<T> && std::is_nothrow_swappable_v<E>) {
     require_settled();
     other.require_settled();
@@ -1831,7 +1828,6 @@ class METL_NODISCARD expected<void, E> : detail::expected_void_base<E> {
 
   /// @brief Swaps contents and state with another expected<void, E>.
   void swap(expected& other) noexcept(std::is_nothrow_move_constructible_v<E> &&
-                                      std::is_nothrow_move_assignable_v<E> &&
                                       std::is_nothrow_swappable_v<E>) {
     require_settled();
     other.require_settled();

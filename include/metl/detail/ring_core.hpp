@@ -229,7 +229,7 @@ class ring_core
   }
 
   ring_core& operator=(detail::gated_param<std::is_move_constructible_v<T>, ring_core&&, 3> other) noexcept(
-      std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>) {
+      std::is_nothrow_move_constructible_v<T>) {
     if (this == &other) {
       return *this;
     }

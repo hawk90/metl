@@ -213,8 +213,7 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// Move-assigns by moving each element out of `other`, leaving it valid but
   /// unspecified. Every pointer into `other` is invalidated, unlike with `std::vector`.
   fixed_vector& operator=(detail::gated_param<std::is_move_constructible_v<T>, fixed_vector&&, 3>
-                              other) noexcept(std::is_nothrow_move_constructible_v<T> &&
-                                              std::is_nothrow_move_assignable_v<T>) {
+                              other) noexcept(std::is_nothrow_move_constructible_v<T>) {
     if (this == &other) {
       return *this;
     }
@@ -720,7 +719,6 @@ class fixed_vector : detail::capacity_storage<detail::array_storage<T, Capacity>
   /// @note If an element's move or swap throws, both stay valid, holding
   ///       elements of either, and nothing leaks.
   void swap(fixed_vector& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
-                                          std::is_nothrow_move_assignable_v<T> &&
                                           std::is_nothrow_swappable_v<T>) {
     if (this == &other) {
       return;
