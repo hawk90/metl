@@ -74,9 +74,9 @@ RUN_TIMEOUT_SECONDS = 30
 TRACE_TIMEOUT_SECONDS = 180
 
 # Runtime stack high-water mark in bytes, per CPU, without and with LTO.
-# A budget goes DOWN with the change that shrinks the figure (a figure under it by
-# more than the tolerance fails), and UP only with what grew, and why, in the
-# commit message. The current values date from #699, which removed the unordered
+# A figure that is not exactly its budget fails, as in check_stack.py. A budget goes
+# DOWN with the change that shrinks the figure, and UP only with what grew, and why,
+# in the commit message. The current values date from #699, which removed the unordered
 # map's in-place rebuild, the deepest call until then.
 STACK_BUDGETS = {
     "cortex-m0": {"no-lto": 112, "lto": 88},
@@ -84,11 +84,6 @@ STACK_BUDGETS = {
     "cortex-m4": {"no-lto": 104, "lto": 72},
     "cortex-m7": {"no-lto": 104, "lto": 72},
 }
-
-# Same tolerance as check_stack.py, for the same reason: the regression this
-# catches is a local buffer, kilobytes, and 64 bytes is a dozen spilled
-# registers.
-STACK_TOLERANCE_BYTES = 64
 
 # The canary's array: 128 x uint64_t, every element written. Its lowest word
 # lies at least this far below the SP `measure` reads, because the array sits
@@ -282,9 +277,9 @@ def grade_stack(cpu, marks, canary, report):
                          f"{CANARY_BYTES}-byte array: the paint or the scan misses stack that "
                          f"was written"]
     no_lto = None if budgets is None else budgets.get("no-lto")
-    if no_lto is not None and canary <= no_lto + STACK_TOLERANCE_BYTES:
+    if no_lto is not None and canary <= no_lto:
         return 1, out + [f"::error::the canary build reached {canary} bytes, within the "
-                         f"no-LTO budget {no_lto} (+{STACK_TOLERANCE_BYTES}): the gate would "
+                         f"no-LTO budget {no_lto}: the gate would "
                          f"not reject the defect it exists for"]
     budgets = STACK_BUDGETS.get(cpu)
     for build, used in sorted(marks.items()):
@@ -294,28 +289,16 @@ def grade_stack(cpu, marks, canary, report):
                             f"STACK_BUDGETS['{cpu}']['{build}'] = {used} in "
                             f"tools/check_qemu_probes.py from THIS number, measured by this job.")
             continue
-        ceiling = budget + STACK_TOLERANCE_BYTES
-        if used > ceiling:
-            failures.append(f"::error::{cpu} {build}: the stack reached {used} bytes, over the "
-                            f"{budget}-byte budget (+{STACK_TOLERANCE_BYTES} = {ceiling}). "
-                            f"Find the operation that started using a local buffer; do not pad.")
-        elif used < budget - STACK_TOLERANCE_BYTES:
+        if used > budget:
+            failures.append(f"::error::{cpu} {build}: the stack reached {used} bytes, "
+                            f"{used - budget} over the {budget}-byte budget. Find what grew; "
+                            f"do not pad.")
+        elif used < budget:
             failures.append(f"::error::{cpu} {build}: the stack reached only {used} bytes, under "
-                            f"the {budget}-byte budget (-{STACK_TOLERANCE_BYTES} = "
-                            f"{budget - STACK_TOLERANCE_BYTES}). Lower "
+                            f"the {budget}-byte budget. Lower "
                             f"STACK_BUDGETS['{cpu}']['{build}'] to {used} in this change.")
-        elif used > budget:
-            # Inside the tolerance, so not a failure: a toolchain update can
-            # move the figure by a few bytes. But it is growth, and #504 and
-            # #507 added 40 bytes this way without anyone seeing it (#583), so
-            # it is annotated on the run with the exact number.
-            out.append(f"::warning::{cpu} {build}: the stack reached {used} bytes, "
-                       f"{used - budget} over the {budget}-byte budget, inside the "
-                       f"{STACK_TOLERANCE_BYTES}-byte tolerance. Find what grew, or raise "
-                       f"STACK_BUDGETS['{cpu}']['{build}'] to {used} with the reason.")
         else:
-            out.append(f"  {build}: within budget {budget} (+{STACK_TOLERANCE_BYTES}), "
-                       f"{ceiling - used} bytes of room")
+            out.append(f"  {build}: at its budget, {budget} bytes")
     if report:
         return 0, out + ["  --report: printing only, not enforcing budgets"]
     return (1 if failures else 0), out + failures
@@ -535,33 +518,21 @@ def self_test():
             failures.append("--report refused a stack with no budget")
         if grade_stack("m", marks, CANARY_BYTES - 1, report=True)[0] == 0:
             failures.append("a canary mark below its own array passed, even under --report")
-        STACK_BUDGETS["m"] = {"no-lto": 300 - STACK_TOLERANCE_BYTES, "lto": 260}
-        if grade_stack("m", marks, 1400, report=False)[0] != 0:
-            failures.append("a stack exactly at budget + tolerance failed")
-        STACK_BUDGETS["m"]["no-lto"] -= 1
-        if grade_stack("m", marks, 1400, report=False)[0] == 0:
-            failures.append("a stack one byte over budget + tolerance passed")
-        STACK_BUDGETS["m"] = {"no-lto": 300 - 8, "lto": 260}
-        code, lines = grade_stack("m", marks, 1400, report=False)
-        if code != 0:
-            failures.append("a stack 8 bytes over budget, inside the tolerance, failed")
-        if not any(line.startswith("::warning::") and "8 over" in line for line in lines):
-            failures.append("a stack over budget inside the tolerance was not annotated (#583)")
         STACK_BUDGETS["m"] = {"no-lto": 300, "lto": 260}
-        if any(line.startswith("::warning::") for line in grade_stack("m", marks, 1400, report=False)[1]):
-            failures.append("a stack exactly at budget was annotated as growth")
-        STACK_BUDGETS["m"] = {"no-lto": 300 + STACK_TOLERANCE_BYTES, "lto": 260}
         if grade_stack("m", marks, 1400, report=False)[0] != 0:
-            failures.append("a stack exactly at budget - tolerance failed")
-        STACK_BUDGETS["m"]["no-lto"] += 1
+            failures.append("a stack exactly at its budget failed")
+        STACK_BUDGETS["m"]["no-lto"] = 299
+        if grade_stack("m", marks, 1400, report=False)[0] == 0:
+            failures.append("a stack one byte over its budget passed (#583)")
+        STACK_BUDGETS["m"]["no-lto"] = 301
         code, lines = grade_stack("m", marks, 1400, report=False)
         if code == 0:
-            failures.append("a stack one byte under budget - tolerance passed")
+            failures.append("a stack one byte under its budget passed")
         if not any("to 300 " in line for line in lines):
             failures.append("an under-budget stack did not name the number to record")
         if grade_stack("m", marks, 1400, report=True)[0] != 0:
-            failures.append("--report refused a stack under budget - tolerance")
-        STACK_BUDGETS["m"] = {"no-lto": 1400 - STACK_TOLERANCE_BYTES, "lto": 1400}
+            failures.append("--report refused a stack under its budget")
+        STACK_BUDGETS["m"] = {"no-lto": 1400, "lto": 1400}
         if grade_stack("m", marks, 1400, report=True)[0] == 0:
             failures.append("a canary within the no-LTO budget passed, even under --report")
 
@@ -611,7 +582,7 @@ def self_test():
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
         return 1
     print("self-test passed: missing, saturated and unparseable stack reports, cut or empty "
-          "traces, mismatched region lists, missing, exceeded and undercut budgets, growth inside the tolerance left unannotated, a blind canary "
+          "traces, mismatched region lists, missing, exceeded and undercut budgets, a blind canary "
           "and a canary the gate would not reject are all rejected; at-budget figures pass and the record is filled")
     return 0
 
