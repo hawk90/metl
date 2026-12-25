@@ -61,8 +61,8 @@ about the workflow file would look wrong. This script closes that hole.
       apt-get), first runs .github/actions/apt-sources, or apt-install, which
       runs it. Some runner images start with an empty Ubuntu apt source
       (actions/runner-images#15501), and on 2026-12-11 that failed jobs in
-      three pull requests. A job in a `container:` has its own sources and is
-      exempt.
+      three pull requests. A job in a `container:` has its own sources, and one
+      whose `runs-on` names a macOS or Windows image has no apt: both are exempt.
 
 What this file deliberately does NOT do is read the live branch protection and
 compare. Reading it needs an admin token, which CI does not have and should not
@@ -403,7 +403,7 @@ def check(root):
     # G11: apt and ccache-action only after the apt source is checked.
     for path in _workflow_files(root):
         for job_id, body in _workflow_jobs(path.read_text()).items():
-            if re.search(r"^    container:", body, re.M):
+            if re.search(r"^    container:|^    runs-on: (?:macos|windows)-", body, re.M):
                 continue
             code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
             use = APT_USE.search(code)
@@ -780,7 +780,8 @@ jobs:
             ("a repair from a checkout in metl/", "      - uses: ./metl/.github/actions/apt-sources\n" + ccache, ""),
             ("apt-install first", "      - uses: ./.github/actions/apt-install\n"
                                   "      - run: sudo apt-get install -y x\n", ""),
-            ("a container job", "      - run: apt-get update\n", "    container: ubuntu:22.04\n")):
+            ("a container job", "      - run: apt-get update\n", "    container: ubuntu:22.04\n"),
+            ("a macOS job", ccache, "    runs-on: macos-26\n")):
         with tempfile.TemporaryDirectory() as stack:
             root = tree(stack, extra={"other.yml": cflite + head + "    steps:\n" + steps})
             if "G11" in fired(root):

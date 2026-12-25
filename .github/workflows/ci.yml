@@ -153,19 +153,13 @@ jobs:
       matrix:
         # Every runner is pinned to a version, as ubuntu-26.04 is (#101): a
         # moving `-latest` label swaps the toolchain under an unrelated PR.
-        # The macOS 14 image is deprecated -- brownouts from 2026-10-05,
-        # retired 2026-11-02 (actions/runner-images#13518). 26 rather than 15:
-        # GitHub keeps the two newest macOS images, so 15 is next to go.
-        # windows-2025 is what windows-latest points to today.
-        os: [ubuntu-26.04, macos-26]
+        # windows-2025 is what windows-latest points to today. macOS is the
+        # host-test-macos job below.
+        os: [ubuntu-26.04]
         build_type: [Debug, Release, MinSizeRel]
         compiler:
           - { cc: gcc, cxx: g++ }
           - { cc: clang, cxx: clang++ }
-        exclude:
-          # macOS: only system clang
-          - os: macos-26
-            compiler: { cc: gcc, cxx: g++ }
         include:
           # Windows / MSVC: Release and Debug rows. `compiler` is left unset so
           # CMake picks the Visual Studio generator (the POSIX configure step is
@@ -199,7 +193,6 @@ jobs:
           packages: build-essential clang clang-tools
           cache-key: build-essential-clang-clang-tools
 
-      # macOS: nothing extra (system clang + cmake preinstalled on GH runners)
       # Windows: nothing extra (MSVC preinstalled on GH runners)
 
       - name: Configure (POSIX)
@@ -242,6 +235,64 @@ jobs:
         with:
           name: host-test-logs-${{ matrix.os }}-${{ matrix.compiler.cc || 'msvc' }}-${{ matrix.build_type }}
           path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  # The same tests on macOS: libc++ and a 64-bit ARM CPU, which no other job runs.
+  #
+  # One runner builds all three types in turn. As three jobs they asked for three
+  # runners, and GitHub often had none: 29 of 500 runs (2026-10-19 to 2026-12-25)
+  # were blocked by nothing but a macOS job that never got one. A build type that
+  # fails does not stop the ones after it.
+  host-test-macos:
+    name: host-test / macos-26 / clang
+    # 26 rather than 15: GitHub keeps the two newest macOS images, so 15 is next to go.
+    runs-on: macos-26
+    needs: preflight
+    timeout-minutes: 25
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae  # v1.2.27
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          key: host-test-macOS-clang
+          max-size: 900M
+
+      - name: Build and test (Debug)
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -B build-Debug -S . -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-Debug -j "$(getconf _NPROCESSORS_ONLN)"
+          ctest --no-tests=error --test-dir build-Debug -j --output-on-failure
+
+      - name: Build and test (Release)
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -B build-Release -S . -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-Release -j "$(getconf _NPROCESSORS_ONLN)"
+          ctest --no-tests=error --test-dir build-Release -j --output-on-failure
+
+      - name: Build and test (MinSizeRel)
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -B build-MinSizeRel -S . -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-MinSizeRel -j "$(getconf _NPROCESSORS_ONLN)"
+          ctest --no-tests=error --test-dir build-MinSizeRel -j --output-on-failure
+
+      - name: Upload test logs on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: host-test-logs-macos-26-clang
+          path: build-*/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
@@ -2881,6 +2932,7 @@ jobs:
       - changes
       - preflight
       - host-test
+      - host-test-macos
       - release-werror
       - lto
       - sanitizers
