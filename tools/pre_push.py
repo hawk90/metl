@@ -19,12 +19,14 @@ an untracked file would be tested here and be missing on CI.
                                        runs them with
   2b. the compile-only jobs: `mixed-abi` (intrusive_ptr across GCC and Clang
      both ways, and check_abi_tag.py as the job runs it), and, when an
-     arm-none-eabi-g++ with C++ headers and newlib-nano is found ($METL_ARM_GXX
-     or PATH), the ARM checks that are not measurements: each core's recorded
+     arm-none-eabi-g++ with C++ headers and newlib-nano is found ($METL_ARM_GXX,
+     `git config metl.armGxx`, or PATH), the ARM checks that are not measurements: each core's recorded
      layouts, the invariant probes' symbol audits and their canary, the
      lock-free capability both ways and the mmio word width, as the
      `invariants` and `handle-atomics` jobs do. Flags, sources and the core
-     matrix are read from the workflows.
+     matrix are read from the workflows. The same compiler then compiles every
+     test for a core with compare-and-swap and one without, as
+     `qemu-conformance` does before it runs them.
   3. Release + -Werror builds and ctest, once per compiler found:
        the default `c++` and the newest `g++-NN` on PATH. GCC and Clang
        disagree about warnings, and CI builds with both.
@@ -110,9 +112,13 @@ sys.path.insert(0, str(REPO / "tools"))
 import check_mutants  # noqa: E402 -- it loads the mutants from tools/mutants/
 import clang_tidy_report  # noqa: E402
 import classify_change  # noqa: E402
+import run_qemu_tests  # noqa: E402 -- which tests run on a target, and which must not build
 # macOS does not index a directory whose name ends in .noindex. Under the plain name
 # Spotlight indexed every object file the hook wrote, while the hook ran.
 BUILD_ROOT = REPO / "build-prepush.noindex"
+# What this run could not check, repeated in the last line: a note in the middle
+# of five minutes of output went unread while the ARM step never ran.
+NOT_CHECKED = []
 GATES = [
     ["tools/check_docs.py"],
     ["tools/check_api_contract.py"],
@@ -585,11 +591,19 @@ def mixed_abi(python):
     return True
 
 
+def named_arm_compiler():
+    """The compiler this machine was told to use: $METL_ARM_GXX, else
+    `git config metl.armGxx`, which every worktree of the clone shares."""
+    configured = subprocess.run(["git", "config", "--type=path", "--get", "metl.armGxx"], cwd=REPO,
+                                capture_output=True, text=True).stdout.strip()
+    return os.environ.get("METL_ARM_GXX") or configured
+
+
 def arm_compiler():
     """(g++, nm) of an arm-none-eabi toolchain with C++ headers and newlib-nano,
-    or None. $METL_ARM_GXX names one; else the one on PATH. Homebrew's
-    arm-none-eabi-gcc has neither, and cannot build any of the probes."""
-    gxx = os.environ.get("METL_ARM_GXX") or shutil.which("arm-none-eabi-g++")
+    or None: the named one, else the one on PATH. Homebrew's arm-none-eabi-gcc
+    has neither, and cannot build any of the probes."""
+    gxx = named_arm_compiler() or shutil.which("arm-none-eabi-g++")
     if not gxx or not Path(gxx).is_file():
         return None
     specs = subprocess.run([gxx, "-print-file-name=nano.specs"], capture_output=True, text=True).stdout.strip()
@@ -665,6 +679,35 @@ def arm_core(gxx, nm, cpu, lock_free, opposite, out):
     return failures
 
 
+def arm_tests(gxx):
+    """Every test compiled, not linked, for a core with compare-and-swap and one
+    without, by the lists in tools/run_qemu_tests.py; [] or the failures. A test
+    that used mpmc_queue on ARMv6-M was found only by CI (#855)."""
+    tests = REPO / "tests"
+    texts = {rel: (tests / rel).read_text(encoding="utf-8") for rel in run_qemu_tests.discover()
+             if rel not in run_qemu_tests.DENIED}
+
+    def compile_one(cell):
+        cpu, rel = cell
+        gated = rel in run_qemu_tests.expected_build_failures({rel: texts[rel]}, cpu)
+        result = subprocess.run([gxx, "-std=c++17", f"-mcpu={cpu}", "-mthumb", "-Os", "-fno-exceptions", "-fno-rtti",
+                                 "-fsyntax-only", "-Iinclude", "-Itests", f"tests/{rel}"],
+                                cwd=REPO, capture_output=True, text=True)
+        if gated and result.returncode == 0:
+            return f"{cpu}: tests/{rel} says `{run_qemu_tests.NEEDS_CAS_MARKER}`, but it builds"
+        if gated and run_qemu_tests.CAPABILITY_GATE_TEXT in result.stderr:
+            return None
+        if result.returncode != 0:
+            return f"{cpu}: tests/{rel} does not build\n{result.stderr.strip()[:1500]}"
+        return None
+
+    cells = [(cpu, rel) for cpu in ("cortex-m0", "cortex-m3") for rel in texts]
+    if not cells:
+        return ["tools/run_qemu_tests.py discovered no tests"]
+    with concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 4)) as pool:
+        return [failure for failure in pool.map(compile_one, cells) if failure]
+
+
 def arm_checks():
     """The ARM checks that are not measurements (#740): each core's recorded
     layouts, the invariant probes' symbol audits and their canary, the
@@ -673,8 +716,14 @@ def arm_checks():
     counts stay CI's: a local toolchain measures something else."""
     found = arm_compiler()
     if found is None:
-        print("  (no arm-none-eabi-g++ with C++ headers and newlib-nano here; set METL_ARM_GXX to "
-              "one -- CI's invariants and handle-atomics jobs are the only check)")
+        named = named_arm_compiler()
+        if named:
+            print(f"  FAILED: {named}, from METL_ARM_GXX or git config metl.armGxx, is missing or has no "
+                  "C++ headers and newlib-nano")
+            return False
+        print("  (no arm-none-eabi-g++ with C++ headers and newlib-nano here; name one with "
+              "`git config metl.armGxx <path>`)")
+        NOT_CHECKED.append("the ARM probes and tests (no usable arm-none-eabi-g++)")
         return True
     gxx, nm = found
     cells = arm_cells()
@@ -683,10 +732,10 @@ def arm_checks():
               "in .github/workflows/ci.yml; update arm_cells() in tools/pre_push.py")
         return False
     started = time.monotonic()
-    print(f"  ARM probes ({gxx}, {len(cells)} cores) ...", end="", flush=True)
+    print(f"  ARM probes and tests ({gxx}, {len(cells)} cores) ...", end="", flush=True)
     with concurrent.futures.ThreadPoolExecutor(len(cells)) as pool:
         results = list(pool.map(lambda cell: arm_core(gxx, nm, *cell, BUILD_ROOT / "arm" / cell[0]), cells))
-    failures = [failure for result in results for failure in result]
+    failures = [failure for result in results for failure in result] + arm_tests(gxx)
     elapsed = time.monotonic() - started
     if failures:
         print(f" FAILED ({elapsed:.0f}s)")
@@ -810,6 +859,7 @@ def main():
         if not qemu_toolchain_usable():
             command += ["--skip-kinds", "qemu"]
             print("  (no ARM toolchain with picolibc, or no QEMU, here: the qemu: mutants are left to CI)")
+            NOT_CHECKED.append("the qemu: mutants (no picolibc or no QEMU)")
         if not everything:
             command += ["--files", ",".join(changed)]
         if not (step("mutants: configure", ["cmake", "-B", str(build_dir), "-S", str(REPO),
@@ -845,6 +895,8 @@ def main():
         return 1
 
     print("pre-push: all local checks passed (ARM budgets, QEMU, Zephyr and ESP-IDF run on CI)")
+    for skipped in NOT_CHECKED:
+        print(f"pre-push: NOT CHECKED here: {skipped}")
     return 0
 
 
