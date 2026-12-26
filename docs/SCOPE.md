@@ -114,7 +114,7 @@ Examples and their gates:
 | Feature | Requires | Fallback |
 |---|---|---|
 | `atomic_handle` | lock-free single-word CAS (ARMv7-M+) | **none** — `static_assert` fires; mask interrupts instead. Job: `handle-atomics` |
-| bounded MPMC queue | CAS (ARMv7-M+, RV32A) | `guarded<fixed_queue, irq_lock>` on Cortex-M0 — **landed**, so the fallback is a real type, not a promise |
+| bounded MPMC queue | CAS (ARMv7-M+, RV32A) | `guarded<fixed_queue, irq_lock>` on Cortex-M0 |
 | ~~`atomic<bitfield<...>>`~~ | — | **Not planned** as a distinct type; compose `std::atomic<Carrier>` with `bitfield` — see §5 |
 | ~~double-width CAS free-list~~ | — | **Not planned** — superseded by `versioned_handle`; see §5 |
 | ~~bounded hazard domain~~ | — | **Not planned** — no caller; see §5 |
@@ -205,105 +205,51 @@ Copy into the PR description:
 
 ---
 
-## 5. Roadmap
+## 5. What gets in, and what does not
 
-Ordered by (value / cost), not by novelty.
+### The caller rule
 
-### A note on the caller rule
-
-Several entries below are justified by "no caller inside the library, so not yet".
-That rule is about **speculation**: a type invented before anyone needs it buys an
-API-stability commitment and returns nothing. It was never meant to exclude a
-whole category, and two entries have now hit the seam, so the distinction is
-written down rather than re-argued each time.
+A public type nobody uses costs an API-stability promise and returns nothing. So a
+new type needs a caller inside the library: `coro::deadline_scheduler` uses
+`fixed_priority_queue`, and `object_pool` uses `bitset`.
 
 A **leaf utility for the application boundary** — `spsc_byte_ring` for a driver's
-DMA region, `format.hpp` for a log line — cannot have an in-library caller, because
-the thing that calls it is by definition outside METL. For those, the caller rule is
-replaced by two harder questions, both of which have to be answered in the PR:
+DMA region, `format.hpp` for a log line — cannot have one, because what calls it is
+by definition outside METL. Its PR answers two questions instead:
 
 1. **Is the gap structural or speculative?** `ring_buffer` can show the elements it
    holds as contiguous memory (`as_spans()`), but not its free space, so no other
-   type *can* hand a peripheral a region to fill. Nothing in `include/metl` includes `<charconv>` or `<cstdio>`, so no
-   existing type *can* turn a number into text. Those are structural. "It would be
+   type *can* hand a peripheral a region to fill. That is structural. "It would be
    nice to have" is not.
-2. **Is it exercised by a real use, not an assertion that it is useful?** The PR
-   ships an example that does the actual job and self-checks, and it must reach the
-   hard case: `uart_byte_ring.cpp` crosses the ring's seam on six of its eight
-   transfers, and fails loudly if it ever stops doing so.
+2. **Is it exercised by a real use?** The PR ships an example that does the actual
+   job, checks itself and reaches the hard case: `uart_byte_ring.cpp` crosses the
+   ring's seam, and fails if it ever stops doing so.
 
-Everything that *can* have an in-library caller still must have one. The
-compile-time string map remains deferred on exactly that basis. `bitset` is
-admitted because `object_pool` and the unordered containers use it (#336 has the
-measurements). `N == 0` and `std` parity (`flip`, `~`, `&=`, `operator[]`) wait for
-a caller; adding them later breaks no code.
+### Waiting for a use
 
-### Green — works on every current CI target, zero policy change
-
-| Item | Note |
+| Item | What it needs |
 |---|---|
-| `cpu_relax()` / `wait_for_event()` / `send_event()` | **Landed.** Split deliberately: on Cortex-M `yield` is effectively a no-op, so the real idle idiom is `WFE`/`SEV`. One name for two semantics would be a lie. Emission verified per target. |
-| `METL_PREFETCH` / `compiler_barrier()` | **Landed.** Branch hints (`METL_PREDICT_TRUE/FALSE`) and `METL_ASSUME` already existed in `optimization.hpp`; only the prefetch hint and the compiler-only barrier were missing. `METL_PREFETCH` and `METL_ASSUME` found no caller in METL and were removed in 2.0 (#645); `compiler_barrier()` stays. |
-| cache-line isolation | **Already present.** `optimization.hpp` has `METL_CACHELINE_SIZE`/`METL_CACHELINE_ALIGNED` with its own size per target (`std::hardware_*_interference_size` carries a libstdc++ ABI warning), and `spsc_queue` already puts `head_`, `tail_` and the ring on separate lines. Since 2.0 the size is fixed per target and cannot be predefined: 8 on Cortex-M, which has no coherent multi-core cache to pad against, and 128 on Apple arm64 (#562). No `cacheline_padded<T>` wrapper was needed. |
-| `versioned_handle` + `handle_pool` | **Landed.** See §7. A stale `handle_pool` handle resolves to `nullptr` instead of a recycled slot. Six designs were measured (#336); the one kept made alloc+free churn about 25% slower with Clang on arm64, where GCC timed it level. |
-| lock policy (`irq_lock` / `null_lock`) + `guarded<T, Lock>` | **Landed**, but *not* retrofitted onto existing types — see below. `spin_lock` deliberately omitted. |
-| `intrusive_list<T, Hook>` / `intrusive_forward_list` | **Landed** in Tier 0 in 1.9.0 (#337), after 1.7.0 and 1.8.0 in Tier 2 as `metl::exp::intrusive_forward_list` and `metl::exp::intrusive_list`. The reason they were not planned still stands: §7 below argues that METL replaced raw-pointer linkage with handles to remove a failure class, since a `handle_pool` slot re-validates a generation on every access, and an *unchecked* intrusive list puts that class straight back. Its rules are checked: the hook records its list, so destroying a linked element, linking it twice and erasing it through another list each stop the program at every hardening level, with a mutant for each. What no hook can check is storage reused without its destructor running; that stays a stated contract. The case a handle-based structure cannot serve, objects that live outside METL storage, ships as examples: drivers registering themselves from several translation units (`examples/driver_registry.cpp`) and timers in two lists at once (`examples/armed_timers.cpp`). Conformance stays EXEMPT because the suite's adapters construct and destroy elements, and its std-parity property is checked in each list's own test instead. |
-| `bitset<N>` | **Landed** in Tier 0 in 1.9.0 (#506), after 1.4.0 to 1.8.0 in Tier 2 as `metl::exp::bitset`. Admitted under the caller rule: `object_pool` and the unordered containers use it. #336 has the measurements. |
-| `once_flag` / `try_call_once` | **Landed** in Tier 0 in 1.9.0 (#486), after 1.8.0 in Tier 2 as `metl::exp::once_flag`, after Abseil's `call_once`. **Structural, not speculative**: a function-local static that an interrupt enters mid-construction is built twice under `-fno-threadsafe-statics` and traps in `__cxa_guard_acquire` otherwise, reproduced under QEMU with the picolibc and libsupc++ CI installs. `std::call_once` and Abseil's wait. `guarded<std::optional<T>, irq_lock>` is correct but masks interrupts for the whole construction. **The decision worth recording**: the state change takes a `Lock` policy, `irq_lock` by default, held for one load and one store and never around the initializer, rather than a compare-exchange. A CAS calls `__atomic_*` on ARMv6-M, and the lock form was the smaller on ARMv7-M too (72 B against 78 B, equal prototypes under local clang `-Os`). `once_flag_irq_test` shows both behaviours side by side on a real interrupt: `guarded` holds it off, while `try_call_once` lets it in and it gets false. A blocking `call_once` is not proposed. |
-| `tagged_ptr<T, Bits>` | **Not planned.** Alignment-derived tagging is portable and harmless, but it no longer has a job here: the free-list ABA problem that motivated it is solved better by `versioned_handle` (§7), and "a small tag beside a pointer" is already covered by `std::variant` and `bitfield`. Adding a public type with no user inside the library buys an API-stability commitment and nothing else. Reopen if a concrete caller appears. |
-| `fixed_priority_queue` + `coro::deadline_scheduler` | **Landed.** Admitted under the caller rule, not on novelty: `coro::scheduler` is round-robin, so a task that wants to run in 500 ms is still visited every pass and has to check the clock itself. The scheduler is the queue's in-library caller and shipped in the same PR. I3 is a compile-time bound — push/pop touch `floor(log2(Capacity))` levels — with two things stated rather than assumed: `Compare` must itself be bounded, and `run_due` takes a `max_dispatches` bound because a task may legitimately re-arm at a deadline that is already due. The scheduler's `Tick` is compared with plain `<` and the header refuses to hide a wrapping counter: a signed-difference comparison is not a strict weak ordering over the full range, and a heap needs one, so it would misorder silently instead of failing. |
-| `tick_extender<Bits, Lock>` | **Landed.** Admitted under the caller rule: `coro::deadline_scheduler` needs a `Tick` that does not wrap and used to tell every user to widen the counter by hand, and nothing in `include/metl` could. **The decision worth recording**: `now(read)` takes the read *function* and calls it inside the lock, with no `update(raw)` overload. The arithmetic is one line; the bug a library type can remove is a counter value read before an ISR's update and applied after it, which leaves the clock a period ahead for good. Verified against a real SysTick under `qemu-conformance`, with a `null_lock` control that must show the race. **Stated, not checkable**: calls less than one period apart. **Out of scope**: physical accuracy (crystal ppm, drift, NTP/PTP synchronisation). **Deferred**: checked tick-to-unit conversion -- nothing in the library converts units yet. |
-| `format.hpp` (bounded int-to-text) | **Landed.** `fixed_string` could hold text but had no way to put a NUMBER in it, so the options were `snprintf` — stdio, allocating on some libcs, and a return value people misread on truncation — or a hand-rolled loop per project. A leaf utility by the note above: the gap is structural (nothing in `include/metl` includes `<charconv>` or `<cstdio>`, and this keeps it that way) and `examples/log_line.cpp` does the real job. **Deliberately not a format-string library**: a `{}`-parser is code and tables in every image that links it, for an ergonomic gain a few explicit calls already give. The caller owns the scratch buffer on purpose — a hidden one would have to be `static` (not reentrant, and this library is used from ISRs) or a stack temporary the caller cannot size. |
-| `parse.hpp` (bounded text-to-int) | **Landed**, and the exact mirror of `format.hpp` — which is what made the caller-rule questions easy to answer. **Structural, not speculative**: nothing in `include/metl` includes `<charconv>` or calls `strtol`, so no existing type *can* turn characters back into a number, and `format.hpp` had already made the outbound half a solved problem while the inbound half had none. **Exercised by a real use**: `examples/wire_values.cpp` parses a telemetry line and reaches the hard case on purpose — `256` into a `std::uint8_t` and `-32769` into an `std::int16_t` are refused rather than wrapped, and the example fails loudly if either stops being refused. The input is a `span<const char>` and never a `const char*`: METL cannot bound a NUL scan (see the progress guarantees on `hash`, `fixed_string` and the CRC headers), and wire data has no terminator. **No floating point**, matching `format.hpp` — correct rounding is a table in every image, and firmware reading `21.5` wants tenths. **The parsed value is readable in a constant expression only since C++20**; in C++17 only `has_value()` is. That is the one place the mirror breaks (see the note at the top of `parse.hpp`). The arithmetic core is `constexpr`-tested in C++17 too. |
-| `spsc_byte_ring` | **Landed**, and the one entry here that did NOT have an in-library caller — worth recording rather than glossing. The caller rule exists to stop speculative types buying an API-stability commitment for nothing; this is a leaf utility for the driver boundary, which is outside the library by construction, so no METL type will ever call it. What stood in for the rule: a ring's elements are not contiguous, so no existing type can hand a peripheral a pointer and a length — the gap is structural, not speculative — and the PR shipped a driver-shaped example that crosses the seam six times out of eight transfers, so the API is exercised by a real use rather than asserted to be useful. **No DMA-safety claim**: METL has no portable cache-maintenance operation and `qemu-conformance` cannot model DMA coherency, so the header says outright that keeping the cache honest is the driver's job. The type is named for its concurrency contract, not for DMA, so that no one reads a guarantee into the name. |
-| spsc_queue cached-index | **Landed.** Each side caches the other's index and reloads only when its copy says full/empty. Measured 1.7×–4.9× throughput (median ~2.4×) on a 2-thread benchmark, and **zero size cost** — the cached copies fit in padding the cache-line alignment already created. |
+| compile-time SIMD (CRC, the `flat_map` probe) | A workload. It takes a capability gate, ISA-specific code and a CI job, and would help only large buffers on hosts; the nibble table already made the CRCs 1.7x faster without any of them. |
+| compile-time string map | A caller inside the library. |
+| `bitset` parity with `std` (`flip`, `~`, `&=`, `operator[]`) and `N == 0` | A caller. Adding them later breaks no code. |
 
-### Yellow — needs a capability trait + its own CI job (Tier 1)
-
-**Landed:** `atomic_handle` — capability trait `has_lock_free_handle_atomic_v`,
-gated by `static_assert`, proved by the `handle-atomics` job which asserts the
-expected answer per target *and* that the opposite expectation fails to compile.
-
-**Landed:** `mpmc_queue` — sequence-number (Vyukov) bounded queue, gated on
-`std::atomic<std::size_t>::is_always_lock_free`, sharing the `handle-atomics`
-capability probe. Documented as *lock-free, not wait-free*, and measured to
-**degrade** with thread count rather than scale, so the header says plainly to
-prefer `spsc_queue` when the roles are fixed.
-
-**Open:** compile-time SIMD — but see below; it needs a concrete workload before
-it is worth a tier.
-
-**Not planned**, each for a specific reason rather than lack of time:
+### Not planned
 
 | Item | Why not |
 |---|---|
 | double-width CAS free-list | Superseded by `versioned_handle` before it was ever built. §7 argues the handle is strictly better *for this job*: a full-width counter instead of the bits a pointer can spare, a plain 32-bit CAS instead of `cmpxchg16b`/`CASP`, and no assumption about pointer representation. Building it now would be building the thing that argument says is unnecessary. |
 | bounded hazard domain | Hazard pointers solve "dereference a pointer another thread may free". METL avoids that shape by design — `handle_pool` re-validates a generation on every access instead, so a stale handle resolves to `nullptr` rather than to freed memory. No caller inside the library. Reopen if a pointer-based lock-free structure is ever added. |
 | `atomic<bitfield<...>>` as a distinct type | `bitfield.hpp` already packs; `std::atomic<Carrier>` already sequences. What is left is a CAS retry loop, which `atomic_handle` already demonstrates for a packed word. A new public type for that is API-stability commitment bought with roughly fifteen lines of composition. Reopen if a caller needs single-field atomic update badly enough to justify the Tier 1 job that would come with it. |
+| `tagged_ptr<T, Bits>` | Alignment-derived tagging is portable and harmless, but it no longer has a job here: the free-list ABA problem that motivated it is solved better by `versioned_handle` (§7), and "a small tag beside a pointer" is already covered by `std::variant` and `bitfield`. Adding a public type with no user inside the library buys an API-stability commitment and nothing else. Reopen if a concrete caller appears. |
+| `spin_lock` | See §6. |
+| upper-bit `packed_sync_ptr` | AArch64 PAC signs the top bits, MTE claims 56–59, x86-64 LA57 leaves 7, Intel LAM / AMD UAI give the top bits hardware semantics, and HWASAN uses the top byte. Folly can do this because Meta controls the fleet; a library that does not know its deployment target cannot. The real supported set collapses to "x86-64/AArch64 with no PAC, no MTE, no HWASAN, and LA48" — not worth a tier. Build-time opt-in at best. |
+| OS-assisted tier (futex etc.) | It breaks freestanding and adds little for METL's users. |
 
-Compile-time SIMD stays open but is demoted. Its headline motivation was CRC, and
-that turned out to be a much duller problem: the implementation was
-bit-at-a-time, and a 16-entry nibble table bought 1.7x with no capability gate,
-no ISA-specific code and no new CI job (see the `METL_CRC_TABLE` entry in the
-changelog). A SIMD CRC would need all three, and would only help large buffers on
-hosts. The `flat_map` probe idea is speculative until a workload asks for it.
-
-### Red — possible but a bad trade, or permanently out
-
-| Item | Verdict |
-|---|---|
-| upper-bit `packed_sync_ptr` | Not impossible, but lowest priority. AArch64 PAC signs the top bits, MTE claims 56–59, x86-64 LA57 leaves 7, Intel LAM / AMD UAI give the top bits hardware semantics, and HWASAN uses the top byte. Folly can do this because Meta controls the fleet; a library that does not know its deployment target cannot. The real supported set collapses to "x86-64/AArch64 with no PAC, no MTE, no HWASAN, and LA48" — not worth a tier. Build-time opt-in at best. |
-| heap-fallback containers | Permanent no (I1). |
-| OS-assisted tier (futex etc.) | Breaks freestanding; low value for METL's users. |
-| exceptions / RTTI | Permanent no (I2). |
+Heap fallbacks, exceptions and RTTI are in [§2](#2-permanent-rejections).
 
 ---
 
 ## 6. Why `guarded<T, Lock>`, not a lock policy on every container
-
-The roadmap originally said "retrofit a lock policy onto the existing
-concurrency types". That was rejected on implementation, for a reason worth
-recording:
 
 **A container that locks each operation cannot make a compound operation
 atomic.** `if (!q.full()) q.push(x)` is still a race when both calls lock

@@ -28,11 +28,10 @@ are no binary artifacts to rebuild or redistribute.
 Please report suspected vulnerabilities **privately** — do not open a public
 issue for a security-relevant defect until a fix is available.
 
-- Preferred: open a
-  [GitHub private security advisory](https://github.com/hawk90/metl/security/advisories/new)
-  ("Report a vulnerability"). This keeps the report confidential and lets us
-  collaborate on a fix and coordinated disclosure.
-- Alternatively, email the maintainer with `metl security` in the subject.
+Open a
+[GitHub private security advisory](https://github.com/hawk90/metl/security/advisories/new)
+("Report a vulnerability"). This keeps the report confidential and lets us
+collaborate on a fix and coordinated disclosure.
 
 Please include, where possible:
 

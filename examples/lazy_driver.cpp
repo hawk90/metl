@@ -14,7 +14,7 @@
 // calibration's burst ends, so it can call accel() while the constructor is
 // still running. With -fno-threadsafe-statics the driver is then built twice;
 // with thread-safe statics, a bare-metal __cxa_guard_acquire traps
-// (docs/SCOPE.md section 5, measured under QEMU).
+// (tests/sync/once_flag_irq_test.cpp, run under QEMU).
 //
 // try_call_once never waits and never masks the interrupt around the
 // initializer. The main loop starts calibration; an interrupt that arrives
