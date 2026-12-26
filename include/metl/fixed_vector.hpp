@@ -1021,6 +1021,8 @@ inline void swap(fixed_vector<T, N>& a, fixed_vector<T, N>& b) noexcept(noexcept
 
 /// Removes every element of `v` for which `pred` returns true.
 /// @return The number of elements removed.
+/// @warning `pred` must neither modify nor read `v`: the elements are being moved
+///          together while it runs.
 template <typename T, std::size_t N, typename Pred>
 typename fixed_vector<T, N>::size_type erase_if(fixed_vector<T, N>& v, Pred pred) {
   using size_type = typename fixed_vector<T, N>::size_type;

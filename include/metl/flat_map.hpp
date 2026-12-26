@@ -1039,9 +1039,11 @@ METL_NODISCARD bool operator>=(const flat_map<Key, T, N1, Compare>& lhs,
 
 /// @brief Erases every element of @p map for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p map. An element's destructor may erase other
-///       elements: the search then starts again from the front, so `pred` can be
-///       asked about an element twice. The result does not count those elements.
+/// @note `pred` must not modify @p map but may read it: at each call the elements
+///       erased so far are gone and the others are found.
+/// @note An element's destructor may erase other elements: the search then starts
+///       again from the front, so `pred` can be asked about an element twice. The
+///       result does not count those elements.
 template <typename Key, typename T, std::size_t Capacity, typename Compare, typename Pred>
 typename flat_map<Key, T, Capacity, Compare>::size_type erase_if(flat_map<Key, T, Capacity, Compare>& map,
                                                                  Pred pred) {

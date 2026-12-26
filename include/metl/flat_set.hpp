@@ -892,9 +892,11 @@ METL_NODISCARD bool operator>=(const flat_set<Key, N1, Compare>& lhs, const flat
 
 /// @brief Erases every element of @p set for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p set. An element's destructor may erase other
-///       elements: the search then starts again from the front, so `pred` can be
-///       asked about an element twice. The result does not count those elements.
+/// @note `pred` must not modify @p set but may read it: at each call the elements
+///       erased so far are gone and the others are found.
+/// @note An element's destructor may erase other elements: the search then starts
+///       again from the front, so `pred` can be asked about an element twice. The
+///       result does not count those elements.
 template <typename Key, std::size_t Capacity, typename Compare, typename Pred>
 typename flat_set<Key, Capacity, Compare>::size_type erase_if(flat_set<Key, Capacity, Compare>& set,
                                                               Pred pred) {

@@ -606,7 +606,8 @@ inline void swap(static_unordered_set<Key, N, Hash, KeyEqual>& a,
 
 /// @brief Erases every element of @p set for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p set.
+/// @note `pred` must not modify @p set but may read it: at each call the elements
+///       erased so far are gone and the others are found.
 template <typename Key, std::size_t Capacity, typename Hash, typename KeyEqual, typename Pred>
 typename static_unordered_set<Key, Capacity, Hash, KeyEqual>::size_type erase_if(
     static_unordered_set<Key, Capacity, Hash, KeyEqual>& set, Pred pred) {

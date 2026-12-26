@@ -802,7 +802,8 @@ inline void swap(static_unordered_map<Key, T, N, Hash, KeyEqual>& a,
 
 /// @brief Erases every element of @p map for which @p pred returns true.
 /// @return The number of elements erased.
-/// @note `pred` must not modify @p map.
+/// @note `pred` must not modify @p map but may read it: at each call the elements
+///       erased so far are gone and the others are found.
 template <typename Key, typename T, std::size_t Capacity, typename Hash, typename KeyEqual, typename Pred>
 typename static_unordered_map<Key, T, Capacity, Hash, KeyEqual>::size_type erase_if(
     static_unordered_map<Key, T, Capacity, Hash, KeyEqual>& map, Pred pred) {
