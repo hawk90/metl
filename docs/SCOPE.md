@@ -25,7 +25,7 @@ Four of the five are machine-checked. I3 is the one that needs a human to decide
 *what* the bound is, which is why it gets its own vocabulary below.
 
 What a machine can check is whether a human decided at all, and
-`tools/check_progress_guarantee.py` does: every public header must state a
+`tools/source/check_progress_guarantee.py` does: every public header must state a
 guarantee, in this vocabulary, in its doc comment. The script has an `EXEMPT`
 list for headers with no runtime operation to bound — macros, tag types,
 compile-time traits — and every entry carries its reason.
@@ -144,7 +144,7 @@ The tier is empty.
 
 What is checked, so the rules above do not rest on review:
 
-- `tools/check_tiers.py`: every header under `include/metl/exp/` carries the
+- `tools/source/check_tiers.py`: every header under `include/metl/exp/` carries the
   notice above and names its tracking issue, declares into `metl::exp`, and no
   header outside `exp/` opens that namespace or includes an `exp/` header. A
   core type that wants an experiment's implementation includes it from
@@ -152,10 +152,10 @@ What is checked, so the rules above do not rest on review:
 - `cmake/CheckUmbrella.cmake`: the umbrella header includes every public header
   except those under `exp/`, and fails if it includes one of them.
 - `header-checks` builds each `exp/` header on its own, like any other.
-- `tools/check_conformance.py` gives `exp/` headers no blanket exemption: one that
+- `tools/source/check_conformance.py` gives `exp/` headers no blanket exemption: one that
   holds user objects is registered in the property suite like any other.
 - The single header built for each release comes from the umbrella, so it holds
-  no Tier 2 type, and `tools/check_amalgamation.py` leaves out the tests of
+  no Tier 2 type, and `tools/host/check_amalgamation.py` leaves out the tests of
   `exp/` headers and lists them.
 
 `CODEOWNERS` may delegate an experimental area to the contributor who brought
@@ -318,38 +318,38 @@ fails; this is what it looks like when it succeeds.
 ## 8. The gates
 
 Every machine-checked claim in this repository is one of these. The table is
-enforced: `tools/check_docs.py` rule **D6** fails the build if a
-`tools/check_*.py` is missing from it, or if it names one that does not exist.
+enforced: `tools/source/check_docs.py` rule **D6** fails the build if a
+`check_*.py` under `tools/` is missing from it, or if it names one that does not exist.
 
 | Gate | What it measures | Proves it still bites |
 |---|---|---|
-| [`check_invariants.py`](../tools/check_invariants.py) | I1/I2: no `malloc`, no throw path, no RTTI, in a linked ARM image | a canary TU that must FAIL the audit, **and** `--self-test` — the canary is built `-fno-exceptions -fno-rtti` alongside the probe, so it can only violate `heap`; the self-test is what proves the other two categories still bite |
-| [`check_size.py`](../tools/check_size.py) | code, constants, and static RAM including TLS against per-target budgets, with sections classified by ELF type and flags rather than name; writes the measurement record each release attaches | `--self-test` |
-| [`check_stack.py`](../tools/check_stack.py) | deepest stack frame; rejects any `dynamic` frame outright | `--self-test` |
-| [`check_instructions.py`](../tools/check_instructions.py) | instructions executed per benchmark, via cachegrind | `--self-test` |
-| [`check_qemu_probes.py`](../tools/check_qemu_probes.py) | under QEMU: the runtime stack high-water mark without and with LTO, and guest instructions per benchmark region on each Cortex-M; a missing, saturated or unparseable measurement fails, and a canary must raise the mark | `--self-test` |
-| [`check_api_contract.py`](../tools/check_api_contract.py) | §9 R2/R3/R4/R6 across every public header | `--self-test` |
-| [`check_barriers.py`](../tools/check_barriers.py) | `barrier_full()`, `barrier_acquire()` and `barrier_release()` emit the fences that order device accesses, on Cortex-M, Cortex-A, AArch64 and RISC-V | `--self-test` |
-| [`check_abi_tag.py`](../tools/check_abi_tag.py) | a library and an application built with a different `METL_HARDENING` or exception setting fail to link when a function between them takes a METL type; one that only returns it, or takes it inside another struct, still links (#796); the same settings link; two TUs at different levels that use METL only internally keep their own checks in either link order (#344) | `--self-test` |
-| [`check_project_level.py`](../tools/check_project_level.py) | one `METL_HARDENING_LEVEL` reaches every CMake target, from a subdirectory or an installed package, and a target that asks for another level does not compile | `--self-test` |
-| [`check_layout.py`](../tools/check_layout.py) | no type's `sizeof`, `alignof` or named member offset changed since the last release, in a minor or patch release, unless listed | `--self-test` |
-| [`check_probe_coverage.py`](../tools/check_probe_coverage.py) | every public header is in the I1/I2 probes, or listed with a reason | `--self-test` |
-| [`check_progress_guarantee.py`](../tools/check_progress_guarantee.py) | I3: every public header states a progress guarantee | `--self-test` |
-| [`check_conformance.py`](../tools/check_conformance.py) | that every type holding user objects runs the property suite in `tests/conformance/`, so a bug class fixed in one type is checked in all | `--self-test` |
-| [`check_erase_if_registered.py`](../tools/check_erase_if_registered.py) | that every type with an `erase_if` runs the shared `erase_if` properties in `tests/conformance/` | `--self-test` |
-| [`check_assert_trips.py`](../tools/check_assert_trips.py) | that a test trips every `METL_ASSERT` precondition, as a per-header ratchet that may only fall, so a check that no test trips cannot be deleted or inverted unnoticed (#364) | `--self-test` |
-| [`check_source_rules.py`](../tools/check_source_rules.py) | S1: placement new is `::new`; S2: a check shaped like a memory-safety guard is `METL_HARDEN` or carries its reason; S3: no `constexpr` function that can never be constant-evaluated | `--self-test` |
-| [`check_antipatterns.py`](../tools/check_antipatterns.py) | the anti-patterns in [`antipatterns.yaml`](../tools/antipatterns.yaml), each with the bug that taught it: a regex for those text can show, with reasoned exceptions that may not go stale, and for the rest the CI job or test that catches it, which must still exist | `--self-test`, plus each regex's `bad` and `good` examples |
-| [`check_tiers.py`](../tools/check_tiers.py) | T1–T4: every Tier 2 header under `exp/` carries the experimental notice and names its tracking issue, declares into `metl::exp`, and no other header includes one; `cmake/CheckUmbrella.cmake` keeps them out of the umbrella | `--self-test` |
-| [`check_amalgamation.py`](../tools/check_amalgamation.py) | the shipped single header builds and runs the whole suite | `--self-test` |
-| [`check_docs.py`](../tools/check_docs.py) | D1–D8: the documentation claims a machine can settle | `--self-test` |
-| [`check_compile_fail.py`](../tools/check_compile_fail.py) | that the public `static_assert`s actually fire, and that the gap between how many there are and how many are pinned only shrinks | `--self-test` |
-| [`check_source_compat.py`](../tools/check_source_compat.py) | source compatibility across a minor or patch release: the previous release's tests and examples build and pass against the current headers, and an old test that may break is recorded with its issue (#343) | `--self-test` |
-| [`check_mutants.py`](../tools/check_mutants.py) | that the gates above notice a deliberately broken library | `--self-test` |
-| [`check_changelog.py`](../tools/check_changelog.py) | C1–C3: that every change to code under `include/` carries a well-formed fragment in `changelog.d/`, and that nobody writes into the shared `[Unreleased]` list the fragments replace (#272) | `--self-test` |
-| [`check_commit_message.py`](../tools/check_commit_message.py) | that a pull-request title -- the subject squash-merging puts on main -- follows Conventional Commits with the agreed types | `--self-test` |
-| [`check_provenance.py`](../tools/check_provenance.py) | that a commit on `main` is released only when every `ci.yml` job passed on its exact tree: on the pull request that put the tree there (same repository, the tested tree recorded by `ci-gate`, a documentation-only change chained to a parent that passed), or else in full on the push (#431); and `main-gate`'s verdict over `main.yml` | `--self-test` |
-| [`check_ci_gate.py`](../tools/check_ci_gate.py) | G1–G11. G1–G8: that every gate above can actually stop a merge — each `ci.yml` job is inside the `ci-gate` fan-in, whose verdict is run against synthetic results and must fail on a failed, skipped or cancelled job, and each context in `.github/required-checks.txt` still reports on a pull request — and that `main.yml`'s `main-gate`, which the release gate reads, fans in every `main.yml` job; G9: that every `cmake --build` in a workflow or a tool CI runs names a job count, since a bare `-j` started 118 compiles on a 4-core runner and got CodeQL's runner shut down on main; G10: that every `pip install` in a workflow passes `--require-hashes`, which Scorecard otherwise reports only after the merge; G11: that every job running apt or ccache-action first checks the runner's Ubuntu apt source (`.github/actions/apt-sources`), which some runner images ship empty | `--self-test` |
+| [`check_invariants.py`](../tools/target/check_invariants.py) | I1/I2: no `malloc`, no throw path, no RTTI, in a linked ARM image | a canary TU that must FAIL the audit, **and** `--self-test` — the canary is built `-fno-exceptions -fno-rtti` alongside the probe, so it can only violate `heap`; the self-test is what proves the other two categories still bite |
+| [`check_size.py`](../tools/target/check_size.py) | code, constants, and static RAM including TLS against per-target budgets, with sections classified by ELF type and flags rather than name; writes the measurement record each release attaches | `--self-test` |
+| [`check_stack.py`](../tools/target/check_stack.py) | deepest stack frame; rejects any `dynamic` frame outright | `--self-test` |
+| [`check_instructions.py`](../tools/target/check_instructions.py) | instructions executed per benchmark, via cachegrind | `--self-test` |
+| [`check_qemu_probes.py`](../tools/target/check_qemu_probes.py) | under QEMU: the runtime stack high-water mark without and with LTO, and guest instructions per benchmark region on each Cortex-M; a missing, saturated or unparseable measurement fails, and a canary must raise the mark | `--self-test` |
+| [`check_api_contract.py`](../tools/source/check_api_contract.py) | §9 R2/R3/R4/R6 across every public header | `--self-test` |
+| [`check_barriers.py`](../tools/target/check_barriers.py) | `barrier_full()`, `barrier_acquire()` and `barrier_release()` emit the fences that order device accesses, on Cortex-M, Cortex-A, AArch64 and RISC-V | `--self-test` |
+| [`check_abi_tag.py`](../tools/host/check_abi_tag.py) | a library and an application built with a different `METL_HARDENING` or exception setting fail to link when a function between them takes a METL type; one that only returns it, or takes it inside another struct, still links (#796); the same settings link; two TUs at different levels that use METL only internally keep their own checks in either link order (#344) | `--self-test` |
+| [`check_project_level.py`](../tools/host/check_project_level.py) | one `METL_HARDENING_LEVEL` reaches every CMake target, from a subdirectory or an installed package, and a target that asks for another level does not compile | `--self-test` |
+| [`check_layout.py`](../tools/source/check_layout.py) | no type's `sizeof`, `alignof` or named member offset changed since the last release, in a minor or patch release, unless listed | `--self-test` |
+| [`check_probe_coverage.py`](../tools/source/check_probe_coverage.py) | every public header is in the I1/I2 probes, or listed with a reason | `--self-test` |
+| [`check_progress_guarantee.py`](../tools/source/check_progress_guarantee.py) | I3: every public header states a progress guarantee | `--self-test` |
+| [`check_conformance.py`](../tools/source/check_conformance.py) | that every type holding user objects runs the property suite in `tests/conformance/`, so a bug class fixed in one type is checked in all | `--self-test` |
+| [`check_erase_if_registered.py`](../tools/source/check_erase_if_registered.py) | that every type with an `erase_if` runs the shared `erase_if` properties in `tests/conformance/` | `--self-test` |
+| [`check_assert_trips.py`](../tools/host/check_assert_trips.py) | that a test trips every `METL_ASSERT` precondition, as a per-header ratchet that may only fall, so a check that no test trips cannot be deleted or inverted unnoticed (#364) | `--self-test` |
+| [`check_source_rules.py`](../tools/source/check_source_rules.py) | S1: placement new is `::new`; S2: a check shaped like a memory-safety guard is `METL_HARDEN` or carries its reason; S3: no `constexpr` function that can never be constant-evaluated | `--self-test` |
+| [`check_antipatterns.py`](../tools/source/check_antipatterns.py) | the anti-patterns in [`antipatterns.yaml`](../tools/source/antipatterns.yaml), each with the bug that taught it: a regex for those text can show, with reasoned exceptions that may not go stale, and for the rest the CI job or test that catches it, which must still exist | `--self-test`, plus each regex's `bad` and `good` examples |
+| [`check_tiers.py`](../tools/source/check_tiers.py) | T1–T4: every Tier 2 header under `exp/` carries the experimental notice and names its tracking issue, declares into `metl::exp`, and no other header includes one; `cmake/CheckUmbrella.cmake` keeps them out of the umbrella | `--self-test` |
+| [`check_amalgamation.py`](../tools/host/check_amalgamation.py) | the shipped single header builds and runs the whole suite | `--self-test` |
+| [`check_docs.py`](../tools/source/check_docs.py) | D1–D8: the documentation claims a machine can settle | `--self-test` |
+| [`check_compile_fail.py`](../tools/host/check_compile_fail.py) | that the public `static_assert`s actually fire, and that the gap between how many there are and how many are pinned only shrinks | `--self-test` |
+| [`check_source_compat.py`](../tools/host/check_source_compat.py) | source compatibility across a minor or patch release: the previous release's tests and examples build and pass against the current headers, and an old test that may break is recorded with its issue (#343) | `--self-test` |
+| [`check_mutants.py`](../tools/host/check_mutants.py) | that the gates above notice a deliberately broken library | `--self-test` |
+| [`check_changelog.py`](../tools/repo/check_changelog.py) | C1–C3: that every change to code under `include/` carries a well-formed fragment in `changelog.d/`, and that nobody writes into the shared `[Unreleased]` list the fragments replace (#272) | `--self-test` |
+| [`check_commit_message.py`](../tools/repo/check_commit_message.py) | that a pull-request title -- the subject squash-merging puts on main -- follows Conventional Commits with the agreed types | `--self-test` |
+| [`check_provenance.py`](../tools/repo/check_provenance.py) | that a commit on `main` is released only when every `ci.yml` job passed on its exact tree: on the pull request that put the tree there (same repository, the tested tree recorded by `ci-gate`, a documentation-only change chained to a parent that passed), or else in full on the push (#431); and `main-gate`'s verdict over `main.yml` | `--self-test` |
+| [`check_ci_gate.py`](../tools/repo/check_ci_gate.py) | G1–G11. G1–G8: that every gate above can actually stop a merge — each `ci.yml` job is inside the `ci-gate` fan-in, whose verdict is run against synthetic results and must fail on a failed, skipped or cancelled job, and each context in `.github/required-checks.txt` still reports on a pull request — and that `main.yml`'s `main-gate`, which the release gate reads, fans in every `main.yml` job; G9: that every `cmake --build` in a workflow or a tool CI runs names a job count, since a bare `-j` started 118 compiles on a 4-core runner and got CodeQL's runner shut down on main; G10: that every `pip install` in a workflow passes `--require-hashes`, which Scorecard otherwise reports only after the merge; G11: that every job running apt or ccache-action first checks the runner's Ubuntu apt source (`.github/actions/apt-sources`), which some runner images ship empty | `--self-test` |
 
 `check_ci_gate.py` is last for a reason: it is the gate on the gates. The
 required contexts are listed in `.github/required-checks.txt`, and `ci-gate` is
@@ -360,17 +360,17 @@ required (editing the matrix would leave the branch pending forever), and a
 *skipped* required check counts as **passing**, which is why G3 insists on
 `if: always()` and G5 refuses to require anything that skips on a pull request.
 
-Not in the table because they are not `tools/check_*.py` gates: `metl_header_odr_link`
+Not in the table because they are not `check_*.py` gates: `metl_header_odr_link`
 (two TUs that each include every public header, linked into one program), the `sizeof` ratchet
 (`tests/core/ram_footprint_test.cpp`), the comparison-count bound
 (`tests/containers/operation_count_test.cpp`), the coverage floor and the
-missed-line records (`tools/coverage.py`, `tools/coverage_records.txt`), the clang-tidy finding baseline
-(`tools/clang_tidy_report.py`, `tools/clang_tidy_baseline.txt`), and the
+missed-line records (`tools/host/coverage.py`, `tools/host/coverage_records.txt`), the clang-tidy finding baseline
+(`tools/host/clang_tidy_report.py`, `tools/host/clang_tidy_baseline.txt`), and the
 consumer-warning matrix in `ci.yml`.
 
 ### How the invariant gate works
 
-`tools/check_invariants.py` reads the **symbol table of a fully linked image**
+`tools/target/check_invariants.py` reads the **symbol table of a fully linked image**
 (`nm`) and fails if forbidden symbols are present. It does not run the binary.
 
 Two design notes worth preserving:
@@ -404,7 +404,7 @@ is also the size ratchet's fixed workload, so the rest of the public API is in
 `invariant_api_probe.cpp`, which has no size budget. `embedded_smoke.cpp` is not
 linked: its namespace-scope objects register destructors through `__cxa_atexit`,
 which newlib can route to `_malloc_r`; see the comment at the top of
-`tests/embedded/invariant_probe.cpp`. `tools/check_probe_coverage.py` fails when a
+`tests/embedded/invariant_probe.cpp`. `tools/source/check_probe_coverage.py` fails when a
 public header is neither used by a probe nor listed with a reason. It checks that a
 header is included and one of its names is used, not that every member function
 is instantiated. A probe that does not call a function proves nothing about it.
@@ -512,7 +512,7 @@ exists to prevent: `v.try_push_back(x);` as a statement is a silent overflow.
 
 So is an asserting form whose return value is its only output: `parse_uint`
 returns the value it parsed, and `format_uint` the span it wrote, which is the
-only record of the text's length. `tools/check_api_contract.py` lists them as
+only record of the text's length. `tools/source/check_api_contract.py` lists them as
 `RESULT_ONLY`, each with its reason.
 
 ### R4 — the exception, and only this one
@@ -523,7 +523,7 @@ its plain name: `erase(key)` ("was it present") and
 `contains`, `empty` and `full` are ordinary `[[nodiscard]]` queries.
 `m.erase(k);` is a legitimate idiom and must not warn.
 
-The full list lives in `tools/check_api_contract.py` as `BOOL_ALLOWLIST`, one
+The full list lives in `tools/source/check_api_contract.py` as `BOOL_ALLOWLIST`, one
 entry per name **with its reason**, so a future reader sees a decision rather
 than an omission. Its `DISCARDABLE` subset -- the answers about an operation the
 caller runs for its effect, such as `erase`, `fsm::dispatch` and
@@ -571,7 +571,7 @@ row from this table; a shape not in it needs a reason recorded here.
 ### How it is enforced
 
 R2, R3, R4 and R6 are mechanical and are checked by the **`api-contract`** job
-(`tools/check_api_contract.py`), which also has a `--self-test` canary — a gate
+(`tools/source/check_api_contract.py`), which also has a `--self-test` canary — a gate
 that cannot fail is not a gate, the same argument as §8's `invariant_canary`. The
 forward-iterator constraint in R1 is proved by compiling
 `tests/compile_fail/forward_iterator_required.cpp` both ways and requiring the

@@ -19,7 +19,7 @@
 //                              the elements it accepted before are gone.
 //                              Exceptions builds only.
 //
-// tools/check_erase_if_registered.py fails when a header has an `erase_if` that
+// tools/source/check_erase_if_registered.py fails when a header has an `erase_if` that
 // its adapter does not pass on to these.
 
 #include "conformance.hpp"

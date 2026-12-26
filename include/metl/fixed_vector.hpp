@@ -102,7 +102,7 @@ namespace detail {
 // detail/array_storage.hpp). array_storage::data() goes through a
 // reinterpret_cast, which is never constant-evaluable, so nothing that reaches
 // it is constexpr: a constexpr function that can never be constant-evaluated is
-// ill-formed, no diagnostic required (S3 in tools/check_source_rules.py, #581).
+// ill-formed, no diagnostic required (S3 in tools/source/check_source_rules.py, #581).
 template <typename T, std::size_t Capacity>
 class vector_state : capacity_storage<array_storage<T, Capacity>> {
   using storage_holder = capacity_storage<array_storage<T, Capacity>>;

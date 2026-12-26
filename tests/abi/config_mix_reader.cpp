@@ -1,4 +1,4 @@
-// Compiled twice into one program by tools/check_abi_tag.py, each time at a
+// Compiled twice into one program by tools/host/check_abi_tag.py, each time at a
 // different METL_HARDENING level and with METL_ABI_READER naming the function.
 // fixed_vector stays inside each translation unit: no METL type crosses into
 // the other, so mixing the levels is allowed, and each copy must keep the

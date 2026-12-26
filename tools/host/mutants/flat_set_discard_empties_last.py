@@ -1,0 +1,15 @@
+"""A mutant for tools/host/check_mutants.py: one behaviour change a named gate must reject."""
+
+MUTANT = {
+    "name": "flat_set_discard_empties_last",
+    "file": "include/metl/flat_set.hpp",
+    "why": "A container that destroys its elements before it reports itself empty lets a "
+           "destructor that erases its own element destroy it a second time.",
+    "kills": "ctest:invariant_sweep",
+    "old": """    table_.comp_size.value = 0;
+    detail::destroy_except(data(), end, dead);
+""",
+    "new": """    detail::destroy_except(data(), end, dead);
+    table_.comp_size.value = 0;
+""",
+}

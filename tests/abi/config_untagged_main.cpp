@@ -1,5 +1,5 @@
 // The application side of config_untagged_lib.cpp. It calls one of the two
-// functions, so tools/check_abi_tag.py can tell which one links.
+// functions, so tools/host/check_abi_tag.py can tell which one links.
 
 #include "config_untagged.hpp"
 

@@ -10,7 +10,7 @@
 #
 # Tier 2 headers under metl/exp/ are the exception, in both directions: the
 # umbrella must NOT include them (docs/SCOPE.md section 3: a user opts in by
-# naming one). tools/check_tiers.py holds the other Tier 2 rules.
+# naming one). tools/source/check_tiers.py holds the other Tier 2 rules.
 
 if(NOT DEFINED METL_INCLUDE_DIR)
   message(FATAL_ERROR "CheckUmbrella: METL_INCLUDE_DIR must be defined")

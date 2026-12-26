@@ -1,0 +1,221 @@
+# Lines of include/metl that no test can run or measure, with the reason.
+# tools/host/coverage.py fails on a missed or partial line not named here, and on a
+# line named here that is no longer missed or partial; see its docstring.
+#
+# <header>
+#     <kind>: <why>
+#         <the line's code, as the header has it, without the indentation>
+
+include/metl/assert.hpp
+    unmeasurable: the default assert and panic handlers end in std::abort(), which exits before the profile is written
+        [[noreturn]] inline void default_assert_handler(const char*, const char*, int) noexcept {
+        std::abort();
+        [[noreturn]] inline void default_panic_handler(const char*, const char*, int) noexcept {
+        std::abort();
+
+include/metl/bit.hpp
+    compile-time: Clang folds these calls; a run-time-only wrong result fails bit_test (bit_floor, bit_ceil)
+        METL_NODISCARD constexpr T bit_floor(T value) noexcept {
+        if (value == 0) {
+        return 0;
+        return static_cast<T>(T{1} << (bit_width(value) - 1));
+        if (value <= 1) {
+        return 1;
+
+include/metl/bitfield.hpp
+    unreachable: the too-wide check is taken only in a constant evaluation, where the call to the non-constexpr function is the compile error; at run time in_constant_evaluation() is false and the value is masked
+        inline void bitfield_value_too_wide() noexcept {}
+        if (detail::in_constant_evaluation() && !fits(field_val)) {
+        detail::bitfield_value_too_wide();
+        if (detail::in_constant_evaluation() && !fits(field_val)) {
+        detail::bitfield_value_too_wide();
+        if (detail::in_constant_evaluation() &&
+        static_cast<underlying>(static_cast<T>(e)) != static_cast<underlying>(e)) {
+        detail::bitfield_value_too_wide();
+
+include/metl/coro/stepper.hpp
+    unreachable: the class-scope operator delete exists so the virtual destructor's deleting form does not link the global one (#548); delete through a stepper does not compile, so nothing calls it
+        static void operator delete(void*) noexcept {}
+    unreachable: the array form exists only so `delete[]` through a stepper does not reach the global one; being protected, it rejects that at compile time, so nothing calls it (#742)
+        static void operator delete[](void*) noexcept {}
+include/metl/coro/scheduler.hpp
+    compile-time: Clang folds the static constexpr call; coro_scheduler_test checks the value
+        METL_NODISCARD static constexpr size_type capacity() noexcept { return Capacity; }
+
+include/metl/detail/atomic_ref_ops.hpp
+    unreachable: the switch's no-match branch: every std::memory_order value has a case
+        switch (order) {
+        switch (order) {
+
+include/metl/detail/constant_init.hpp
+    compile-time: Clang folds in_constant_evaluation() to its constant at each call; the callers' run-time arms run
+        METL_NODISCARD constexpr bool in_constant_evaluation() noexcept {
+        return std::is_constant_evaluated();
+        return __builtin_is_constant_evaluated();
+        return __builtin_is_constant_evaluated();
+        return false;
+    compile-time: zeroes storage only during constant evaluation
+        if (in_constant_evaluation()) {
+        storage = S{};
+        if (in_constant_evaluation()) {
+        for (std::size_t i = 0; i < N; ++i) {
+        bytes[i] = 0;
+
+include/metl/detail/crc.hpp
+    compile-time: the nibble-table builders run only to initialize constexpr tables
+        constexpr crc_nibble_table<Crc, Polynomial, true> make_crc_nibble_table_reflected() noexcept {
+        crc_nibble_table<Crc, Polynomial, true> table{};
+        for (unsigned index = 0; index < 16u; ++index) {
+        Crc value = static_cast<Crc>(index);
+        for (int step = 0; step < 4; ++step) {
+        value = ((value & Crc{1}) != Crc{0}) ? static_cast<Crc>((value >> 1u) ^ Polynomial)
+        : static_cast<Crc>(value >> 1u);
+        table.entries[index] = value;
+        return table;
+        constexpr crc_nibble_table<Crc, Polynomial, false> make_crc_nibble_table_forward() noexcept {
+        constexpr unsigned width = sizeof(Crc) * 8u;
+        constexpr Crc top_bit = static_cast<Crc>(Crc{1} << (width - 1u));
+        crc_nibble_table<Crc, Polynomial, false> table{};
+        for (unsigned index = 0; index < 16u; ++index) {
+        Crc value = static_cast<Crc>(static_cast<Crc>(index) << (width - 4u));
+        for (int step = 0; step < 4; ++step) {
+        value = ((value & top_bit) != Crc{0}) ? static_cast<Crc>((value << 1u) ^ Polynomial)
+        : static_cast<Crc>(value << 1u);
+        table.entries[index] = value;
+        return table;
+
+include/metl/detail/ring_core.hpp
+    compile-time: zeroes storage only during constant evaluation
+        if (in_constant_evaluation()) {
+        this->zero_storage_for_constant_init();
+    compile-time: Clang folds the constexpr capacity() call; the tests check the value
+        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+    unreachable: advance at Capacity 0: its only caller, pop_front, HARDENs `size_ > 0` first, which a zero-capacity ring never satisfies
+        (void)index;
+        return 0;
+
+include/metl/endian.hpp
+    compile-time: Clang folds these calls; a run-time-only wrong result fails endian_test
+        METL_NODISCARD constexpr T to_little_endian(T value) noexcept {
+        if constexpr (sizeof(T) == 1 || endian::native == endian::little) {
+        return value;
+        } else {
+        return byteswap(value);
+        METL_NODISCARD constexpr T to_big_endian(T value) noexcept {
+        if constexpr (sizeof(T) == 1 || endian::native == endian::big) {
+        return value;
+        } else {
+        return byteswap(value);
+        METL_NODISCARD constexpr T from_little_endian(T value) noexcept {
+        return to_little_endian(value);
+        METL_NODISCARD constexpr T from_big_endian(T value) noexcept {
+        return to_big_endian(value);
+
+include/metl/event_dispatcher.hpp
+    unreachable: the id counter wraps only after 2^64 subscriptions, and it is private
+        if (next_id_ == 0) {
+        next_id_ = 1;  // wrapped: keep 0 unissued, it marks a free slot
+    compile-time: Clang folds the constexpr capacity() call; the tests check the value
+        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+    unreachable: the zero-capacity dispatcher's try_subscribe always gives nullopt, so its subscribe never takes the id (#155)
+        METL_ASSERT(id.has_value());
+        return id.has_value() ? *id : listener_id{};
+
+include/metl/expected.hpp
+    unreachable: undo_failed() is the stop itself; its condition is false by construction, so the side that does not stop never runs (#748)
+        METL_HARDEN(undone);
+
+include/metl/fixed_queue.hpp
+    compile-time: Clang folds the constexpr capacity() call; the tests check the value
+        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+
+include/metl/fixed_stack.hpp
+    compile-time: Clang folds the constexpr capacity() call; the tests check the value
+        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+
+include/metl/fixed_vector.hpp
+    compile-time: zeroes storage only during constant evaluation
+        if (in_constant_evaluation()) {
+        this->zero_storage_for_constant_init();
+
+include/metl/in_place.hpp
+    compile-time: only the inline constexpr `nullopt` object calls it
+        explicit constexpr nullopt_t(private_tag) noexcept {}
+
+include/metl/intrusive_ptr.hpp
+    compile-time: only the inline constexpr tag objects call these constructors
+        explicit constexpr adopt_ref_t(int) noexcept {}
+        explicit constexpr retain_ref_t(int) noexcept {}
+
+include/metl/mmio.hpp
+    compile-time: mmio_ptr's constexpr pointer constructor takes the untaken arm only during constant evaluation, which tests/bits/mmio_test.cpp does and the profile cannot see.
+        if (!detail::in_constant_evaluation()) {
+
+include/metl/object_pool.hpp
+    compile-time: Clang folds the constexpr capacity() call; the tests check the value
+        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
+
+include/metl/ring_buffer.hpp
+    artifact: it runs: ring_buffer_test fails when it is replaced with std::abort(). llvm-cov reads 0 for the line after an `if constexpr` whose taken branch returns
+        return this->emplace_back(std::forward<Args>(args)...);
+
+include/metl/span.hpp
+    compile-time: kResultExtent is a constexpr initializer over template parameters
+        (Count != dynamic_extent ? Count : (Extent != dynamic_extent ? Extent - Offset : dynamic_extent));
+
+include/metl/static_unordered_map.hpp
+    unreachable: skip_to_occupied's null-container check: every caller passes `this`
+        if (map_ == nullptr) {
+        return;
+        if (map_ == nullptr) {
+        return;
+
+include/metl/static_unordered_set.hpp
+    unreachable: skip_to_occupied's null-container check: every caller passes `this`
+        if (set_ == nullptr) {
+        return;
+
+include/metl/detail/chained_table.hpp
+    compile-time: zeroes storage only during constant evaluation
+        if (in_constant_evaluation()) {
+        zero_for_constant_init(storage);
+
+include/metl/arena_allocator.hpp
+    unreachable: the zero-byte arena's try_allocate and try_emplace always fail, so its asserting forms never pass their check (#696)
+        METL_ASSERT(memory != nullptr);
+        METL_ASSERT(object != nullptr);
+
+include/metl/monotonic_buffer.hpp
+    unreachable: the zero-byte buffer's try_allocate and try_emplace always fail, so its asserting forms never pass their check (#696)
+        METL_ASSERT(memory != nullptr);
+        METL_ASSERT(object != nullptr);
+
+include/metl/object_pool.hpp
+    unreachable: the zero-capacity pool's try_emplace always fails, so its emplace never passes its check (#696)
+        METL_ASSERT(object != nullptr);
+
+include/metl/handle_pool.hpp
+    unreachable: the zero-capacity pool issues no handle and has no index, so these checks never pass (#696)
+        METL_ASSERT(handle.valid());
+        METL_ASSERT(index < capacity());
+
+include/metl/detail/array_storage.hpp
+    unreachable: a zero-capacity fixed_vector stores no element, so it never asks for a slot's address (#696)
+        static constexpr void* slot(std::size_t /*index*/) noexcept { return nullptr; }
+
+include/metl/detail/ring_core.hpp
+    unreachable: a zero-capacity ring stores no element, so no element is ever reached (#696)
+        METL_DETAIL_NO_SLOT_IS_REACHED();
+        METL_DETAIL_NO_SLOT_IS_REACHED();
+
+include/metl/fixed_vector.hpp
+    unreachable: a zero-capacity vector stores no element, so no slot is ever reached (#696)
+        METL_DETAIL_NO_SLOT_IS_REACHED();
+
+include/metl/flat_map.hpp
+    unreachable: a zero-capacity map stores no element, so no slot is ever reached (#696)
+        METL_DETAIL_NO_SLOT_IS_REACHED();
+
+include/metl/flat_set.hpp
+    unreachable: a zero-capacity set stores no element, so no slot is ever reached (#696)
+        METL_DETAIL_NO_SLOT_IS_REACHED();

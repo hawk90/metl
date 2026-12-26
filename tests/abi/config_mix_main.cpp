@@ -1,4 +1,4 @@
-// The program tools/check_abi_tag.py links from two config_mix_reader.cpp
+// The program tools/host/check_abi_tag.py links from two config_mix_reader.cpp
 // objects: read_unchecked built at METL_HARDENING_NONE, read_checked at FAST.
 // `unchecked` must return; `checked` must stop at the assert.
 

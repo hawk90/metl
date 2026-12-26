@@ -1,6 +1,6 @@
 // METL invariant probe -- the LINKED image the symbol audit runs against.
 //
-// tools/check_invariants.py reads this image's symbol table and fails if any
+// tools/target/check_invariants.py reads this image's symbol table and fails if any
 // heap / exception / RTTI symbol is present. See docs/SCOPE.md section 8.
 //
 // Three constraints shape this file, and each one is load-bearing:

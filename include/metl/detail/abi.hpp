@@ -13,7 +13,7 @@
 // - Two translation units built with different settings, each using METL only
 //   inside itself, keep their own code. Without the tag the linker keeps one
 //   copy of each inline function, chosen by link order, and a FAST TU can run
-//   the NONE copy of operator[] (tools/check_abi_tag.py reproduces it).
+//   the NONE copy of operator[] (tools/host/check_abi_tag.py reproduces it).
 // - A function that takes a METL type across them, such as one in a prebuilt
 //   SDK built at another level, fails to link. The undefined symbol names the
 //   caller's configuration; `nm -C` on the library shows the other.
@@ -82,9 +82,9 @@
 // It moves to the next pre-release in the first change after a pre-release
 // tag, so the tree in between never shares a name with the tag before it; a
 // release sets it to empty. release.yml checks it against the tag
-// (tools/check_abi_tag.py --release-tag).
+// (tools/host/check_abi_tag.py --release-tag).
 //
-// Not a setting. The #ifndef is for tools/check_abi_tag.py, which builds two
+// Not a setting. The #ifndef is for tools/host/check_abi_tag.py, which builds two
 // pre-releases from one tree.
 #ifndef METL_DETAIL_ABI_PRERELEASE
 #define METL_DETAIL_ABI_PRERELEASE rc1_

@@ -1,5 +1,5 @@
 // The type layouts METL commits to on ARM (#539): sizeof, alignof and the offsets of
-// the members a user names. tools/check_layout.py compares these rows with the
+// the members a user names. tools/source/check_layout.py compares these rows with the
 // previous release and fails on a change in a minor or patch release, unless the
 // change is listed there. The invariants job compiles this file for each Cortex-M,
 // so a row that stops matching the headers stops the build.

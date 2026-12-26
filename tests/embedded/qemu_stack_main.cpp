@@ -25,7 +25,7 @@
 //     one word short. The pattern is not a value any of this code computes.
 //
 // The output is one line, `METL_STACK_HWM <bytes>` or
-// `METL_STACK_HWM saturated`, which tools/check_qemu_probes.py grades. The
+// `METL_STACK_HWM saturated`, which tools/target/check_qemu_probes.py grades. The
 // runner shim's METL_QEMU_EXIT line follows it.
 
 #include <cstddef>

@@ -10,10 +10,10 @@
 // than any seed. What this adds is that the oracles now run wherever ctest runs
 // -- Linux, macOS and Windows, gcc, clang and MSVC, under the sanitizers, under
 // LTO, through the amalgamation -- and that a mutation whose only killer is a
-// harness can be caught by tools/check_mutants.py without libFuzzer on the
+// harness can be caught by tools/host/check_mutants.py without libFuzzer on the
 // machine.
 //
-// THE LIMIT: the cross targets are not covered. tools/run_qemu_tests.py discovers
+// THE LIMIT: the cross targets are not covered. tools/target/run_qemu_tests.py discovers
 // `tests/**/*_test.cpp`, and these targets are not in tests/, so no oracle runs
 // on Cortex-M. That is the interesting half -- 32-bit size_type and a different
 // ABI are where a container's index arithmetic would differ from the host. The

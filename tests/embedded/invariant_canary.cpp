@@ -1,7 +1,7 @@
 // METL invariant canary -- the NEGATIVE control for the symbol audit.
 //
 // This image deliberately violates the invariants: it calls operator new and
-// malloc. tools/check_invariants.py MUST report violations for it. The CI job
+// malloc. tools/target/check_invariants.py MUST report violations for it. The CI job
 // asserts a non-zero exit here, so a broken or silently no-op audit fails the
 // build instead of quietly passing everything.
 //

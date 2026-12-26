@@ -1,4 +1,4 @@
-// The library side of config_untagged.hpp, built by tools/check_abi_tag.py.
+// The library side of config_untagged.hpp, built by tools/host/check_abi_tag.py.
 
 #include "config_untagged.hpp"
 

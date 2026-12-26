@@ -1,5 +1,5 @@
 // The QEMU runner's negative control. One CHECK fails, so this must report
-// METL_QEMU_EXIT 1. tools/run_qemu_tests.py runs it before the suite and stops
+// METL_QEMU_EXIT 1. tools/target/run_qemu_tests.py runs it before the suite and stops
 // if it reads anything else: a runner that cannot see this failure reports
 // every real test as passing too.
 #include "metl_check.hpp"

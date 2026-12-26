@@ -8,7 +8,7 @@
 #
 # Registered with ctest under the `bench` label and run with --quick, so CI can
 # prove they still build and run without pretending a shared runner produces
-# meaningful times. No gate on time; tools/check_instructions.py gates the
+# meaningful times. No gate on time; tools/target/check_instructions.py gates the
 # instruction counts. Run them by hand for real numbers.
 # ---------------------------------------------------------------------------
 

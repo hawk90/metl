@@ -1,11 +1,11 @@
 // Instructions the Cortex-M build executes per benchmark region, counted under
 // QEMU (#338).
 //
-// tools/check_instructions.py counts the HOST build's instructions with
+// tools/target/check_instructions.py counts the HOST build's instructions with
 // cachegrind, which gates the algorithm but not the ARM code METL ships. This
 // probe is the target half: the same kind of fixed-work region, cross-compiled,
 // run under qemu-system-arm, with every guest instruction between two markers
-// counted by tools/check_qemu_probes.py.
+// counted by tools/target/check_qemu_probes.py.
 //
 // HOW A REGION IS DELIMITED. `metl_region_begin` and `metl_region_end` are
 // noinline functions with nothing in them. The tool runs QEMU with one
@@ -17,7 +17,7 @@
 //
 // THE WORK MUST SURVIVE -Os. Containers live in static storage and every result
 // goes to a volatile sink, so the compiler cannot prove a push and its pop
-// cancel and delete both -- the failure tools/check_instructions.py's own
+// cancel and delete both -- the failure tools/target/check_instructions.py's own
 // ring_buffer benchmark records twice.
 //
 // What this does NOT measure: time. QEMU executes instructions; it does not

@@ -1,7 +1,7 @@
 // What a METL container costs in RAM, asserted rather than assumed.
 //
-// WHY THIS EXISTS. tools/check_size.py gates the static storage of a probe, and
-// tools/check_stack.py the stack frames. Neither says which container grew: this
+// WHY THIS EXISTS. tools/target/check_size.py gates the static storage of a probe, and
+// tools/target/check_stack.py the stack frames. Neither says which container grew: this
 // pins `sizeof` per type.
 //
 // Invariant I1 ("no heap") is enforced by proving `malloc` is absent from the

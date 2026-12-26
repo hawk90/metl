@@ -8,7 +8,7 @@
 // tolerance, same everything the fuzz harnesses look at. The cost would be
 // visible only in a number no test computed.
 //
-// This is the complement to tools/check_instructions.py, not a duplicate of it.
+// This is the complement to tools/target/check_instructions.py, not a duplicate of it.
 // That gate counts x86 instructions on the CI host, so it sees the whole cost
 // including code generation, and it cannot run on the target. This one counts
 // COMPARISONS, which is a property of the algorithm rather than of any

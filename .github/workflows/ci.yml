@@ -82,7 +82,7 @@ jobs:
       - name: Documentation gate (documentation-only changes)
         # The same check api-contract runs, which is skipped on this path.
         if: steps.classify.outputs.code == 'false'
-        run: tools/check_docs.py
+        run: tools/source/check_docs.py
 
       # CHANGELOG.md and changelog.d/ are Markdown, so a pull request that
       # touches only them takes this path too, and api-contract -- where the
@@ -90,7 +90,7 @@ jobs:
       # C3 has nothing to check when nothing under include/ changed.
       - name: Changelog gate (documentation-only changes)
         if: steps.classify.outputs.code == 'false'
-        run: tools/check_changelog.py
+        run: tools/repo/check_changelog.py
 
   # ---------------------------------------------------------------------------
   # Preflight fast-gate — every other job `needs:` this, so a compile/test break
@@ -250,14 +250,14 @@ jobs:
         run: ctest --no-tests=error --test-dir build -j --output-on-failure -C ${{ matrix.build_type }}
 
       # Every METL_ASSERT a test trips is logged, and the ratchet in
-      # tools/check_assert_trips.py says how many each header may still leave
+      # tools/host/check_assert_trips.py says how many each header may still leave
       # untripped (#364). One row: which asserts the tests trip does not depend
       # on the compiler, and asserts are live in Debug.
       - name: Every METL_ASSERT is tripped by a test (ratchet)
         if: matrix.os == 'ubuntu-26.04' && matrix.compiler.cc == 'clang' && matrix.build_type == 'Debug'
         run: |
-          tools/check_assert_trips.py --self-test
-          tools/check_assert_trips.py --build-dir build
+          tools/host/check_assert_trips.py --self-test
+          tools/host/check_assert_trips.py --build-dir build
 
       - name: Upload test logs on failure
         if: failure() || cancelled()
@@ -480,7 +480,7 @@ jobs:
           # `@` ends the name. The restore matches `ccache-<key>-` and takes
           # the newest, so `asan-ubsan` without it also matched
           # `asan-ubsan-optimized`'s entries and started from those objects:
-          # 12 of 279 compiles hit (run 42219978331). tools/prune_caches.py
+          # 12 of 279 compiles hit (run 42219978331). tools/repo/prune_caches.py
           # fails on such a pair.
           key: ${{ github.job }}-${{ runner.os }}-${{ matrix.san }}@
           max-size: 300M
@@ -570,7 +570,7 @@ jobs:
 
       # Explicit MinSizeRel (-Os, NDEBUG) build so per-build binary size is
       # visible in the log. This print is log-only; the size figure that is
-      # gated lives in the `invariants` job (tools/check_size.py).
+      # gated lives in the `invariants` job (tools/target/check_size.py).
       - name: Configure (MinSizeRel, -Os)
         run: |
           cmake -B build-arm-minsizerel -S . \
@@ -688,7 +688,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # Alone in its set, so every job shares one cache entry of it (G12 in
-      # tools/check_ci_gate.py).
+      # tools/repo/check_ci_gate.py).
       - name: Install the ARM toolchain
         if: matrix.arm_toolchain
         uses: ./.github/actions/apt-install
@@ -755,10 +755,10 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          python3 tools/check_abi_tag.py --self-test --cxx g++
-          python3 tools/check_abi_tag.py --cxx g++
-          python3 tools/check_abi_tag.py --cxx clang++
-          python3 tools/check_abi_tag.py --cxx clang++ --std c++20
+          python3 tools/host/check_abi_tag.py --self-test --cxx g++
+          python3 tools/host/check_abi_tag.py --cxx g++
+          python3 tools/host/check_abi_tag.py --cxx clang++
+          python3 tools/host/check_abi_tag.py --cxx clang++ --std c++20
 
   # ---------------------------------------------------------------------------
   # ARM hint instructions across architecture versions.
@@ -783,7 +783,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # Alone in its set, so every job shares one cache entry of it (G12 in
-      # tools/check_ci_gate.py).
+      # tools/repo/check_ci_gate.py).
       - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
@@ -843,10 +843,10 @@ jobs:
       # A fence for threads (`dmb ish`, `fence rw,rw`) in place of one that
       # reaches a DMA master passes every test (#271): read the instruction.
       - name: The barrier check must still bite (canary)
-        run: tools/check_barriers.py --self-test
+        run: tools/target/check_barriers.py --self-test
 
       - name: register_access.hpp's barriers order device accesses
-        run: tools/check_barriers.py --require-all
+        run: tools/target/check_barriers.py --require-all
 
   # ---------------------------------------------------------------------------
   # Big-endian build — exercises endian.hpp on a real big-endian target.
@@ -1059,7 +1059,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # Alone in its set, so every job shares one cache entry of it (G12 in
-      # tools/check_ci_gate.py).
+      # tools/repo/check_ci_gate.py).
       - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
@@ -1109,7 +1109,7 @@ jobs:
   # Deny-list, not allow-list. A curated set of "embedded-appropriate checks"
   # would silently miss every type added afterwards, which is the exact failure
   # mode docs/SCOPE.md §8 records for the invariant probe. Every test runs unless
-  # tools/run_qemu_tests.py excludes it with a stated reason.
+  # tools/target/run_qemu_tests.py excludes it with a stated reason.
   #
   # BLOCKING on purpose, and a timeout counts as a failure. The smoke job
   # tolerates a timeout because its proof is "the program ran at all"; a
@@ -1153,7 +1153,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # Alone in its set, so every job shares one cache entry of it (G12 in
-      # tools/check_ci_gate.py).
+      # tools/repo/check_ci_gate.py).
       - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
@@ -1176,12 +1176,12 @@ jobs:
           fi
 
       - name: The runner's grading must still bite (canary)
-        run: tools/run_qemu_tests.py --self-test
+        run: tools/target/run_qemu_tests.py --self-test
 
       - name: Cross-compile and run the test suite on ${{ matrix.cpu }}
         timeout-minutes: 10
         run: |
-          tools/run_qemu_tests.py \
+          tools/target/run_qemu_tests.py \
             --cpu ${{ matrix.cpu }} \
             --machine ${{ matrix.machine }}
 
@@ -1191,7 +1191,7 @@ jobs:
       - name: Break the Cortex-M-only code on purpose; the tests here must notice
         if: matrix.cpu == 'cortex-m3'
         timeout-minutes: 15
-        run: tools/check_mutants.py --kinds qemu
+        run: tools/host/check_mutants.py --kinds qemu
 
       - name: Upload build/run logs on failure
         if: failure() || cancelled()
@@ -1325,10 +1325,10 @@ jobs:
   #     static_assert reads as uncovered lines; detail/crc.hpp shows 58% lines
   #     at 100% branches for that reason alone.
   #   * A folded constant condition counts as a missed branch in llvm-cov's lcov
-  #     export; see tools/coverage.py, #363.
+  #     export; see tools/host/coverage.py, #363.
   #
   # Beyond the floors, every missed or partial line must be tested or listed
-  # in tools/coverage_records.txt with the reason no test can reach it (#418).
+  # in tools/host/coverage_records.txt with the reason no test can reach it (#418).
   # An unlisted gap fails this job, and so does a listed line that is no longer
   # a gap, so a new gap cannot hide behind the floors' margin.
   #
@@ -1370,7 +1370,7 @@ jobs:
           cache-key: build-essential-clang-llvm
 
       - name: The coverage arithmetic must still match Codecov's (canary)
-        run: tools/coverage.py --self-test
+        run: tools/host/coverage.py --self-test
 
       # Lines are Codecov's figure (a partly taken line is not covered), from
       # the same lcov file the upload below sends, so the badge and this floor
@@ -1381,7 +1381,7 @@ jobs:
           CXX: clang++
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
-        run: tools/coverage.py --min-lines 97.4 --min-branches 97.0 --lcov build-coverage/metl.lcov --configurations
+        run: tools/host/coverage.py --min-lines 97.4 --min-branches 97.0 --lcov build-coverage/metl.lcov --configurations
 
       # Display only: the floors above are the gate, and codecov.yml makes
       # Codecov's own statuses informational. A fork's pull request gets no OIDC
@@ -1505,7 +1505,7 @@ jobs:
           # check_changelog.py --base diffs against the merge base.
           fetch-depth: 0
 
-      # python3-yaml: tools/check_antipatterns.py reads tools/antipatterns.yaml.
+      # python3-yaml: tools/source/check_antipatterns.py reads tools/source/antipatterns.yaml.
       # From apt, not pip: the runner's Python is externally managed (PEP 668).
       - name: Install build deps
         uses: ./.github/actions/apt-install
@@ -1514,104 +1514,104 @@ jobs:
           cache-key: build-essential-clang-yaml
 
       - name: The checker must still bite (canary)
-        run: tools/check_api_contract.py --self-test
+        run: tools/source/check_api_contract.py --self-test
 
       - name: R2/R3 hold across every public header
-        run: tools/check_api_contract.py
+        run: tools/source/check_api_contract.py
 
       - name: The layout checker must still bite (canary)
-        run: tools/check_layout.py --self-test
+        run: tools/source/check_layout.py --self-test
 
       - name: No type layout changed since the last release, unless listed
-        run: tools/check_layout.py
+        run: tools/source/check_layout.py
 
       - name: The probe coverage checker must still bite (canary)
-        run: tools/check_probe_coverage.py --self-test
+        run: tools/source/check_probe_coverage.py --self-test
 
       - name: Every public header is in the I1/I2 audit, or listed with a reason
-        run: tools/check_probe_coverage.py
+        run: tools/source/check_probe_coverage.py
 
       - name: The changelog checker must still bite (canary)
-        run: tools/check_changelog.py --self-test
+        run: tools/repo/check_changelog.py --self-test
 
       - name: A code change carries a changelog fragment
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: tools/check_changelog.py --base "origin/${BASE_REF}"
+        run: tools/repo/check_changelog.py --base "origin/${BASE_REF}"
 
       - name: The source-rules checker must still bite (canary)
-        run: tools/check_source_rules.py --self-test
+        run: tools/source/check_source_rules.py --self-test
 
       - name: Placement new is ::new in every public header
-        run: tools/check_source_rules.py
+        run: tools/source/check_source_rules.py
 
       - name: The anti-pattern checker must still bite (canary)
-        run: tools/check_antipatterns.py --self-test
+        run: tools/source/check_antipatterns.py --self-test
 
-      - name: No anti-pattern in tools/antipatterns.yaml comes back
-        run: tools/check_antipatterns.py
+      - name: No anti-pattern in tools/source/antipatterns.yaml comes back
+        run: tools/source/check_antipatterns.py
 
       - name: The tier checker must still bite (canary)
-        run: tools/check_tiers.py --self-test
+        run: tools/source/check_tiers.py --self-test
 
       - name: Tier 2 headers are labelled and opt-in
-        run: tools/check_tiers.py
+        run: tools/source/check_tiers.py
 
       - name: The I3 checker must still bite (canary)
-        run: tools/check_progress_guarantee.py --self-test
+        run: tools/source/check_progress_guarantee.py --self-test
 
       - name: I3 progress guarantee stated in every public header
-        run: tools/check_progress_guarantee.py
+        run: tools/source/check_progress_guarantee.py
 
       - name: The conformance-registry checker must still bite (canary)
-        run: tools/check_conformance.py --self-test
+        run: tools/source/check_conformance.py --self-test
 
       - name: Every public header is in the conformance registry or says why not
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: tools/check_conformance.py --base "origin/${BASE_REF}"
+        run: tools/source/check_conformance.py --base "origin/${BASE_REF}"
 
       - name: The erase_if registration checker must still bite (canary)
-        run: tools/check_erase_if_registered.py --self-test
+        run: tools/source/check_erase_if_registered.py --self-test
 
       - name: Every type with an erase_if runs the shared erase_if properties
-        run: tools/check_erase_if_registered.py
+        run: tools/source/check_erase_if_registered.py
 
       - name: The docs checker must still bite (canary)
-        run: tools/check_docs.py --self-test
+        run: tools/source/check_docs.py --self-test
 
       - name: Doc claims that a machine can settle
-        run: tools/check_docs.py
+        run: tools/source/check_docs.py
 
       # The merge boundary. `ci-gate` is the only ci.yml context in branch
       # protection, so a job outside its `needs:` blocks nothing — a hole that
       # looks like nothing at all in the workflow file.
       - name: The merge-boundary checker must still bite (canary)
-        run: tools/check_ci_gate.py --self-test
+        run: tools/repo/check_ci_gate.py --self-test
 
       # The release gate runs only when a tag is pushed; a regression in it
       # would surface at release time, after the commit it should refuse.
       - name: The release gate must still refuse (canary)
-        run: tools/release_gate.py --self-test
+        run: tools/repo/release_gate.py --self-test
 
       # main.yml runs this before deciding whether to re-run ci.yml on a push,
       # and main-gate's verdict is its --gate; a regression would surface only
       # after a merge, so it is proven on the pull request too.
       - name: The provenance check must still refuse (canary)
-        run: tools/check_provenance.py --self-test
+        run: tools/repo/check_provenance.py --self-test
 
       # cache-prune.yml runs this after a run on main, where a regression
       # would delete the caches pull requests restore.
       - name: The cache prune keeps the newest of each kind (canary)
-        run: tools/prune_caches.py --self-test
+        run: tools/repo/prune_caches.py --self-test
 
       # failed-runs.yml runs this after a failed run, where a regression would
       # rerun a real failure or leave a nightly's failure unreported.
       - name: Only runs that lacked a runner are rerun (canary)
-        run: tools/rerun_lost_jobs.py --self-test
+        run: tools/repo/rerun_lost_jobs.py --self-test
 
       - name: Every job blocks a merge, and every required check can report
-        run: tools/check_ci_gate.py
+        run: tools/repo/check_ci_gate.py
 
       # Compile-time contracts. METL's public headers carry user-facing
       # static_asserts, and until #85 NONE of them was verified to fire -- a
@@ -1622,22 +1622,22 @@ jobs:
       # always true leaves 89/89 ctest green and fails only this step.
       - name: The compile-failure harness must still bite (canary)
         timeout-minutes: 5
-        run: tools/check_compile_fail.py --cxx clang++ --self-test
+        run: tools/host/check_compile_fail.py --cxx clang++ --self-test
 
       - name: Compile-time contracts still fire (clang, C++17)
         timeout-minutes: 5
-        run: tools/check_compile_fail.py --cxx clang++ --std c++17
+        run: tools/host/check_compile_fail.py --cxx clang++ --std c++17
 
       # Both compilers and both standards: a static_assert can be defeated by a
       # constant-folding difference, and the diagnostic text differs between
       # them, so matching the message on only one proves less than it looks.
       - name: Compile-time contracts still fire (g++, C++17)
         timeout-minutes: 5
-        run: tools/check_compile_fail.py --cxx g++ --std c++17
+        run: tools/host/check_compile_fail.py --cxx g++ --std c++17
 
       - name: Compile-time contracts still fire (clang, C++20)
         timeout-minutes: 5
-        run: tools/check_compile_fail.py --cxx clang++ --std c++20
+        run: tools/host/check_compile_fail.py --cxx clang++ --std c++20
 
   # ---------------------------------------------------------------------------
   # Consumer warning flags.
@@ -1758,7 +1758,7 @@ jobs:
       # Before any install or build: an anchor a change duplicated or removed
       # fails here in seconds instead of after the baseline build.
       - name: Every mutant's anchor occurs exactly once
-        run: tools/check_mutants.py --check-anchors
+        run: tools/host/check_mutants.py --check-anchors
 
       - name: Repair an empty Ubuntu apt source
         uses: ./.github/actions/apt-sources
@@ -1799,7 +1799,7 @@ jobs:
         run: cmake --build build-mutants -j "$(nproc)"
 
       - name: The mutation driver must still bite (canary)
-        run: tools/check_mutants.py --self-test
+        run: tools/host/check_mutants.py --self-test
 
       # Every mutant must be KILLED. A survivor is a missing test, not something
       # to add to an allowlist -- there is no allowlist.
@@ -1820,12 +1820,12 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: tools/check_mutants.py --build-dir build-mutants --skip-kinds qemu --shard "$SHARD"
+        run: tools/host/check_mutants.py --build-dir build-mutants --skip-kinds qemu --shard "$SHARD"
 
   # ---------------------------------------------------------------------------
   # clang-tidy (blocking, against a baseline of accepted findings)
   #
-  # tools/clang_tidy_baseline.txt lists every accepted finding by file, message
+  # tools/host/clang_tidy_baseline.txt lists every accepted finding by file, message
   # and check, without line numbers (#732). The job fails on a finding the file
   # does not list, and on an entry whose finding is gone or occurs less often,
   # so the change that fixes a finding deletes its entry. A count, the gate
@@ -1871,8 +1871,8 @@ jobs:
       - name: Run clang-tidy on public headers (against the accepted-findings baseline)
         timeout-minutes: 10
         run: |
-          tools/clang_tidy_report.py --self-test
-          tools/clang_tidy_report.py -p build --baseline tools/clang_tidy_baseline.txt
+          tools/host/clang_tidy_report.py --self-test
+          tools/host/clang_tidy_report.py -p build --baseline tools/host/clang_tidy_baseline.txt
 
   # ---------------------------------------------------------------------------
   # Single-header amalgamation
@@ -1901,16 +1901,16 @@ jobs:
           cache-key: build-essential-clang
 
       - name: The amalgamator must still refuse what it cannot flatten (canary)
-        run: python3 tools/amalgamate.py --self-test
+        run: python3 tools/host/amalgamate.py --self-test
 
       - name: Generate
-        run: python3 tools/amalgamate.py -o metl-single.hpp
+        run: python3 tools/host/amalgamate.py -o metl-single.hpp
 
       - name: The amalgamation checker must still bite (canary)
-        run: tools/check_amalgamation.py --self-test
+        run: tools/host/check_amalgamation.py --self-test
 
       - name: Build every test through the amalgamated header
-        run: tools/check_amalgamation.py --header metl-single.hpp
+        run: tools/host/check_amalgamation.py --header metl-single.hpp
 
 
   # ---------------------------------------------------------------------------
@@ -2103,7 +2103,7 @@ jobs:
   # trains people to ignore it. An instruction count is not a time: cachegrind
   # returns the same number on a loaded runner and an idle one, because it counts
   # what the program executed rather than how long the machine took. See
-  # tools/check_instructions.py for what that does and does not cover.
+  # tools/target/check_instructions.py for what that does and does not cover.
   # ---------------------------------------------------------------------------
   bench-smoke:
     name: bench-smoke
@@ -2166,7 +2166,7 @@ jobs:
       # ...and the instruction counts are the half that IS gated.
       - name: Instruction ratchet must still bite (canary)
         timeout-minutes: 5
-        run: tools/check_instructions.py --self-test
+        run: tools/target/check_instructions.py --self-test
 
       # --iterations is passed explicitly because a budget is a count of work at
       # ONE iteration count. Changing the tool's default would otherwise compare
@@ -2175,7 +2175,7 @@ jobs:
       - name: Count instructions per benchmark
         timeout-minutes: 10
         run: |
-          tools/check_instructions.py \
+          tools/target/check_instructions.py \
             --bench-dir build-bench \
             --iterations 5000
 
@@ -2364,8 +2364,8 @@ jobs:
 
       - name: One hardening level per project
         run: |
-          python3 tools/check_project_level.py --self-test --cxx g++
-          python3 tools/check_project_level.py --cxx g++
+          python3 tools/host/check_project_level.py --self-test --cxx g++
+          python3 tools/host/check_project_level.py --cxx g++
 
   # ---------------------------------------------------------------------------
   # Zephyr module — consume metl as a Zephyr module and build+run a sample.
@@ -2456,7 +2456,7 @@ jobs:
           key: pip-zephyr-${{ runner.os }}-${{ hashFiles('metl/.github/zephyr/requirements.txt') }}
 
       # Every package is pinned by sha256 (Scorecard's Pinned-Dependencies,
-      # and tools/check_ci_gate.py G10): west, and what `west build` and
+      # and tools/repo/check_ci_gate.py G10): west, and what `west build` and
       # twister need from the pinned Zephyr.
       - name: Repair an empty Ubuntu apt source
         uses: ./metl/.github/actions/apt-sources
@@ -2863,13 +2863,13 @@ jobs:
         env:
           CXX: clang++
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
-        run: tools/check_source_compat.py --self-test
+        run: tools/host/check_source_compat.py --self-test
 
       - name: The previous release's tests pass against these headers
         env:
           CXX: clang++
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
-        run: tools/check_source_compat.py
+        run: tools/host/check_source_compat.py
 
   # MSVC 19.29 (VS 2019 16.11), the README's MSVC floor. The runner image's
   # Visual Studio carries it as the v142 toolset, which `-T v142` selects; the
@@ -2970,7 +2970,7 @@ jobs:
   # THE MERGE BOUNDARY. This is the only ci.yml check in branch protection's
   # required list (see .github/required-checks.txt), so a job missing from the
   # `needs:` below is a job that does not block a merge — it still runs, still
-  # reports, and still cannot stop anything. tools/check_ci_gate.py fails the
+  # reports, and still cannot stop anything. tools/repo/check_ci_gate.py fails the
   # build on exactly that, which is why the list is safe to maintain by hand.
   #
   # Requiring every check name instead does not work: they are

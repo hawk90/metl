@@ -8,7 +8,7 @@
 // committed was fixed for the containers (#190) and found again in the arena
 // (#312). Each property here runs over the whole registry below, so a type
 // added to METL is checked for every property by default, and
-// tools/check_conformance.py fails when a public header is neither registered
+// tools/source/check_conformance.py fails when a public header is neither registered
 // nor listed with a reason.
 //
 // A registered type that does not yet meet a property names the issue in its
@@ -286,7 +286,7 @@ struct probe_hash {
 //                            an element's destructor, which it checks rather
 //                            than survives
 //   erase_if(c, pred)        where the header has an `erase_if`, and then
-//                            tools/check_erase_if_registered.py requires it:
+//                            tools/source/check_erase_if_registered.py requires it:
 //                            removes every probe `pred(const probe&)` accepts
 //                            and returns the type's own count of them
 //   has(c, id)               with erase_if, where the header lets the predicate

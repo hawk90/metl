@@ -146,7 +146,7 @@
 // METL_ASSERT for the CALLER's side of an access -- operator[], front()/back(),
 // operator*, value() -- which at NONE is unchecked, and for asserting forms whose
 // stripped result stays in bounds.
-// tools/check_source_rules.py (S2) holds the line between the two.
+// tools/source/check_source_rules.py (S2) holds the line between the two.
 #ifdef METL_HARDEN
 #error \
     "METL_HARDEN must not be predefined: it is METL's always-on security floor. Use metl::set_assert_handler to act on a failure"
