@@ -103,9 +103,9 @@ that is what everything else in this document and in CI is for.
 
 ## Supply-chain posture
 
-- **Every GitHub Action is pinned to a commit SHA**, not a tag. A tag can be
-  moved; a SHA cannot.
-- **Renovate** proposes updates weekly: action SHAs, and the clang-format,
+- **Every GitHub Action and every pre-commit hook repository is pinned to a
+  commit SHA**, not a tag. A tag can be moved; a SHA cannot.
+- **Renovate** proposes updates weekly: action SHAs, and the linter,
   Conan, west, Zephyr and ESP-IDF pins. A new version waits until it has been
   published for a few days before it is proposed. Non-major updates merge
   automatically once CI is green, except Zephyr and ESP-IDF minors, which —

@@ -1,7 +1,7 @@
 # Local pre-commit hooks so a contributor's formatting matches CI exactly.
 #
 #   pipx install pre-commit      # or: pip install pre-commit
-#   pre-commit install           # clang-format + message check on commit, local CI on push
+#   pre-commit install           # clang-format, linters + message check on commit, local CI on push
 #   pre-commit run --all-files   # one-off over the whole tree
 #
 # The pre-push hook is tools/pre_push.py: every CI check that can run on a
@@ -9,18 +9,41 @@
 # each compiler found, ASan+UBSan), before the push leaves the machine.
 # `git push --no-verify` skips it; CI still runs everything.
 #
-# The clang-format revision is pinned to the SAME version the CI `clang-format`
-# job enforces (.github/workflows/ci.yml). Keep the two in lockstep — bumping one
-# without the other reintroduces the local-vs-CI formatting mismatch this file
-# exists to prevent.
+# The versions here are the only pins: the CI `lint` job runs the formatter and
+# the linters from this file. Each is a commit, as for the actions: a tag can be
+# moved. `pre-commit autoupdate --freeze` writes them.
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 
 repos:
   - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: v23.1.5
+    rev: ce4bd7270237e95464b37d808b942f02785192c4  # frozen: v23.1.5
     hooks:
       - id: clang-format
         files: \.(hpp|cpp|h)$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
+    hooks:
+      - id: ruff-check
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1
+    hooks:
+      - id: shellcheck
+
+  # actionlint runs shellcheck on every `run:` script, when it finds one.
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: 805f85e558841bf4d852335e036b33d2b26be1cc  # frozen: v1.7.12.25
+    hooks:
+      - id: actionlint
+        language: python  # as the hook's own; Renovate reads it to update the next line
+        additional_dependencies: [shellcheck-py==0.12.0.1]
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--offline, --no-progress]
 
   - repo: local
     hooks:

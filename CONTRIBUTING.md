@@ -104,7 +104,7 @@ warnings-as-errors during development, add `-DMETL_WARNINGS_AS_ERRORS=ON`.
 
 All C++ source is formatted with `clang-format` using the project
 [`.clang-format`](.clang-format) configuration, at the **exact version**
-pinned in `.pre-commit-config.yaml`, which the CI job installs too. Use the pinned pre-commit hook rather than
+pinned in `.pre-commit-config.yaml`, which the CI `lint` job runs too. Use the pinned pre-commit hook rather than
 whatever `clang-format` is on your `PATH` -- a different major version reformats
 lines the CI one leaves alone:
 
@@ -113,8 +113,11 @@ pipx install pre-commit && pre-commit install   # once
 pre-commit run clang-format --files $(git diff --name-only --diff-filter=ACMR | grep -E '\.(hpp|cpp)$')
 ```
 
-Format only the files you changed; do not reformat whole headers by hand. The
-pre-commit `rev` and the CI pin move together (a CI step fails if they differ).
+Format only the files you changed; do not reformat whole headers by hand.
+
+The same hooks run `ruff` on the Python tools, and `actionlint`, `shellcheck`
+and `zizmor` on the workflows and shell scripts. A rule that is off says why in
+`ruff.toml`, `.github/actionlint.yaml` or `.github/zizmor.yml`.
 
 ## Static checks
 

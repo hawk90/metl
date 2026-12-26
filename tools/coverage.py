@@ -463,7 +463,7 @@ def lcov_merge(texts):
         out.append(f"SF:{path}")
         for name, line in sorted(record["fn"].items(), key=lambda item: (item[1], item[0])):
             out.append(f"FN:{line},{name}")
-        for name, line in sorted(record["fn"].items(), key=lambda item: (item[1], item[0])):
+        for name, _ in sorted(record["fn"].items(), key=lambda item: (item[1], item[0])):
             out.append(f"FNDA:{record['fnda'].get(name, 0)},{name}")
         out.append(f"FNF:{len(record['fn'])}")
         out.append(f"FNH:{sum(1 for name in record['fn'] if record['fnda'].get(name, 0))}")

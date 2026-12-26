@@ -25,6 +25,7 @@ fuzz_vocab
 "
 
 for fuzzer in ${FUZZERS}; do
+  # shellcheck disable=SC2086  # CXXFLAGS and LIB_FUZZING_ENGINE are word lists
   "${CXX}" ${CXXFLAGS} -std=c++17 \
     -I"${SRC}/metl/include" \
     -I"${SRC}/metl/fuzz" \

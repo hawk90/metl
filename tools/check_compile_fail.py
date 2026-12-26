@@ -267,15 +267,18 @@ def expected_warning(path):
     return match.group(1), (family.group(1) if family else None)
 
 
-def compiler_family(cxx, _cache={}):
+_FAMILIES: dict[str, str] = {}
+
+
+def compiler_family(cxx):
     """"clang" or "gcc" from `cxx --version`, for WARNS-ON."""
-    if cxx not in _cache:
+    if cxx not in _FAMILIES:
         try:
             version = subprocess.run([cxx, "--version"], capture_output=True, text=True).stdout
         except OSError:
             version = ""
-        _cache[cxx] = "clang" if "clang" in version.lower() else "gcc"
-    return _cache[cxx]
+        _FAMILIES[cxx] = "clang" if "clang" in version.lower() else "gcc"
+    return _FAMILIES[cxx]
 
 
 def compile_once(cxx, std, include_dir, case, define_guard, werror=False):
