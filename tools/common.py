@@ -1,5 +1,6 @@
 """Helpers that several checkers in tools/ share. Not a checker itself."""
 
+import os
 import pathlib
 import re
 import subprocess
@@ -29,6 +30,12 @@ def public_headers(root: pathlib.Path) -> list[str]:
         for path in include.rglob("*.hpp")
         if path.relative_to(include).parts[0] not in ("detail", "exp")
     )
+
+
+def clean_env(**extra: str) -> dict[str, str]:
+    """The environment without GIT_*, plus `extra`. A git hook exports GIT_DIR,
+    and with it git in any directory answers about the hook's repository."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | extra
 
 
 class ApiError(Exception):

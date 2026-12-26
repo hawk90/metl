@@ -58,7 +58,7 @@ import re
 import subprocess
 import sys
 
-from common import strip_comments
+from common import clean_env, strip_comments
 
 DOCS = ["README.md", "docs/COOKBOOK.md", "docs/CHOOSING.md", "docs/SCOPE.md",
         "CONTRIBUTING.md", "SECURITY.md"]
@@ -246,7 +246,7 @@ def scannable_files(root):
     failing, so the fixture is never scanned and the self-test reports D5 as
     not firing. Discovery from `cwd` is the only behaviour wanted here.
     """
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env = clean_env()
     try:
         listed = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True,
                                 text=True, check=True, env=env).stdout.split()

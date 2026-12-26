@@ -44,6 +44,8 @@ import subprocess
 import sys
 import tempfile
 
+from common import clean_env
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 FRAGMENTS = "changelog.d"
 CHANGELOG = "CHANGELOG.md"
@@ -64,9 +66,8 @@ PRERELEASE_LINE = re.compile(r"^#define METL_DETAIL_ABI_PRERELEASE( [a-z]+\d+_)?
 def git(root, *args):
     """stdout of git in `root`. GIT_* is dropped: a pre-push hook exports
     GIT_DIR, and with it git answers about the hook's repository, not `root`."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True,
-                          env=env).stdout
+                          env=clean_env()).stdout
 
 
 def fragments(root):
@@ -211,8 +212,7 @@ def self_test():
     def git(root, *args):
         # A scratch repository: no hooks, no signing, an identity of its own,
         # and none of the GIT_* variables a pre-push hook exports.
-        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        env = clean_env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args],
                        cwd=root, check=True, capture_output=True, env=env)
 

@@ -34,21 +34,15 @@ import subprocess
 import sys
 import tempfile
 
+from common import clean_env
+
 DOCUMENTATION = re.compile(r"\.md$")
-
-
-def _clean_env(**extra):
-    """The environment without GIT_*. A git hook exports GIT_DIR, and with it
-    `git -C repo` acts on the hook's repository instead of `repo`."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    env.update(extra)
-    return env
 
 
 def changed_paths(repo):
     """Paths changed by the merge commit at HEAD, or None if unreadable."""
     result = subprocess.run(["git", "-C", repo, "diff", "--name-only", "--no-renames",
-                             "HEAD^1", "HEAD"], capture_output=True, text=True, env=_clean_env())
+                             "HEAD^1", "HEAD"], capture_output=True, text=True, env=clean_env())
     if result.returncode != 0:
         return None
     return [line for line in result.stdout.splitlines() if line.strip()]
@@ -67,7 +61,7 @@ def is_code(event, paths):
 
 def _git(repo, *args):
     subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True,
-                   env=_clean_env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   env=clean_env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
                                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
 
 
@@ -137,7 +131,7 @@ def self_test():
         bystander = os.path.join(root, "bystander")
         os.makedirs(bystander)
         subprocess.run(["git", "-C", bystander, "init", "-q", "-b", "main"], check=True,
-                       env=_clean_env())
+                       env=clean_env())
         saved = os.environ.get("GIT_DIR")
         os.environ["GIT_DIR"] = os.path.join(bystander, ".git")
         try:
@@ -151,7 +145,7 @@ def self_test():
             else:
                 os.environ["GIT_DIR"] = saved
         touched = subprocess.run(["git", "-C", bystander, "rev-parse", "-q", "--verify", "HEAD"],
-                                 capture_output=True, env=_clean_env()).returncode == 0
+                                 capture_output=True, env=clean_env()).returncode == 0
         if got is not True or touched:
             failures.append(f"with GIT_DIR set: code={got} ({reason}); "
                             f"commits written into GIT_DIR's repository: {touched}")

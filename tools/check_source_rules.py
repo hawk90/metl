@@ -101,8 +101,10 @@ _TAIL = _QUALIFIERS + r"\s*(?:->[^{;]*?)?" + _INITIALIZERS + r"\s*\{"
 CONSTEXPR_FUNCTION = re.compile(
     r"\b(?:constexpr|METL_DETAIL_CONSTEXPR20)\b(?P<signature>[^;{}]*?\))" + _TAIL, re.S)
 # Any function definition: its name, and the declaration text before the name.
+# The text starts right after a `;` or a brace: a match from any later point would
+# also match from there, and trying each of them took 4 s over the headers.
 FUNCTION_DEFINITION = re.compile(
-    r"(?P<prefix>[^;{}]*?)(?<![\w.>:])(?P<name>~?[A-Za-z_]\w*)\s*\((?P<params>[^;{}]*?)\)" + _TAIL, re.S)
+    r"(?:\A|(?<=[;{}]))(?P<prefix>[^;{}]*?)(?<![\w.>:])(?P<name>~?[A-Za-z_]\w*)\s*\((?P<params>[^;{}]*?)\)" + _TAIL, re.S)
 NOT_A_FUNCTION = {"if", "for", "while", "switch", "catch", "return", "sizeof", "alignof",
                   "decltype", "noexcept", "static_assert", "defined", "do", "else", "constexpr"}
 CONSTANT_EVALUATION_TEST = re.compile(r"constant_evaluated|in_constant_evaluation")
