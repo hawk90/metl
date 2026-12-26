@@ -10,11 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hawk90/metl/actions/workflows/main.yml"><img src="https://github.com/hawk90/metl/actions/workflows/main.yml/badge.svg" alt="Main"></a>
-  <a href="https://github.com/hawk90/metl/releases/latest"><img src="https://img.shields.io/github/v/release/hawk90/metl" alt="Release"></a>
-  <a href="https://codecov.io/gh/hawk90/metl"><img src="https://codecov.io/gh/hawk90/metl/graph/badge.svg" alt="Coverage"></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-17%20%7C%2020%20%7C%2023%20%7C%2026-blue.svg" alt="C++17 | 20 | 23 | 26">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://github.com/hawk90/metl/releases"><img src="https://img.shields.io/github/v/release/hawk90/metl?include_prereleases&amp;sort=semver&amp;style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;color=orange" alt="Release"></a>
+  <a href="#platform-support-matrix"><img src="https://img.shields.io/badge/C%2B%2B-17%20%7C%2020%20%7C%2023%20%7C%2026-00599C?style=for-the-badge&amp;logo=cplusplus&amp;logoColor=white" alt="C++17 | 20 | 23 | 26"></a>
+  <a href="#platform-support-matrix"><img src="https://img.shields.io/badge/Cortex--M-M0%20%7C%20M3%20%7C%20M4%20%7C%20M7-0091BD?style=for-the-badge&amp;logo=arm&amp;logoColor=white" alt="Cortex-M0 | M3 | M4 | M7"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/hawk90/metl/actions/workflows/main.yml"><img src="https://img.shields.io/github/actions/workflow/status/hawk90/metl/main.yml?branch=main&amp;style=flat-square&amp;label=CI" alt="CI"></a>
+  <a href="https://codecov.io/gh/hawk90/metl"><img src="https://img.shields.io/codecov/c/github/hawk90/metl?style=flat-square&amp;logo=codecov&amp;logoColor=white" alt="Coverage"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green?style=flat-square" alt="License: Apache 2.0"></a>
 </p>
 
 <p align="center">
