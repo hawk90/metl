@@ -159,8 +159,8 @@ def mutant_cost(mutant, costs):
     return GATE_COST + sum(size for name, size in costs.items() if re.search(rest, name))
 
 
-def shard(mutants, index, total, costs=None):
-    """Shard `index` of `total` (0-based) of `mutants`, for a CI matrix.
+def shards(mutants, total, costs=None):
+    """`mutants` split into `total` lists, for a CI matrix.
 
     Whole files, never split: mutants of one file are mostly killed by the same
     tests, so a shard's compiler cache holds them. Files are packed costliest
@@ -180,7 +180,7 @@ def shard(mutants, index, total, costs=None):
         target = min(range(total), key=lambda i: (loads[i], i))
         dealt[target].extend(by_file[path])
         loads[target] += weight[path]
-    return sorted(dealt[index], key=lambda m: (m["file"], m["name"]))
+    return [sorted(part, key=lambda m: (m["file"], m["name"])) for part in dealt]
 
 
 def shard_spec(text):
@@ -779,11 +779,11 @@ def self_test():
         file_cost[m["file"]] = file_cost.get(m["file"], 0) + mutant_cost(m, costs)
     largest = max(file_cost.values())
     for total in (1, 2, 3, 4, 6, 7, len(MUTANTS) + 3):
-        shards = [shard(MUTANTS, index, total, costs) for index in range(total)]
-        if sorted(m["name"] for part in shards for m in part) != names:
+        parts = shards(MUTANTS, total, costs)
+        if sorted(m["name"] for part in parts for m in part) != names:
             failures.append(f"--shard */{total} does not cover every mutant exactly once")
         owners = {}
-        for number, part in enumerate(shards):
+        for number, part in enumerate(parts):
             for mutant in part:
                 owners.setdefault(mutant["file"], set()).add(number)
             runs = [m["file"] for i, m in enumerate(part) if i == 0 or part[i - 1]["file"] != m["file"]]
@@ -792,7 +792,7 @@ def self_test():
         split = sorted(path for path, numbers in owners.items() if len(numbers) > 1)
         if split:
             failures.append(f"--shard */{total} splits {split} across shards")
-        sizes = [sum(mutant_cost(m, costs) for m in part) for part in shards]
+        sizes = [sum(mutant_cost(m, costs) for m in part) for part in parts]
         if max(sizes) - min(sizes) > largest:
             failures.append(f"--shard */{total} is unbalanced: {sizes}")
     for bad in ("1", "2/2", "-1/4", "0/0", "a/4", "1/b", ""):
@@ -875,7 +875,8 @@ def main():
             return 0
 
     if args.shard:
-        selected = shard(selected, *args.shard)
+        index, total = args.shard
+        selected = shards(selected, total)[index]
 
     if args.check_anchors:
         problems = stale_anchors(selected)

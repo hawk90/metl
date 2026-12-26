@@ -58,6 +58,8 @@ import re
 import subprocess
 import sys
 
+from common import strip_comments
+
 DOCS = ["README.md", "docs/COOKBOOK.md", "docs/CHOOSING.md", "docs/SCOPE.md",
         "CONTRIBUTING.md", "SECURITY.md"]
 
@@ -112,18 +114,6 @@ CODE = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*$|`(?:[^`\n]|\n(?![ \t]*\n
 # never sees.
 HTML_LINK = re.compile(r'(?:href|src|srcset)="((?!https?:|#|mailto:)[^"\s#]+)')
 EXAMPLE_REF = re.compile(r"examples/([a-zA-Z_0-9]+)\.cpp")
-
-
-# A string or character literal, kept, or a comment, removed. A line comment
-# runs on through a backslash-newline, as the compiler reads it, and a `/*`
-# inside a string starts nothing (#614). Raw string literals are not
-# recognised; the headers have none.
-_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//(?:\\\n|[^\n])*|/\*.*?\*/', re.S)
-
-
-def strip_comments(text):
-    """`text` with every comment replaced by a space; string literals kept."""
-    return _TOKEN.sub(lambda m: " " if m.group(0)[0] == "/" else m.group(0), text)
 
 
 def public_header_text(root):

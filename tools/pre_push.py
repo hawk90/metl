@@ -120,6 +120,8 @@ BUILD_ROOT = REPO / "build-prepush.noindex"
 # What this run could not check, repeated in the last line: a note in the middle
 # of five minutes of output went unread while the ARM step never ran.
 NOT_CHECKED = []
+# (seconds, title) of every step that ran, for write_times().
+TIMES = []
 GATES = [
     ["tools/check_docs.py"],
     ["tools/check_api_contract.py"],
@@ -137,10 +139,9 @@ GATES = [
 ]
 
 
-def step(title, command, **kwargs):
-    """Runs one command, printing only a status line unless it fails."""
+def run_step(command, **kwargs):
+    """(result, seconds) of one command, printing nothing."""
     started = time.monotonic()
-    print(f"  {title} ...", end="", flush=True)
     # This script runs from git's pre-push hook, where git exports GIT_DIR and
     # friends. A checker that then runs git in a temporary directory (the
     # self-test fixtures do) would be answered about the real repository, so
@@ -148,7 +149,12 @@ def step(title, command, **kwargs):
     merged = {**os.environ, **kwargs.pop("env", {})}
     env = {name: value for name, value in merged.items() if not name.startswith("GIT_")}
     result = subprocess.run(command, cwd=REPO, capture_output=True, text=True, env=env, **kwargs)
-    elapsed = time.monotonic() - started
+    return result, time.monotonic() - started
+
+
+def report(title, result, elapsed):
+    """Ends the status line of a step; its output only if it failed."""
+    TIMES.append((elapsed, title))
     if result.returncode != 0:
         print(f" FAILED ({elapsed:.0f}s)")
         output = (result.stdout + result.stderr).strip().splitlines()
@@ -160,6 +166,34 @@ def step(title, command, **kwargs):
         return False
     print(f" ok ({elapsed:.0f}s)")
     return True
+
+
+def step(title, command, **kwargs):
+    """Runs one command, printing only a status line unless it fails."""
+    print(f"  {title} ...", end="", flush=True)
+    return report(title, *run_step(command, **kwargs))
+
+
+def steps(commands):
+    """step() for each (title, command), several at a time, reported in order.
+
+    For checkers, which take one core each and write only to temporary
+    directories. Every one runs, so a push with two mistakes reports both."""
+    with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        running = [(title, pool.submit(run_step, command)) for title, command in commands]
+        passed = True
+        for title, future in running:
+            print(f"  {title} ...", end="", flush=True)
+            passed = report(title, *future.result()) and passed
+    return passed
+
+
+def write_times(total):
+    """The time of every step, longest first, in BUILD_ROOT/times.txt: pre-commit
+    shows the hook's output only when it fails."""
+    BUILD_ROOT.mkdir(exist_ok=True)
+    lines = [f"{total:7.1f}  total"] + [f"{elapsed:7.1f}  {title}" for elapsed, title in sorted(TIMES, reverse=True)]
+    (BUILD_ROOT / "times.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def untested_push():
@@ -402,6 +436,7 @@ def clang_tidy_delta(python):
         print("\n".join("      | " + line for line in detail.strip().splitlines()[-30:]))
         return False
     elapsed = time.monotonic() - started
+    TIMES.append((elapsed, "clang-tidy delta"))
     base_baseline = subprocess.run(["git", "show", f"{base}:{BASELINE}"], cwd=REPO,
                                    capture_output=True, text=True).stdout
     head_baseline = (REPO / BASELINE).read_text(encoding="utf-8")
@@ -742,6 +777,7 @@ def arm_checks():
     if fences.returncode != 0:
         failures.append(fences.stderr.strip())
     elapsed = time.monotonic() - started
+    TIMES.append((elapsed, "ARM probes and tests"))
     if failures:
         print(f" FAILED ({elapsed:.0f}s)")
         for failure in failures[:4]:
@@ -780,15 +816,14 @@ def main():
             print(f"pre-push: FAILED before any check ran: {problem}")
             return 1
     print("1. checker self-tests")
-    for tool in sorted((REPO / "tools").glob("*.py")):
-        if "--self-test" in tool.read_text(encoding="utf-8") and tool.name != Path(__file__).name:
-            if not step(tool.name, [python, str(tool), "--self-test"]):
-                return 1
+    if not steps([(tool.name, [python, str(tool), "--self-test"])
+                  for tool in sorted((REPO / "tools").glob("*.py"))
+                  if "--self-test" in tool.read_text(encoding="utf-8") and tool.name != Path(__file__).name]):
+        return 1
 
     print("2. source gates")
-    for gate in GATES:
-        if not step(gate[0], [python, *gate]):
-            return 1
+    if not steps([(gate[0], [python, *gate]) for gate in GATES]):
+        return 1
     if not compile_fail(python):
         return 1
     if args.quick:
@@ -910,4 +945,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    started = time.monotonic()
+    try:
+        sys.exit(main())
+    finally:
+        if TIMES:
+            write_times(time.monotonic() - started)

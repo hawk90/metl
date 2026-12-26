@@ -45,6 +45,8 @@ import re
 import sys
 import tempfile
 
+from common import strip_line_comment
+
 # Not after `operator `: declaring `operator new(std::size_t)` is not a new-expression.
 UNQUALIFIED_PLACEMENT_NEW = re.compile(r"(?<![:\w])(?<!operator )new\s*\(")
 
@@ -85,11 +87,6 @@ ASSERT_ALLOWLIST = {
     ("fixed_vector.hpp", "il.size() <= Capacity"):
         "initializer list: a full emplace_back returns the last element, in bounds",
 }
-
-
-def strip_comment(line):
-    index = line.find("//")
-    return line if index < 0 else line[:index]
 
 
 # What may stand between a function's parameter list and its body: cv- and
@@ -134,7 +131,7 @@ def assert_calls(text):
     condition runs to the matching parenthesis and its whitespace is
     collapsed, so a condition clang-format wrapped reads as written on one line.
     """
-    code = "\n".join("" if "#define" in strip_comment(line) else strip_comment(line)
+    code = "\n".join("" if "#define" in strip_line_comment(line) else strip_line_comment(line)
                      for line in text.splitlines())
     for match in re.finditer(r"\bMETL_ASSERT\(", code):
         depth, end = 1, match.end()
@@ -263,7 +260,7 @@ def check_text(text, path, used=None):
     header = pathlib.PurePath(path).name
     violations = []
     for number, line in enumerate(text.splitlines(), start=1):
-        code = strip_comment(line)
+        code = strip_line_comment(line)
         if UNQUALIFIED_PLACEMENT_NEW.search(code):
             violations.append((path, number, "S1", "placement new must be written ::new"))
     for number, condition in assert_calls(text):
