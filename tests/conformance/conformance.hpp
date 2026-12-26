@@ -90,6 +90,12 @@ struct probe {
     static int count = 0;
     return count;
   }
+  // How many armed probes were move-assigned from themselves. A probe survives
+  // it; an element that empties its source loses its value.
+  static int& moved_onto_itself() {
+    static int count = 0;
+    return count;
+  }
   // The thing a probe throws (exceptions builds only).
   struct thrown {};
   // When non-zero, counts down on every construction or copy of an armed
@@ -179,6 +185,8 @@ struct probe {
       id = other.id;
       armed = other.armed;
       other.armed = false;
+    } else if (armed) {
+      ++moved_onto_itself();
     }
     return *this;
   }
@@ -277,6 +285,12 @@ struct probe_hash {
 //   reentrant_clear_refused  optional: why the type refuses a clear() from
 //                            an element's destructor, which it checks rather
 //                            than survives
+//   erase_if(c, pred)        where the header has an `erase_if`, and then
+//                            tools/check_erase_if_registered.py requires it:
+//                            removes every probe `pred(const probe&)` accepts
+//                            and returns the type's own count of them
+//   has(c, id)               with erase_if, where the header lets the predicate
+//                            read the container: whether `c` finds that probe
 //
 // The functions are templates, so they serve `type` and `zero_type` alike.
 //
@@ -374,6 +388,10 @@ struct fixed_vector_adapter {
         c.resize(4, own);
         return {4, id, 3};
     }
+  }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return metl::erase_if(c, pred);
   }
 };
 
@@ -580,6 +598,10 @@ struct fixed_priority_queue_adapter {
     c.push(c.top());
     return {2, id, 2};
   }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return c.erase_if(pred);
+  }
 };
 
 // conformance-header: flat_map.hpp
@@ -630,6 +652,15 @@ struct flat_map_adapter {
         return {2, id, 2};
     }
   }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return metl::erase_if(c, [&pred](const auto& entry) { return pred(entry.value); });
+  }
+  template <typename C>
+  static bool has(const C& c, int id) {
+    const probe* const found = c.find_value(id);
+    return found != nullptr && found->armed && found->id == id;
+  }
 };
 
 // conformance-header: flat_set.hpp
@@ -668,6 +699,14 @@ struct flat_set_adapter {
     const int id = c.nth(static_cast<std::size_t>(k)).id;
     (void)c.try_emplace(c.nth(static_cast<std::size_t>(k)));
     return {2, id, 1};
+  }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return metl::erase_if(c, pred);
+  }
+  template <typename C>
+  static bool has(const C& c, int id) {
+    return c.contains(probe::key(id));
   }
 };
 
@@ -734,6 +773,15 @@ struct static_unordered_map_adapter {
     (void)c.try_emplace(100, c.find(copied)->value);
     return {2, copied, 2};
   }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return metl::erase_if(c, [&pred](const auto& entry) { return pred(entry.value); });
+  }
+  template <typename C>
+  static bool has(const C& c, int id) {
+    const probe* const found = c.find_value(id);
+    return found != nullptr && found->armed && found->id == id;
+  }
 };
 
 // conformance-header: static_unordered_set.hpp
@@ -778,6 +826,14 @@ struct static_unordered_set_adapter {
     const int id = it->id;
     (void)c.try_emplace(*it);
     return {2, id, 1};
+  }
+  template <typename C, typename Pred>
+  static std::size_t erase_if(C& c, Pred pred) {
+    return metl::erase_if(c, pred);
+  }
+  template <typename C>
+  static bool has(const C& c, int id) {
+    return c.contains(probe::key(id));
   }
 };
 

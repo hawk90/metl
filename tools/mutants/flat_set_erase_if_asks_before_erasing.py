@@ -4,7 +4,7 @@ MUTANT = {
     "name": "flat_set_erase_if_asks_before_erasing",
     "file": "include/metl/flat_set.hpp",
     "why": "erase_if asks its predicate about every element before it erases any, so a predicate that reads the container still finds what is on its way out (#897).",
-    "kills": "ctest:erase_if_reads_container",
+    "kills": "ctest:conformance_erase_if",
     "old": """  for (auto it = set.begin(); it != set.end();) {
     if (pred(*it)) {""",
     "new": """  bool asked_first[Capacity + 1] = {};
