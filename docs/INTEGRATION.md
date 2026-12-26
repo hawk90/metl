@@ -103,15 +103,15 @@ CONFIG_CPP_RTTI=n
 ```
 
 Point Zephyr at this checkout as an extra module and build the bundled sample
-([`samples/zephyr/metl_hello`](../samples/zephyr/metl_hello)):
+([`examples/zephyr/metl_hello`](../examples/zephyr/metl_hello)):
 
 ```sh
 # From an initialized Zephyr workspace (west + Zephyr SDK):
-west build -b qemu_cortex_m3 samples/zephyr/metl_hello \
+west build -b qemu_cortex_m3 examples/zephyr/metl_hello \
   -- -DEXTRA_ZEPHYR_MODULES=/abs/path/to/metl
 
 # Build and RUN on QEMU, asserting the sample's success sentinel:
-west twister -p qemu_cortex_m3 -T samples/zephyr/metl_hello \
+west twister -p qemu_cortex_m3 -T examples/zephyr/metl_hello \
   -x=EXTRA_ZEPHYR_MODULES=/abs/path/to/metl
 ```
 
@@ -135,7 +135,7 @@ int main(void) {
 > C++ standard library note: the sample uses `CONFIG_REQUIRES_FULL_LIBCPP=y` as
 > a low-risk default. METL is freestanding-friendly, so the minimal libc may
 > also work for headers that don't pull in `<functional>` — see the comments in
-> [`samples/zephyr/metl_hello/prj.conf`](../samples/zephyr/metl_hello/prj.conf).
+> [`examples/zephyr/metl_hello/prj.conf`](../examples/zephyr/metl_hello/prj.conf).
 
 ## ESP-IDF (ESP32)
 
@@ -148,13 +148,13 @@ IDF Component Manager. Any component that declares `REQUIRES metl` can then
 `#include <metl/...>`.
 
 Build the bundled sample
-([`samples/esp-idf/metl_hello`](../samples/esp-idf/metl_hello)) — its top-level
+([`examples/esp-idf/metl_hello`](../examples/esp-idf/metl_hello)) — its top-level
 `CMakeLists.txt` adds this repo's `components/` directory via
 `EXTRA_COMPONENT_DIRS`, and `main/` declares `REQUIRES metl`:
 
 ```sh
 # From an ESP-IDF environment (idf.py on PATH, IDF_PATH set):
-cd samples/esp-idf/metl_hello
+cd examples/esp-idf/metl_hello
 idf.py set-target esp32       # or esp32c3 (RISC-V), esp32s3, ...
 idf.py build
 ```

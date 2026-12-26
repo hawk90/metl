@@ -5,7 +5,7 @@
 # EXTRA_COMPONENT_DIRS, so IDF discovers the `metl` component (this repo's
 # components/metl/) without publishing it to the component registry.
 #
-#   samples/esp-idf/metl_hello/CMakeLists.txt  ->  ../../../components
+#   examples/esp-idf/metl_hello/CMakeLists.txt  ->  ../../../components
 #
 # The app's `main` component then declares `REQUIRES metl` (see
 # main/CMakeLists.txt) to get <metl/...> on its include path.

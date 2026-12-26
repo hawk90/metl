@@ -80,10 +80,9 @@ metl/
 │   ├── repo/           # CI, commits, the changelog and releases
 │   └── common/         # what several scripts share
 ├── test_package/
-├── examples/
-├── samples/
-│   ├── zephyr/         # Zephyr sample app (metl_hello)
-│   └── esp-idf/        # ESP-IDF sample app (metl_hello)
+├── examples/           # one program per file, built and run by CMake
+│   ├── zephyr/         # Zephyr app (metl_hello), built by west
+│   └── esp-idf/        # ESP-IDF app (metl_hello), built by idf.py
 ├── zephyr/             # Zephyr module manifest + CMake/Kconfig shim
 ├── components/
 │   └── metl/           # ESP-IDF component shim (idf_component_register + manifest)
