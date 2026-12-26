@@ -97,7 +97,8 @@ jobs:
             --jq '[.conclusion, .created_at, .html_url] | @tsv')
           workflow="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq .name)"
           # shellcheck disable=SC2016  # the backticks are Markdown, inside a jq program
-          failed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+          # 30 a page: GitHub answers 502 to 100 of them (tools/repo/rerun_lost_jobs.py).
+          failed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=30" \
             --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "- `\(.name)`: \(.conclusion)"')"
           title="Nightly failure: ${workflow}"
           body="$(printf '%s: %s, %s\n\n%s\n' "${created}" "${url}" "${conclusion}" "${failed}")"

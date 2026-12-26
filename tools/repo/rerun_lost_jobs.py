@@ -41,6 +41,9 @@ MAX_ATTEMPTS = 6
 POLL_SECONDS = 60
 # Consecutive minutes the API may fail before this gives up.
 API_FAILURES = 10
+# GitHub gives up on a page of jobs after about 10 seconds. For a run of 91 jobs,
+# 100 a page was a 502 every time, and 30 a page took 5 seconds (2026-12-26).
+JOBS_PER_PAGE = 30
 FAN_IN = ("ci-gate", "main-gate")
 NO_RUNNER = "was not acquired by Runner"
 PASSED = ("success", "skipped", "neutral")
@@ -83,7 +86,7 @@ def api(path, *args):
 
 def fetch_jobs(repo, run_id):
     """The latest attempt's jobs; annotations only for those that could be lost."""
-    out = api(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100", "--paginate",
+    out = api(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page={JOBS_PER_PAGE}", "--paginate",
               "--jq", ".jobs[] | {id, name, conclusion, steps: (.steps | length)} | tojson")
     jobs = [json.loads(line) for line in out.splitlines()]
     for job in jobs:
