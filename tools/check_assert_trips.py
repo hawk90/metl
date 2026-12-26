@@ -35,6 +35,8 @@ import subprocess
 import sys
 import tempfile
 
+from common import strip_line_comment
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 INCLUDE = REPO / "include" / "metl"
 ASSERT = re.compile(r"\bMETL_D?ASSERT\(")
@@ -45,12 +47,6 @@ ALLOWED = {
 }
 
 
-def strip_comment(line):
-    """The part of a line before a // comment (asserts do not hold string literals with //)."""
-    index = line.find("//")
-    return line if index < 0 else line[:index]
-
-
 def find_sites(include_dir=INCLUDE):
     """Every METL_ASSERT and METL_DASSERT invocation: (header, first line, last line, text)."""
     sites = []
@@ -58,13 +54,13 @@ def find_sites(include_dir=INCLUDE):
         header = path.relative_to(include_dir).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()
         for number, line in enumerate(lines, start=1):
-            code = strip_comment(line)
+            code = strip_line_comment(line)
             if code.lstrip().startswith("#"):
                 continue  # the macro's own definition
             for match in ASSERT.finditer(code):
                 depth, last, text = 0, number, []
                 for offset, rest in enumerate(lines[number - 1:]):
-                    segment = strip_comment(rest)[match.start() if offset == 0 else 0:]
+                    segment = strip_line_comment(rest)[match.start() if offset == 0 else 0:]
                     for char in segment:
                         text.append(char)
                         depth += char == "("

@@ -55,23 +55,11 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import classify_change  # noqa: E402
+from common import ApiError, run  # noqa: E402
 
 CI_WORKFLOW = "ci.yml"
 MAIN_WORKFLOW = "main.yml"
 TESTED_TREE = "tested-tree"
-
-
-class ApiError(Exception):
-    """A command this check needs failed; the message carries its output."""
-
-
-def run(command):
-    """stdout of `command`, or ApiError naming it with what it printed."""
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode != 0:
-        output = (result.stderr or result.stdout).strip() or "no output"
-        raise ApiError(f"`{' '.join(command)}` exited {result.returncode}: {output}")
-    return result.stdout
 
 
 def merged_pull(pulls, repo, sha):

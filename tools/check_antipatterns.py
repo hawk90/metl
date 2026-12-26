@@ -29,6 +29,8 @@ import re
 import sys
 import tempfile
 
+from common import strip_line_comment
+
 try:
     import yaml
 except ModuleNotFoundError:
@@ -41,11 +43,6 @@ REF_SHAPE = re.compile(r"^#[0-9]+$")
 TEXT_FIELDS = ("title", "symptom", "cause", "fix")
 
 
-def strip_comment(line):
-    index = line.find("//")
-    return line if index < 0 else line[:index]
-
-
 def code_lines(text, comments=False):
     """(line number, code) for each line, with comments and #define lines blanked
     unless `comments` asks for the whole line."""
@@ -53,7 +50,7 @@ def code_lines(text, comments=False):
         if comments:
             yield number, line
             continue
-        code = strip_comment(line)
+        code = strip_line_comment(line)
         yield number, "" if "#define" in code else code
 
 

@@ -20,6 +20,8 @@ import pathlib
 import re
 import sys
 
+from common import public_headers, strip_comments
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
 PROBES = ("tests/embedded/invariant_probe.cpp", "tests/embedded/invariant_api_probe.cpp")
@@ -48,26 +50,6 @@ NOT_LINKED = {
     "optimization.hpp": "optimization hint macros: no heap or exception path to find",
     "type_traits.hpp": "remove_cvref_t and storage_for, used by the containers in the probes",
 }
-
-
-# A string or character literal, kept, or a comment, removed. A line comment
-# runs on through a backslash-newline, as the compiler reads it. Raw string
-# literals are not recognised; the probes have none.
-_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//(?:\\\n|[^\n])*|/\*.*?\*/', re.S)
-
-
-def strip_comments(text: str) -> str:
-    """`text` with every comment replaced by a space; string literals kept."""
-    return _TOKEN.sub(lambda m: " " if m.group(0)[0] == "/" else m.group(0), text)
-
-
-def public_headers(root: pathlib.Path) -> list[str]:
-    include = root / "include" / "metl"
-    return sorted(
-        path.relative_to(include).as_posix()
-        for path in include.rglob("*.hpp")
-        if path.relative_to(include).parts[0] not in ("detail", "exp")
-    )
 
 
 def used(header: str, probe_text: str, names: dict[str, str]) -> bool:

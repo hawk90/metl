@@ -77,6 +77,7 @@ Usage:
 """
 
 import argparse
+import functools
 import json
 import os
 import pathlib
@@ -149,9 +150,13 @@ _VERDICT = re.compile(r"python3 - <<'PY'\n(?P<script>.*?)\n[ ]*PY\n", re.S)
 _VERDICT_INPUT = re.compile(r"^\s*RESULTS:\s*\$\{\{\s*toJSON\(needs\)\s*\}\}\s*$", re.M)
 
 
+@functools.lru_cache(maxsize=None)
 def _run_verdict(script, results):
-    """Exit status of the gate's verdict script, given the needs results."""
-    env = dict(os.environ, RESULTS=json.dumps(results))
+    """Exit status of the gate's verdict script, given the needs results as JSON.
+
+    Cached: the script reads nothing but RESULTS, and the self-test asks about
+    the same script and results for most of its trees."""
+    env = dict(os.environ, RESULTS=results)
     return subprocess.run([sys.executable, "-"], input=script, text=True, env=env,
                           capture_output=True).returncode
 
@@ -185,7 +190,7 @@ def _verdict_problems(gate_body, wired):
         probes.append(("`changes` failed and the builds were skipped", broken, False))
     problems = []
     for label, results, should_pass in probes:
-        passed = _run_verdict(script, results) == 0
+        passed = _run_verdict(script, json.dumps(results)) == 0
         if passed != should_pass:
             problems.append(f"`{GATE_JOB}`'s verdict {'failed' if should_pass else 'PASSED'} "
                             f"when {label} -- " + ("it blocks every merge" if should_pass

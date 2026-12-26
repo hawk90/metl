@@ -20,6 +20,8 @@ import re
 import subprocess
 import sys
 
+from common import public_headers, strip_comments
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PROBE = "tests/embedded/layout_probe.cpp"
 # Where the major version is written: the METL_VERSION_MAJOR macro since 2.0,
@@ -96,17 +98,6 @@ ROW = re.compile(r"^[^\S\n]*(LAYOUT|OFFSET)\(\s*(\d+)\s*,\s*([^,]+?)\s*,\s*(.+?)
 # instead of dropping out of the comparison.
 CALL = re.compile(r"^[^\S\n]*(?:LAYOUT|OFFSET)\(", re.M)
 
-# A string or character literal, kept, or a comment, removed. A line comment
-# runs on through a backslash-newline, as the compiler reads it. Raw string
-# literals are not recognised; the probe has none.
-_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//(?:\\\n|[^\n])*|/\*.*?\*/', re.S)
-
-
-def strip_comments(text: str) -> str:
-    """`text` with every comment replaced by a space; string literals kept (#614)."""
-    return _TOKEN.sub(lambda m: " " if m.group(0)[0] == "/" else m.group(0), text)
-
-
 def rows(text: str) -> dict[str, str]:
     """{key: value}. A LAYOUT's key is its type; an OFFSET's is its type and member.
     Raises ValueError for a row it cannot read: a dropped row is a gap."""
@@ -148,15 +139,6 @@ def compare(old: dict[str, str], new: dict[str, str], allowed: dict[str, str]) -
     for key in sorted(set(allowed) - touched):
         errors.append(f"{key}: in ALLOWED_CHANGES, but its layout did not change")
     return errors
-
-
-def public_headers(root: pathlib.Path) -> list[str]:
-    include = root / "include" / "metl"
-    return sorted(
-        path.relative_to(include).as_posix()
-        for path in include.rglob("*.hpp")
-        if path.relative_to(include).parts[0] not in ("detail", "exp")
-    )
 
 
 def coverage(headers: list[str], text: str, names: dict[str, str], not_recorded: dict[str, str]) -> list[str]:

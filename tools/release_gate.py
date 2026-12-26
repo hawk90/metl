@@ -56,6 +56,8 @@ import subprocess
 import sys
 import time
 
+from common import ApiError, run
+
 REQUIRED = ("main-gate", "analyze / c-cpp")
 # The workflow that produces each required check.
 PRODUCER = {"main-gate": ".github/workflows/main.yml", "analyze / c-cpp": ".github/workflows/codeql.yml"}
@@ -65,19 +67,6 @@ NO_RUN_MINUTES = 10
 # the gate gives up. One bad answer in an hour of polling is not a verdict.
 API_FAILURES = 3
 CODEQL_CATEGORY = "/language:c-cpp"
-
-
-class ApiError(Exception):
-    """A command the gate needs failed; the message carries its own output."""
-
-
-def run(command):
-    """stdout of `command`, or ApiError naming it with what it printed."""
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode != 0:
-        output = (result.stderr or result.stdout).strip() or "no output"
-        raise ApiError(f"`{' '.join(command)}` exited {result.returncode}: {output}")
-    return result.stdout
 
 
 def verdict(runs, minute, producing=False):
