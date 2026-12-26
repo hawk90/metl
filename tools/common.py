@@ -38,6 +38,28 @@ def clean_env(**extra: str) -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | extra
 
 
+def release_before(commit: str, repo: pathlib.Path) -> str | None:
+    """The newest vX.Y.Z tag reachable from `commit`, or None. Not a tag on `commit`
+    itself: release.yml runs the checks on the tagged commit, and compared with
+    itself a release passes whatever changed."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], cwd=repo, env=clean_env(), capture_output=True, text=True)
+
+    here = git("tag", "--points-at", f"{commit}^{{commit}}").stdout.split()
+    found = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*",
+                *(f"--exclude={tag}" for tag in here), f"{commit}^{{commit}}")
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def outdated_releases(recorded, repo: pathlib.Path) -> list[str]:
+    """The releases in `recorded`, a table keyed by the release a check compares
+    with, that no check compares with any more. The one before the baseline may
+    stay, so that tagging a release does not fail the next run on main."""
+    baseline = release_before("HEAD", repo)
+    return sorted(set(recorded) - {baseline, baseline and release_before(baseline, repo)})
+
+
 class ApiError(Exception):
     """A command that asks GitHub failed; the message carries its output."""
 

@@ -16,8 +16,9 @@ A failure is one of two things, and the fix says which:
 
 The baseline is the newest vX.Y.Z tag reachable from HEAD, other than one on
 HEAD itself (release.yml runs this on the tagged commit). EXPECTED_BREAKS is
-keyed by that tag, so a new release starts with a clean slate, and an entry for
-the current tag that no longer breaks is an error rather than a silent pass.
+keyed by that tag, so a new release starts with a clean slate. An entry for the
+current tag that no longer breaks is an error rather than a silent pass, and so
+is a tag older than the release before it: nothing reads those.
 
 Usage:
     tools/check_source_compat.py                  # against the last release
@@ -35,242 +36,15 @@ import sys
 import tarfile
 import tempfile
 
+from common import outdated_releases, release_before
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
 # GCC and clang spelling; this check runs with either, never with MSVC.
 DEPRECATION_STAYS_A_WARNING = "-Wno-error=deprecated-declarations"
 
-# The reason shared by every old file that broke when a deprecated type went.
-_REMOVED_TYPE = ("it includes or uses static_message_queue or metl::variant, deprecated in 1.15.0 "
-                 "and removed by #662 (conformance.hpp registers both for every conformance test)")
-
-# The reason shared by every old file that used the pointer-returning find.
-_FIND_ITERATOR = ("it uses find's result as a pointer (compares it with nullptr, tests it as a bool, "
-                  "or dereferences it to the mapped value), calls find_iterator, or calls "
-                  "lookup_table::find; #162 makes find return an iterator on the four associative "
-                  "containers, as std's does, and names the pointer form find_value (#641)")
-# The reason shared by every old file that used the bool-returning inserts.
-_INSERT_PAIR = ("it uses the associative try_emplace or try_insert_or_assign result as a bool, or "
-                "emplace's as a reference; #162 makes try_emplace, emplace and try_insert_or_assign "
-                "return std::pair<iterator, bool> as std's do, so 'present' and 'full' stay apart")
-# An old file that does both.
-_FIND_AND_INSERT = _FIND_ITERATOR + "; and " + _INSERT_PAIR
-# fixed_vector's positional try_ forms (#161).
-_TRY_INSERT_BOOL = ("it compares fixed_vector::try_insert or positional try_emplace with end(); #161 "
-                    "makes them return bool, as every sequence try_ form does, because an empty insert "
-                    "at end() succeeded and returned end() too")
-
-# The #164 API breaks, one reason per surface an old file touched.
-_MONOTONIC_NOCOPY = ("it copies a monotonic_buffer; #165 deletes its copy and move, because a copy "
-                     "duplicated the bytes while every pointer handed out still pointed into the source")
-_TYPED_DETACH = ("it passes a pointer to scheduler::detach or is_attached; #164 makes them take the "
-                 "task, because a pointer named another address than attach_stepper stored for a "
-                 "task whose stepper base was not first, and detach returned false; the pointer forms "
-                 "are detach_raw and is_attached_raw")
-_LISTENER_ID = ("it builds an event_dispatcher::listener_id from an integer or reads its value; #164 "
-                "makes the id opaque, so only the dispatcher issues one")
-_SUBSCRIBE_ID = ("it uses event_dispatcher::subscribe's result as an optional; #155 makes subscribe "
-                 "the asserting form, returning the listener_id, and try_subscribe keeps the optional")
-_TRY_ASSIGN = ("it calls fixed_function or fixed_any_invocable::try_assign; #164 rejects an oversized "
-               "callable at compile time, removes try_assign and adds fits<F>")
-_OVERSIZED_CALLABLE = ("it stores a callable larger than Capacity and expects an assert; #164 makes that "
-                       "a compile error")
-
-# The #167 breaks.
-_C_STRING = ("it hashes a char* or const char*; #167 refuses a char pointer in fnv1a_hash and the CRCs, "
-             "because the NUL scan reads past an unterminated buffer")
-_BITFIELD_CONSTANT = ("it checks in a constant expression that bitfield::encode masks a value wider than "
-                      "the field; #167 makes a too-wide constant value a compile error (it is still masked "
-                      "at run time)")
-
-_VERSION_HEADER = ("it uses metl::version from <metl/version.hpp>, which #168 removes: the version is "
-                   "spelled once, as METL_VERSION_* in detail/abi.hpp, which metl::version_* in config.hpp repeat")
-_CHAINED = ("it asserts how the unordered containers were built before #699: twice as many slots as "
-            "elements, and a table rebuilt in place")
-_HOME_BUCKET = ("its conformance.hpp calls metl::detail::compute_bucket_count, which is not public (README "
-                "Status: metl::detail is not covered) and which #699 removed")
 # {tag: {old test source or ctest name: "why it may break (#issue)"}}
-EXPECTED_BREAKS = {
-    "v1.3.0": {
-        "metl_umbrella_complete": "it requires the umbrella to include every header under metl/, but "
-                                  "SCOPE.md section 3 already kept metl/exp/ (Tier 2) out of the umbrella "
-                                  "in v1.3.0; the first exp header lands with #335",
-    },
-    "v1.5.0": {
-        "tests/bits/parse_test.cpp": "it calls metl::detail::fold_hex, which is not public (README "
-                                     "Status: metl::detail is not covered), and #461 dropped its "
-                                     "limit_tail parameter",
-    },
-    "v1.11.0": {
-        "metl_harden_floor_none_test": "it asserted that, at METL_HARDENING_NONE, a full "
-                                       "static_unordered_map kept inserting until every bucket was "
-                                       "taken: the bug #579 fixes. The insert past Capacity is now "
-                                       "refused with METL_HARDEN",
-        "metl_harden_floor_memory_test": "it asserted the same pre-#579 behaviour at "
-                                         "METL_HARDENING_NONE for both unordered containers: inserts "
-                                         "past Capacity going through until the buckets ran out",
-    },
-    # 2.0 removes what 1.15.0 deprecated (#645). These are the breaks the
-    # deprecations announced, one entry per old file that used a removed name.
-    "v1.15.0": {
-        "tests/core/deprecated_names_test.cpp": "it calls the names 1.15.0 deprecated for removal in "
-                                                "2.0; #662 removes them",
-        "tests/memory/static_allocator_test.cpp": "static_allocator, deprecated in 1.15.0, is removed "
-                                                  "by #662",
-        "tests/conformance/conformance_alias_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_capacity_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_constinit_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_copy_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_move_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_removal_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_self_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_stability_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_std_parity_test.cpp": _REMOVED_TYPE,
-        "tests/conformance/conformance_throwing_test.cpp": _REMOVED_TYPE,
-        "tests/containers/constinit_size_test.cpp": _REMOVED_TYPE,
-        "tests/containers/container_assert_trips_test.cpp": _REMOVED_TYPE,
-        "tests/containers/copy_move_traits_test.cpp": _REMOVED_TYPE,
-        "tests/containers/moved_from_contract_test.cpp": _REMOVED_TYPE,
-        "tests/containers/recoverable_unchanged_test.cpp": _REMOVED_TYPE,
-        "tests/containers/reentrant_throw_test.cpp": _REMOVED_TYPE,
-        "tests/containers/sequence_reentrancy_test.cpp": _REMOVED_TYPE,
-        "tests/containers/throwing_element_test.cpp": _REMOVED_TYPE,
-        "tests/core/harden_floor_memory_test.cpp": _REMOVED_TYPE,
-        "tests/core/hostile_types_test.cpp": _REMOVED_TYPE,
-        "tests/core/rare_paths_test.cpp": _REMOVED_TYPE,
-        "tests/sync/static_message_queue_test.cpp": _REMOVED_TYPE,
-        "fuzz/fuzz_vocab.cpp": _REMOVED_TYPE,
-        "metl_variant_stack_frame": _REMOVED_TYPE,
-        "tests/containers/removal_reentrancy_test.cpp": _REMOVED_TYPE,
-        "tests/control/control_contracts_test.cpp": _REMOVED_TYPE,
-        "tests/core/ram_footprint_test.cpp": _REMOVED_TYPE,
-        "tests/embedded/variant_stack_probe.cpp": _REMOVED_TYPE,
-        "tests/vocab/emplace_self_alias_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/variant_regression_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/variant_selfassign_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/variant_state_pairs_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/variant_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/vocab_assert_trips_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/vocab_assignment_test.cpp": _REMOVED_TYPE,
-        "tests/vocab/vocab_constant_init_test.cpp": _REMOVED_TYPE,
-        "tests/exp/bitset_alias_test.cpp": "metl/exp/bitset.hpp, deprecated in 1.15.0, is removed by #662 (#527)",
-        "tests/exp/intrusive_lists_alias_test.cpp": "the metl/exp/ intrusive list headers, deprecated in 1.15.0, "
-                                                    "are removed by #662 (#520)",
-        "tests/exp/once_flag_alias_test.cpp": "metl/exp/once_flag.hpp, deprecated in 1.15.0, is removed by #662 "
-                                              "(#524)",
-        "tests/core/compiler_test.cpp": "it tests the compiler.hpp variables and macros 1.15.0 deprecated, "
-                                        "removed by #662 (#168)",
-        "tests/sync/wait_test.cpp": "it uses METL_PREFETCH, deprecated in 1.15.0 and removed by #662 (#168)",
-        "tests/control/intrusive_scheduler_test.cpp": "its helper header names coro::task_slot, the "
-                                                      "scheduler's internal record, which #168 moves to detail",
-        "metl_handle_pool_test": "it expected the slot just freed back from try_emplace; #642 reuses "
-                                 "the slot freed longest ago, a reuse order 1.x never documented",
-        "metl_example_handles_and_pools": "it showed a freed slot reused at once in a two-slot pool; "
-                                          "#642's oldest-first reuse hands out the unused slot first",
-        "tests/core/smoke_test.cpp": _VERSION_HEADER,
-        "tests/core/version_test.cpp": _VERSION_HEADER,
-    },
-    "v2.0.0-alpha.1": {
-        "tests/vocab/expected_trivial_destructor_test.cpp": "it asserted that expected<int, int> and "
-                                                            "expected<void, int> are not trivially "
-                                                            "copyable; #163 makes them trivially copyable "
-                                                            "in 2.0.0-alpha.2, as planned for 2.0",
-        "tests/core/conditional_noexcept_test.cpp": "it asserted that a Hash or KeyEqual whose move "
-                                                    "can throw makes the unordered containers' move "
-                                                    "throwing, and that the move runs it; #691 copies "
-                                                    "the functors on move instead, so the copy decides "
-                                                    "noexcept, as #317 decided for 2.0",
-    },
-    "v2.0.0-alpha.2": {
-        "examples/callbacks.cpp": _SUBSCRIBE_ID,
-        "examples/containers.cpp": _FIND_AND_INSERT,
-        "fuzz/fuzz_flat_map.cpp": _FIND_ITERATOR,
-        "fuzz/fuzz_flat_set.cpp": _FIND_AND_INSERT,
-        "fuzz/fuzz_static_unordered_map.cpp": _FIND_ITERATOR,
-        "fuzz/fuzz_unordered_set.cpp": _FIND_AND_INSERT,
-        "tests/bits/bitfield_test.cpp": _BITFIELD_CONSTANT,
-        "tests/bits/hash_by_value_test.cpp": _FIND_ITERATOR + "; and " + _C_STRING,
-        "tests/conformance/conformance_alias_test.cpp": _FIND_ITERATOR,
-        "tests/conformance/conformance_capacity_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_copy_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_move_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_removal_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_self_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_stability_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_std_parity_test.cpp": _INSERT_PAIR,
-        "tests/conformance/conformance_throwing_test.cpp": _INSERT_PAIR,
-        "tests/containers/alias_insert_test.cpp": _INSERT_PAIR,
-        "tests/containers/associative_conversion_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/associative_erase_iterator_test.cpp": _INSERT_PAIR,
-        "tests/containers/container_assert_trips_test.cpp": "it forged a flat_map and a flat_set iterator one byte into an element by reinterpret_cast from a pointer; #162 makes the flat iterator a class, so that position cannot be formed, and the stride check it tripped is gone",
-        "tests/containers/container_edges_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/container_swap_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/contract_edges_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/flat_map_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/flat_set_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/functor_ebo_test.cpp": _INSERT_PAIR,
-        "tests/containers/lookup_table_test.cpp": _FIND_ITERATOR,
-        "tests/containers/moved_from_contract_test.cpp": _INSERT_PAIR,
-        "tests/containers/operation_count_test.cpp": _INSERT_PAIR,
-        "tests/containers/recoverable_api_test.cpp": _FIND_AND_INSERT + "; and " + _TRY_INSERT_BOOL,
-        "tests/containers/recoverable_unchanged_test.cpp": _INSERT_PAIR,
-        "tests/containers/static_unordered_map_emplace_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/static_unordered_map_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/static_unordered_set_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/throwing_element_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_erase_iteration_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_reclaim_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/unordered_wide_key_test.cpp": _FIND_AND_INSERT,
-        "tests/containers/zero_capacity_test.cpp": (_LISTENER_ID + "; and " + _SUBSCRIBE_ID + "; and "
-                                                    + _MONOTONIC_NOCOPY),
-        "tests/containers/zero_length_test.cpp": _FIND_ITERATOR,
-        "tests/control/control_contracts_test.cpp": _TYPED_DETACH + "; and " + _SUBSCRIBE_ID,
-        "tests/control/coro_scheduler_reentrancy_test.cpp": _TYPED_DETACH,
-        "tests/control/coro_scheduler_test.cpp": _TYPED_DETACH,
-        "tests/control/event_dispatcher_reentrancy_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
-        "tests/control/event_dispatcher_test.cpp": _LISTENER_ID + "; and " + _SUBSCRIBE_ID,
-        "tests/control/r1_forms_test.cpp": _TYPED_DETACH,
-        "tests/core/harden_floor_memory_test.cpp": _FIND_AND_INSERT,
-        "tests/core/hostile_types_test.cpp": _FIND_ITERATOR,
-        "tests/vocab/callable_as_functor_test.cpp": _INSERT_PAIR,
-        "tests/vocab/expected_test.cpp": "it calls unexpected::value(), a non-std alias of error() that #561 removes",
-        "tests/vocab/fixed_function_null_test.cpp": _TRY_ASSIGN,
-        "tests/vocab/fixed_function_test.cpp": _TRY_ASSIGN,
-        "tests/vocab/optional_triviality_test.cpp": "it asserts optional<const int> is copy-assignable and assigns one; #561 makes optional assignable only when T is, as std::optional",
-        "tests/vocab/type_traits_test.cpp": "it tests metl::enable_if_t, is_same_v and the other std aliases, which #561 removes from type_traits.hpp",
-        "tests/vocab/vocab_assert_trips_test.cpp": _OVERSIZED_CALLABLE,
-        "tests/vocab/vocab_assignment_test.cpp": "it assigns optional<const int> and optional<const point>; #561 makes optional assignable only when T is, as std::optional",
-    },
-    "v2.0.0-alpha.3": {
-        "metl_throwing_element_test": "it asserted that a flat_set or static_unordered_set whose move "
-                                      "threw part-way kept every element in the source, whose state is "
-                                      "documented as unspecified; those elements broke the set's order, "
-                                      "so #802 empties the source; and that a hasher that throws while an "
-                                      "insert rebuilds the unordered table empties it: #699 removed the rebuild",
-        "metl_contract_edges_test": _CHAINED + ", emptied by a hasher that throws",
-        "tests/conformance/conformance_alias_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_capacity_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_constinit_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_copy_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_move_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_removal_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_self_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_stability_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_std_parity_test.cpp": _HOME_BUCKET,
-        "tests/conformance/conformance_throwing_test.cpp": _HOME_BUCKET,
-        "tests/containers/associative_insert_result_test.cpp": _CHAINED,
-        "tests/containers/functor_ebo_test.cpp": _CHAINED + ", by naming the members a table has",
-        "tests/containers/static_unordered_map_test.cpp": _CHAINED + ", by its bucket_count",
-        "tests/containers/static_unordered_set_test.cpp": _CHAINED + ", by its bucket_count",
-        "tests/containers/unordered_reclaim_test.cpp": _CHAINED + ", by its bucket_count",
-        "tests/core/ram_footprint_test.cpp": _CHAINED + ", by its bucket_count and size",
-    },
-    "v2.0.0-alpha.5": {
-        "tests/containers/zero_capacity_test.cpp": "it pins sizeof(flat_map<int, int, 0>) to two words, one of "
-                                                   "them padding; #271 drops the padding, and no document "
-                                                   "promised that size",
-    },
-}
+EXPECTED_BREAKS: dict[str, dict[str, str]] = {}
 
 # Where a tree states its own version: (file, pattern whose group 2 is the version).
 VERSION_STAMPS = [
@@ -336,31 +110,25 @@ def git(*args, cwd=REPO):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def previous_release(cwd=REPO):
-    # Not a tag on HEAD itself: release.yml runs ci.yml on the tagged commit,
-    # and that release is not the one whose tests these headers must still pass.
-    on_head = git("tag", "--points-at", "HEAD", cwd=cwd).split()
-    return git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*",
-               *(f"--exclude={tag}" for tag in on_head), "HEAD", cwd=cwd)
-
-
-def previous_release_failures():
-    """previous_release() in a scratch history: v1.0.0, then v1.1.0, then an untagged commit."""
+def release_lookup_failures():
+    """release_before() and outdated_releases() in a scratch history: v1.0.0, v1.1.0,
+    v1.2.0, then an untagged commit."""
     failures = []
     with tempfile.TemporaryDirectory() as scratch:
         env = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false")
         git("init", "-q", cwd=scratch)
-        for tag, want in (("v1.0.0", None), ("v1.1.0", "v1.0.0"), (None, "v1.1.0")):
+        for tag, want in (("v1.0.0", None), ("v1.1.0", "v1.0.0"), ("v1.2.0", "v1.1.0"), (None, "v1.2.0")):
             git(*env, "commit", "-q", "--allow-empty", "-m", tag or "next", cwd=scratch)
             if tag:
                 git(*env, "tag", "-a", "-m", tag, tag, cwd=scratch)
-            if want is None:
-                continue
-            got = previous_release(cwd=scratch)
+            got = release_before("HEAD", scratch)
             if got != want:
                 # The release run of ci.yml is on the tagged commit itself: compared with
                 # itself, the check would pass whatever the headers did to the last release.
-                failures.append(f"previous_release() on {tag or 'an untagged commit'} = {got}, want {want}")
+                failures.append(f"release_before() on {tag or 'an untagged commit'} = {got}, want {want}")
+        got = outdated_releases(["v1.0.0", "v1.1.0", "v1.2.0"], scratch)
+        if got != ["v1.0.0"]:  # v1.2.0 is the baseline, v1.1.0 the one before it
+            failures.append(f"outdated_releases() = {got}, want ['v1.0.0']")
     return failures
 
 
@@ -490,7 +258,7 @@ def self_test(tag, compiler=None):
             print(f"::error::self-test: build_failures({output!r}) = {build_failures(output)}, want {names}",
                   file=sys.stderr)
             return 1
-    for failure in previous_release_failures():
+    for failure in release_lookup_failures():
         print(f"::error::self-test: {failure}", file=sys.stderr)
         return 1
     for generator, flags in (("Unix Makefiles", ["-k"]), ("Ninja", ["-k", "0"]),
@@ -536,14 +304,19 @@ def main():
     parser.add_argument("--keep", help="build here and keep it, instead of a temporary directory")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
-    try:
-        tag = args.tag or previous_release()
-    except subprocess.CalledProcessError:
+    tag = args.tag or release_before("HEAD", REPO)
+    if tag is None:
         print("::error::no vX.Y.Z tag is reachable from HEAD. A shallow checkout has no tags: "
               "fetch with `fetch-depth: 0`.", file=sys.stderr)
         return 1
     if args.self_test:
         return self_test(tag, args.compiler)
+    outdated = outdated_releases(EXPECTED_BREAKS, REPO)
+    for old_tag in outdated:
+        print(f"::error::EXPECTED_BREAKS[{old_tag!r}]: nothing compares with that release any more; remove it",
+              file=sys.stderr)
+    if outdated:
+        return 1
     return check(tag, args.compiler, args.keep)
 
 

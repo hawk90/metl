@@ -20,7 +20,7 @@ import re
 import subprocess
 import sys
 
-from common import public_headers, strip_comments
+from common import outdated_releases, public_headers, release_before, strip_comments
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PROBE = "tests/embedded/layout_probe.cpp"
@@ -28,40 +28,8 @@ PROBE = "tests/embedded/layout_probe.cpp"
 # config.hpp's constant at a 1.x tag.
 VERSION_FILES = ("include/metl/detail/abi.hpp", "include/metl/config.hpp")
 
-_CACHELINE_8 = "#562 fixes METL_CACHELINE_SIZE at 8 on the M profile, not 64: 192 B to 32 or 48, aligned 8"
-
-_EMPTY_FUNCTOR = ("#318: an empty comparator, hasher or key equality takes no room: -4 B, or -8 B "
-                  "in deadline_scheduler, whose alignment of 8 padded the slot")
-_CHAINED = "#699: Capacity slots and chains of slot numbers, instead of twice as many slots"
 # {previous release tag: {row key: "why it may change (#issue)"}}
-ALLOWED_CHANGES: dict[str, dict[str, str]] = {
-    # 2.0 removes what 1.15.0 deprecated (#662).
-    "v1.15.0": {
-        "metl::static_allocator<std::uint32_t, 4>": "removed by #662, deprecated in 1.15.0",
-        "metl::static_message_queue<std::uint32_t, 4>": "removed by #662, deprecated in 1.15.0",
-        "metl::variant<std::uint32_t, std::uint8_t>": "removed by #635, deprecated in 1.15.0",
-        "metl::handle_pool<std::uint32_t, 4>": "#642's FIFO free list keeps a tail index: +4 B",
-        "metl::spsc_byte_ring<16>": _CACHELINE_8,
-        "metl::spsc_queue<std::uint32_t, 4>": _CACHELINE_8,
-        "metl::mpmc_queue<std::uint32_t, 4>": _CACHELINE_8,
-    },
-    # alpha.2 is the layout break: empty functors take no room (#318).
-    "v2.0.0-alpha.1": {
-        "metl::coro::deadline_scheduler<4, std::uint32_t>": _EMPTY_FUNCTOR,
-        "metl::fixed_priority_queue<std::uint32_t, 4>": _EMPTY_FUNCTOR,
-        "metl::flat_map<std::uint32_t, std::uint32_t, 4>": _EMPTY_FUNCTOR,
-        "metl::flat_set<std::uint32_t, 4>": _EMPTY_FUNCTOR,
-        "metl::static_unordered_map<std::uint32_t, std::uint32_t, 8>": _EMPTY_FUNCTOR,
-        "metl::static_unordered_set<std::uint32_t, 8>": _EMPTY_FUNCTOR,
-    },
-    "v2.0.0-alpha.2": {
-        "metl::fsm<layout_state, layout_event, 1>": "#164: references its transition table instead of copying it",
-    },
-    "v2.0.0-alpha.3": {
-        "metl::static_unordered_map<std::uint32_t, std::uint32_t, 8>": _CHAINED,
-        "metl::static_unordered_set<std::uint32_t, 8>": _CHAINED,
-    },
-}
+ALLOWED_CHANGES: dict[str, dict[str, str]] = {}
 
 # A name that proves the header's type is recorded, where it is not the stem.
 NAME_IN_HEADER = {
@@ -160,15 +128,6 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
 
 
-def previous_release() -> str:
-    on_head = git("tag", "--points-at", "HEAD").stdout.split()
-    done = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*",
-               *(f"--exclude={tag}" for tag in on_head), "HEAD")
-    if done.returncode != 0:
-        raise RuntimeError(f"no previous release tag: {done.stderr.strip()}")
-    return done.stdout.strip()
-
-
 def self_test() -> int:
     text = "LAYOUT(8, 4, metl::a<int, 2>);\nOFFSET(4, member, alias);\n"
     failures = []
@@ -239,7 +198,12 @@ def main() -> int:
         return 2
     errors = coverage(public_headers(REPO), text, NAME_IN_HEADER, NOT_RECORDED)
 
-    tag = previous_release()
+    errors += [f"ALLOWED_CHANGES[{old_tag!r}]: nothing compares with that release any more; remove it"
+               for old_tag in outdated_releases(ALLOWED_CHANGES, REPO)]
+
+    tag = release_before("HEAD", REPO)
+    if tag is None:
+        raise RuntimeError("no previous release tag")
     old_file = git("show", f"{tag}:{PROBE}")
     if old_file.returncode != 0:
         print(f"{tag} has no {PROBE}: nothing to compare with yet")
