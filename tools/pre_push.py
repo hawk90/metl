@@ -26,7 +26,8 @@ an untracked file would be tested here and be missing on CI.
      `invariants` and `handle-atomics` jobs do. Flags, sources and the core
      matrix are read from the workflows. The same compiler then compiles every
      test for a core with compare-and-swap and one without, as
-     `qemu-conformance` does before it runs them.
+     `qemu-conformance` does before it runs them, and compares the fences of
+     register_access.hpp (tools/check_barriers.py), as `arm-hints` does.
   3. Release + -Werror builds and ctest, once per compiler found:
        the default `c++` and the newest `g++-NN` on PATH. GCC and Clang
        disagree about warnings, and CI builds with both.
@@ -736,6 +737,10 @@ def arm_checks():
     with concurrent.futures.ThreadPoolExecutor(len(cells)) as pool:
         results = list(pool.map(lambda cell: arm_core(gxx, nm, *cell, BUILD_ROOT / "arm" / cell[0]), cells))
     failures = [failure for result in results for failure in result] + arm_tests(gxx)
+    fences = subprocess.run([sys.executable, "tools/check_barriers.py", "--arm-gxx", gxx], cwd=REPO,
+                            capture_output=True, text=True)
+    if fences.returncode != 0:
+        failures.append(fences.stderr.strip())
     elapsed = time.monotonic() - started
     if failures:
         print(f" FAILED ({elapsed:.0f}s)")
