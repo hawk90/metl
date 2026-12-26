@@ -1,3 +1,5 @@
+<a id="readme-top"></a>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/metl-logo-dark.svg">
@@ -746,3 +748,7 @@ size; and the wording of assert messages.
 
 Coming from 1.15.0? Read the "Upgrading" list of every 2.0.0 pre-release in
 [CHANGELOG.md](CHANGELOG.md), from alpha.1 up. Each covers only its own changes.
+
+<p align="center">
+  <a href="#readme-top"><b>↑ Back to top</b></a>
+</p>
