@@ -231,6 +231,7 @@ by definition outside METL. Its PR answers two questions instead:
 |---|---|
 | compile-time SIMD (CRC, the `flat_map` probe) | A workload. It takes a capability gate, ISA-specific code and a CI job, and would help only large buffers on hosts; the nibble table already made the CRCs 1.7x faster without any of them. |
 | compile-time string map | A caller inside the library. |
+| `handle_pool::handle_of(const T*)`, the handle of a live object from its address | A driver whose completion path holds only an address. An address carries no generation, so for a reused slot it would return the new object's handle; storing the handle in the object has no such gap (#501). |
 | `bitset` parity with `std` (`flip`, `~`, `&=`, `operator[]`) and `N == 0` | A caller. Adding them later breaks no code. |
 
 ### Not planned
