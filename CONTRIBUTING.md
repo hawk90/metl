@@ -46,6 +46,47 @@ repeats another, is closed with that reason instead of a label.
 `tools/release_gate.py` warns about an issue in the release's milestone that
 does not have exactly one label.
 
+## Design principles
+
+- No hidden allocation — every allocation is visible at the call site.
+- Explicit ownership — types describe lifetime and storage clearly.
+- Deterministic execution time — no reallocation and no rehash.
+- Exception-free friendly — errors are returned via `expected`-style values.
+- Low-overhead abstractions — zero-cost wherever possible.
+- Host and embedded parity — the same code runs in both environments, and the
+  same test suite is executed in both. Where a target genuinely cannot support
+  something (ARMv6-M has no lock-free read-modify-write), the difference is a
+  **compile-time error naming the alternative**, never a silent behavioural
+  divergence.
+- Composable building blocks — small, orthogonal types over monolithic ones.
+
+## Project layout
+
+```text
+metl/
+├── CMakeLists.txt
+├── cmake/
+├── include/
+│   └── metl/
+├── conanfile.py        # Conan recipe (test_package/ is its consumer test)
+├── tests/
+│   └── embedded/       # freestanding probes + the QEMU runner shim
+├── bench/              # micro-benchmarks (dependency-free harness)
+├── fuzz/               # libFuzzer harnesses + seed corpus
+├── tools/              # CI gate scripts (check_*.py), QEMU runner, amalgamation
+├── test_package/
+├── examples/
+├── samples/
+│   ├── zephyr/         # Zephyr sample app (metl_hello)
+│   └── esp-idf/        # ESP-IDF sample app (metl_hello)
+├── zephyr/             # Zephyr module manifest + CMake/Kconfig shim
+├── components/
+│   └── metl/           # ESP-IDF component shim (idf_component_register + manifest)
+├── docs/
+├── .clusterfuzzlite/   # ClusterFuzzLite build for continuous fuzzing
+└── .github/
+```
+
 ## Building locally
 
 ```sh

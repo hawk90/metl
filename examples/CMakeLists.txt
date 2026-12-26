@@ -12,7 +12,9 @@ set(_metl_examples
   containers        # fixed_vector + flat_map + ring_buffer
   allocators        # arena_allocator + monotonic_buffer
   handles_and_pools # object_pool vs handle_pool: why a stale handle fails loudly
+  shared_packet     # intrusive_ptr over object_pool: several readers, the last one frees
   spsc_isr          # spsc_queue ISR<->main-loop pattern
+  shared_events     # guarded<T, irq_lock> + bitset: state an ISR and the main loop both change
   lazy_driver       # once_flag: a driver built on first use, reached from its ISR
   uart_byte_ring    # spsc_byte_ring zero-copy driver region + seam
   mmio_peripheral   # mmio + register_access + bitfield (fake peripheral)
@@ -27,6 +29,7 @@ set(_metl_examples
   driver_registry   # intrusive_forward_list: drivers registering across TUs
   blinky_fsm        # fsm + mmio + delegate
   can_frame_parser  # bitfield + crc16 + span + expected
+  command_dispatch  # lookup_table + crc32 + endian: binary commands from a host
   sensor_pipeline   # realistic: spsc_queue -> ring_buffer -> fixed_vector
 )
 

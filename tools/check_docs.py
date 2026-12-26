@@ -61,6 +61,7 @@ import sys
 from common import clean_env, strip_comments
 
 DOCS = ["README.md", "docs/COOKBOOK.md", "docs/CHOOSING.md", "docs/SCOPE.md",
+        "docs/MODULES.md", "docs/INTEGRATION.md", "docs/PLATFORMS.md",
         "CONTRIBUTING.md", "SECURITY.md"]
 
 # D1: `metl::` names the docs use on purpose that are not, and must not be,
