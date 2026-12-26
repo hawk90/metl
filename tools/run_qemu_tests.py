@@ -38,12 +38,17 @@ a caller can tell "not run" from "failed".
 """
 
 import argparse
+import concurrent.futures
+import contextlib
+import io
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 BUILD_DIR = REPO / "build-qemu-conformance"
@@ -265,6 +270,20 @@ def self_test():
     tree = {rel: (REPO / "tests" / rel).read_text(encoding="utf-8") for rel in discover()}
     for rel in sorted(unlisted_exception_tests(tree)):
         failures.append(f"{rel} skips itself without exceptions; add it to DENIED")
+    # Several tests at once: the rows stay in order, whichever finishes first,
+    # and a failure is reported by name; stopping leaves out what comes after it.
+    delays = {"a": 0.05, "b": 0.0, "c": 0.02, "d": 0.0}
+
+    def judged(name):
+        time.sleep(delays[name])
+        return Outcome("failed", "FAIL", failure=name) if name == "b" else Outcome("passed", name)
+
+    for stop, want in ((False, ["a", "FAIL", "c", "d"]), (True, ["a", "FAIL"])):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            rows = [outcome.row for outcome in run_all(list(delays), judged, 4, stop)]
+        order = [line.split()[0] for line in printed.getvalue().splitlines()[2:]]
+        if rows != want or order != list(delays)[:len(want)]:
+            failures.append(f"four tests at once, stop={stop}: rows {rows} for {order}, want {want}")
     for failure in failures:
         print(f"self-test FAILED: {failure}", file=sys.stderr)
     if failures:
@@ -275,69 +294,192 @@ def self_test():
     return 0
 
 
-def main():
+class Outcome(NamedTuple):
+    """What one test did: its row in the table, and what to print under it."""
+    kind: str  # a key of COUNTED
+    row: str
+    detail: str = ""
+    failure: str = ""  # how the closing list names it, when it failed
+
+
+# The kinds of Outcome, in the order of the closing summary, with their labels.
+COUNTED = {
+    "passed": "passed:       {}",
+    "failed": "failed:       {}",
+    "build-failed": "build-failed: {}",
+    "xfail": "xfail-build:  {} (capability gate fired, as required)",
+    "denied": "skipped:      {} (deny-listed, see the table above)",
+    "self-skipped": "self-skipped: {} (the test reported nothing to check here)",
+}
+
+
+def build(source, elf, cpu):
+    """(whether `source` built into `elf`, the compiler's output)."""
+    result = subprocess.run(["arm-none-eabi-g++", *cflags(cpu), str(source), str(SHIM), "-o", str(elf)],
+                            capture_output=True, text=True, cwd=REPO)
+    return result.returncode == 0, result.stdout + result.stderr
+
+
+def build_failure(rel, output, expected):
+    """The Outcome of a test that did not build."""
+    gate_fired = CAPABILITY_GATE_TEXT in output
+    if expected and gate_fired:
+        return Outcome("xfail", "XFAIL-BUILD  (capability gate fired, as required)")
+    row = "BUILD-FAIL"
+    if expected:
+        row += "  (expected the capability gate, got another error)"
+    elif gate_fired:
+        row += (f"  (the capability gate fired, but the test does not say it needs it: add the "
+                f"line `{NEEDS_CAS_MARKER}`)")
+    # The diagnostic inline. Hiding it in an artifact means a red build tells
+    # you only that something broke, not what.
+    return Outcome("build-failed", row, indented(output, 20), rel)
+
+
+def judge(rel, cpu, machine, expected_to_fail):
+    """Builds and runs one test; its files are its own, so several run at once."""
+    if rel in DENIED:
+        return Outcome("denied", f"SKIP  ({DENIED[rel]})")
+    elf = BUILD_DIR / (rel.replace("/", "_")[:-len(".cpp")] + ".elf")
+    log = elf.with_suffix(".log")
+    built, output = build(REPO / "tests" / rel, elf, cpu)
+    log.write_text(output)
+    if not built:
+        return build_failure(rel, output, expected_to_fail)
+    if expected_to_fail:
+        # Same reasoning as the invariant canary: a gate that has stopped
+        # rejecting is not a gate.
+        return Outcome("failed", "FAIL  (built, but the capability gate should have rejected it)",
+                       failure=f"{rel} (capability gate did not fire)")
+    code, output = run_one(elf, machine, log)
+    passed, self_skipped, failure = grade(rel, cpu, code)
+    if passed:
+        return Outcome("passed", "PASS")
+    if self_skipped:
+        # The test found nothing it can check on this core (no VTOR on
+        # ARMv6-M). Counted apart from passes so it cannot read as evidence.
+        return Outcome("self-skipped", f"SKIP  (reported by the test, expected on {cpu})")
+    # A failing exit, a self-skip where none is expected, or no sentinel at
+    # all: hung inside the test, crashed, or never started.
+    return Outcome("failed", f"FAIL  ({failure})", indented(output, 15), f"{rel} ({failure})")
+
+
+def canary_problem(cpu, machine):
+    """Why the runner cannot be trusted, or None: a test whose CHECK fails must
+    be read as exit 1."""
+    elf = BUILD_DIR / "canary.elf"
+    built, output = build(CANARY, elf, cpu)
+    if not built:
+        return "the runner's canary did not build:\n" + indented(output, 20)
+    code, output = run_one(elf, machine, elf.with_suffix(".log"))
+    if code != 1:
+        return (f"the canary's CHECK fails, so it must report METL_QEMU_EXIT 1; the runner read "
+                f"{code}. Nothing below would mean anything.\n" + indented(output, 15))
+    return None
+
+
+def undiscovered(sources, expect_fail, only):
+    """What names a test discovery did not find.
+
+    A typo in --expect-build-fail matches nothing: the real test builds and
+    passes, and the capability gate it was meant to assert goes unchecked. An
+    entry of the deny-list left behind after a rename excludes nothing, and the
+    reason it records stops being true without saying so."""
+    known = set(sources)
+    problems = [f"--expect-build-fail names '{name}', which discovery did not find"
+                for name in sorted(expect_fail - known)]
+    problems += [f"the deny-list names '{name}', which discovery did not find"
+                 for name in sorted(set(DENIED) - known)]
+    unknown = [name for name in only if name not in known or name in DENIED]
+    if unknown and not problems:
+        problems.append(f"--only names {unknown}, which discovery did not find or the deny-list excludes")
+    return problems
+
+
+def print_plan(sources, cpu, expect_fail):
+    denied = sum(1 for name in sources if name in DENIED)
+    xfail = sum(1 for name in sources if name in expect_fail and name not in DENIED)
+    print(f"cpu:          {cpu}")
+    print(f"discovered:   {len(sources)}")
+    print(f"deny-listed:  {denied}")
+    print(f"xfail-build:  {xfail}")
+    print(f"would-run:    {len(sources) - denied - xfail}")
+
+
+def run_all(sources, judged, jobs, stop_on_first_failure):
+    """[Outcome] of `judged(name)` for each source, `jobs` at a time, each row
+    printed in the order of `sources`."""
+    print(f"{'test':<52} result")
+    print(f"{'----':<52} ------")
+    outcomes = []
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        running = [pool.submit(judged, name) for name in sources]
+        for name, future in zip(sources, running):
+            outcome = future.result()
+            outcomes.append(outcome)
+            print(f"{name:<52} {outcome.row}")
+            if outcome.detail:
+                print(outcome.detail)
+            if outcome.failure and stop_on_first_failure:
+                pool.shutdown(cancel_futures=True)
+                break
+    return outcomes
+
+
+def print_summary(outcomes):
+    print()
+    print("=" * 62)
+    for kind, label in COUNTED.items():
+        print("  " + label.format(sum(1 for outcome in outcomes if outcome.kind == kind)))
+    print("=" * 62)
+    for kind, title in (("build-failed", f"Build failures (compiler output is in {BUILD_DIR}/*.log):"),
+                        ("failed", "Run failures:")):
+        names = [outcome.failure for outcome in outcomes if outcome.kind == kind]
+        if names:
+            print("\n" + "\n".join([title, *(f"  - {name}" for name in names)]))
+
+
+def parse_arguments():
+    def names(text):
+        return [name for name in text.split(",") if name]
+
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cpu", default="cortex-m3")
     parser.add_argument("--machine", default="mps2-an385")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2,
+                        help="tests to build and run at once (default: one per CPU)")
     parser.add_argument("--stop-on-first-failure", action="store_true")
     # Comma-separated tests that MUST fail to compile on this target, because a
     # capability gate should reject them. Asserted, not tolerated: if one of
     # them builds, the gate has silently stopped working and that is a failure.
-    parser.add_argument("--expect-build-fail", default="")
+    parser.add_argument("--expect-build-fail", type=names, default=[])
     parser.add_argument("--plan", action="store_true")
-    parser.add_argument("--only", default="",
+    parser.add_argument("--only", type=names, default=[],
                         help="comma-separated tests (as discovery names them) to run instead of all")
     parser.add_argument("--self-test", action="store_true",
                         help="check the grading without a toolchain or QEMU")
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main():
+    args = parse_arguments()
     if args.self_test:
         return self_test()
     sys.stdout.reconfigure(line_buffering=True)
 
     sources = discover()
-    expect_fail = {name for name in args.expect_build_fail.split(",") if name}
-    expect_fail |= expected_build_failures(
+    expect_fail = set(args.expect_build_fail) | expected_build_failures(
         {rel: (REPO / "tests" / rel).read_text(errors="replace") for rel in sources}, args.cpu)
-
-    # Every --expect-build-fail entry must name a test that discovery actually
-    # found. A typo there is invisible otherwise: the misspelled entry matches
-    # nothing, the real test builds and passes, and the job stays green while
-    # the capability gate it was meant to assert goes unchecked.
-    #
-    # The deny-list is checked the same way, for the same reason from the other
-    # direction: an entry left behind after a test is renamed or deleted
-    # excludes nothing, and the reason it records stops being true without
-    # saying so.
-    stale = False
-    for want in sorted(expect_fail - set(sources)):
-        print(f"::error::--expect-build-fail names '{want}', which discovery did not find",
-              file=sys.stderr)
-        stale = True
-    for path in sorted(set(DENIED) - set(sources)):
-        print(f"::error::the deny-list names '{path}', which discovery did not find",
-              file=sys.stderr)
-        stale = True
-    if stale:
+    problems = undiscovered(sources, expect_fail, args.only)
+    for problem in problems:
+        print(f"::error::{problem}", file=sys.stderr)
+    if problems:
         return 2
-
     if args.only:
-        wanted = [name for name in args.only.split(",") if name]
-        unknown = [name for name in wanted if name not in sources or name in DENIED]
-        if unknown:
-            print(f"::error::--only names {unknown}, which discovery did not find or the deny-list "
-                  f"excludes", file=sys.stderr)
-            return 2
-        sources = [name for name in sources if name in wanted]
-
+        sources = [name for name in sources if name in args.only]
     if args.plan:
-        denied = sum(1 for s in sources if s in DENIED)
-        xfail = sum(1 for s in sources if s not in DENIED and s in expect_fail)
-        print(f"cpu:          {args.cpu}")
-        print(f"discovered:   {len(sources)}")
-        print(f"deny-listed:  {denied}")
-        print(f"xfail-build:  {xfail}")
-        print(f"would-run:    {len(sources) - denied - xfail}")
+        print_plan(sources, args.cpu, expect_fail)
         return 0
 
     missing = [tool for tool in ("arm-none-eabi-g++", "qemu-system-arm") if shutil.which(tool) is None]
@@ -346,110 +488,15 @@ def main():
         return 3
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    flags = cflags(args.cpu)
-
-    # Negative control first: a test whose CHECK fails must be read as exit 1.
-    canary = BUILD_DIR / "canary.elf"
-    build = subprocess.run(["arm-none-eabi-g++", *flags, str(CANARY), str(SHIM), "-o", str(canary)],
-                           capture_output=True, text=True, cwd=REPO)
-    if build.returncode != 0:
-        print("::error::the runner's canary did not build:")
-        print(indented(build.stdout + build.stderr, 20))
+    problem = canary_problem(args.cpu, args.machine)
+    if problem:
+        print(f"::error::{problem}")
         return 1
-    code, output = run_one(canary, args.machine, canary.with_suffix(".log"))
-    if code != 1:
-        print(f"::error::the canary's CHECK fails, so it must report METL_QEMU_EXIT 1; "
-              f"the runner read {code}. Nothing below would mean anything.")
-        print(indented(output, 15))
-        return 1
-    print("canary: a failing CHECK reads as exit 1, as it must")
-    print()
-    passed = skipped = runtime_skipped = xfailed = 0
-    failures, build_failures = [], []
-
-    print(f"{'test':<52} result")
-    print(f"{'----':<52} ------")
-    for rel in sources:
-        if rel in DENIED:
-            print(f"{rel:<52} SKIP  ({DENIED[rel]})")
-            skipped += 1
-            continue
-
-        elf = BUILD_DIR / (rel.replace("/", "_")[:-len(".cpp")] + ".elf")
-        log = elf.with_suffix(".log")
-        build = subprocess.run(["arm-none-eabi-g++", *flags, f"tests/{rel}", str(SHIM),
-                                "-o", str(elf)], capture_output=True, text=True, cwd=REPO)
-        log.write_text(build.stdout + build.stderr)
-
-        if build.returncode != 0:
-            if rel in expect_fail and CAPABILITY_GATE_TEXT in build.stdout + build.stderr:
-                # The capability gate fired, which is the point of the gate.
-                print(f"{rel:<52} XFAIL-BUILD  (capability gate fired, as required)")
-                xfailed += 1
-                continue
-            if rel in expect_fail:
-                print(f"{rel:<52} BUILD-FAIL  (expected the capability gate, "
-                      f"got another error)")
-            elif CAPABILITY_GATE_TEXT in build.stdout + build.stderr:
-                print(f"{rel:<52} BUILD-FAIL  (the capability gate fired, but the test does "
-                      f"not say it needs it: add the line `{NEEDS_CAS_MARKER}`)")
-            else:
-                print(f"{rel:<52} BUILD-FAIL")
-            # Print the diagnostic inline. Hiding it in an artifact means a red
-            # build tells you only that something broke, not what.
-            print(indented(build.stdout + build.stderr, 20))
-            build_failures.append(rel)
-            if args.stop_on_first_failure:
-                break
-            continue
-
-        if rel in expect_fail:
-            # It built on a target where the capability is absent. Same reasoning
-            # as the invariant canary: a gate that has stopped rejecting is not a
-            # gate.
-            print(f"{rel:<52} FAIL  (built, but the capability gate should have rejected it)")
-            failures.append(f"{rel} (capability gate did not fire)")
-            if args.stop_on_first_failure:
-                break
-            continue
-
-        code, output = run_one(elf, args.machine, log)
-        ok, self_skipped, failure = grade(rel, args.cpu, code)
-        if ok:
-            print(f"{rel:<52} PASS")
-            passed += 1
-        elif self_skipped:
-            # The test found nothing it can check on this core (no VTOR on
-            # ARMv6-M). Counted apart from passes so it cannot read as evidence.
-            print(f"{rel:<52} SKIP  (reported by the test, expected on {args.cpu})")
-            runtime_skipped += 1
-        else:
-            # A failing exit, a self-skip where none is expected, or no
-            # sentinel at all: hung inside the test, crashed, or never started.
-            print(f"{rel:<52} FAIL  ({failure})")
-            print(indented(output, 15))
-            failures.append(f"{rel} ({failure})")
-        if args.stop_on_first_failure and failures:
-            break
-
-    print()
-    print("=" * 62)
-    print(f"  passed:       {passed}")
-    print(f"  failed:       {len(failures)}")
-    print(f"  build-failed: {len(build_failures)}")
-    print(f"  xfail-build:  {xfailed} (capability gate fired, as required)")
-    print(f"  skipped:      {skipped} (deny-listed, see the table above)")
-    print(f"  self-skipped: {runtime_skipped} (the test reported nothing to check here)")
-    print("=" * 62)
-    if build_failures:
-        print(f"\nBuild failures (compiler output is in {BUILD_DIR}/*.log):")
-        for name in build_failures:
-            print(f"  - {name}")
-    if failures:
-        print("\nRun failures:")
-        for name in failures:
-            print(f"  - {name}")
-    return 1 if failures or build_failures else 0
+    print("canary: a failing CHECK reads as exit 1, as it must\n")
+    outcomes = run_all(sources, lambda name: judge(name, args.cpu, args.machine, name in expect_fail),
+                       args.jobs, args.stop_on_first_failure)
+    print_summary(outcomes)
+    return 1 if any(outcome.failure for outcome in outcomes) else 0
 
 
 if __name__ == "__main__":

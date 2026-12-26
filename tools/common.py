@@ -57,16 +57,22 @@ def clean_env(**extra: str) -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | extra
 
 
+def git(*args: str, cwd: pathlib.Path) -> str:
+    """stdout of git in `cwd`; CalledProcessError when it fails."""
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True,
+                          env=clean_env()).stdout
+
+
 def release_before(commit: str, repo: pathlib.Path) -> str | None:
     """The newest vX.Y.Z tag reachable from `commit`, or None. Not a tag on `commit`
     itself: release.yml runs the checks on the tagged commit, and compared with
     itself a release passes whatever changed."""
 
-    def git(*args: str) -> subprocess.CompletedProcess[str]:
+    def ask(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["git", *args], cwd=repo, env=clean_env(), capture_output=True, text=True)
 
-    here = git("tag", "--points-at", f"{commit}^{{commit}}").stdout.split()
-    found = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*",
+    here = ask("tag", "--points-at", f"{commit}^{{commit}}").stdout.split()
+    found = ask("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*",
                 *(f"--exclude={tag}" for tag in here), f"{commit}^{{commit}}")
     return found.stdout.strip() if found.returncode == 0 else None
 

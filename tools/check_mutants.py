@@ -110,10 +110,20 @@ def load_mutants(directory=MUTANT_DIR):
 MUTANTS = load_mutants()
 
 
-# What a mutant costs, for --shard: the units its gate compiles, each counted as
-# the number of repository headers it pulls in, plus GATE_COST for what every
-# mutant pays (starting the build tool and ctest, or running a tool).
-GATE_COST = 40
+# What a mutant costs, in milliseconds, for --shard: the first entry its `kills`
+# spec matches. Medians of CI runs (2026-12). check_compile_fail.py compiles all
+# its cases, and conformance_std_questions is the suite's slowest unit.
+GATE_MS = (
+    (re.compile(r"^tool:tools/check_compile_fail\.py"), 13000),
+    (re.compile(r"^ctest:conformance_std_questions"), 19000),
+    (re.compile(r"^tsan:"), 3000),
+    (re.compile(r"^tool:"), 1000),
+    (re.compile(r"^ctest:"), 700),
+)
+# Added per repository header the units of a ctest: gate pull in: a larger unit
+# compiles longer. Over nine runs the longest of the six shards took 121 s on
+# average, against 142 s when the headers alone were the cost.
+MS_PER_HEADER = 50
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 
 
@@ -153,10 +163,12 @@ def rebuild_costs(root=REPO):
 
 
 def mutant_cost(mutant, costs):
+    """Milliseconds `mutant` is expected to take; `costs` is rebuild_costs()."""
     kind, _, rest = mutant["kills"].partition(":")
+    cost = next((known for gate, known in GATE_MS if gate.search(mutant["kills"])), 1000)
     if kind != "ctest":
-        return GATE_COST
-    return GATE_COST + sum(size for name, size in costs.items() if re.search(rest, name))
+        return cost
+    return cost + MS_PER_HEADER * sum(size for name, size in costs.items() if re.search(rest, name))
 
 
 def shards(mutants, total, costs=None):

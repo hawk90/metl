@@ -89,6 +89,7 @@ import re
 import subprocess
 import sys
 import textwrap
+import typing
 
 WORKFLOW_DIR = ".github/workflows"
 CI_WORKFLOW = "ci.yml"
@@ -202,13 +203,12 @@ def _verdict_problems(gate_body, wired):
     return problems
 
 
-def _main_gate_problems(root):
+def _main_gate_problems(main):
     """G8: main.yml's fan-in is wired, unskippable, and runs the tested verdict."""
-    path = pathlib.Path(root) / WORKFLOW_DIR / MAIN_WORKFLOW
-    if not path.is_file():
+    if main is None:
         return [f"{WORKFLOW_DIR}/{MAIN_WORKFLOW} is missing -- tools/release_gate.py "
                 f"waits for its `{MAIN_GATE}`, so no commit could be released"]
-    jobs = _workflow_jobs(path.read_text())
+    jobs = main.jobs
     if MAIN_GATE not in jobs:
         return [f"{MAIN_WORKFLOW} has no `{MAIN_GATE}` job, which tools/release_gate.py requires"]
     body = jobs[MAIN_GATE]
@@ -218,7 +218,7 @@ def _main_gate_problems(root):
                 if job_id != MAIN_GATE and job_id not in wired]
     problems += [f"`{MAIN_GATE}` needs `{name}`, which is not a job in {MAIN_WORKFLOW}"
                  for name in wired if name not in jobs]
-    if not re.search(r"^    if:\s*always\(\)\s*$", body, re.M):
+    if not ALWAYS.search(body):
         problems.append(f"`{MAIN_GATE}` does not declare `if: always()`; skipped when a job "
                         f"fails, it would report as passing")
     if MAIN_VERDICT not in body or not _VERDICT_INPUT.search(body):
@@ -253,207 +253,227 @@ APT_REPAIR = re.compile(r"uses:\s*\./(?:[\w.-]+/)?\.github/actions/(?:apt-source
 APT_INSTALL_SET = re.compile(r"uses:\s*\./(?:[\w.-]+/)?\.github/actions/apt-install\s*\n\s+with:\s*\n"
                              r"(?:\s+(?!packages:)[\w-]+:.*\n)*\s+packages: *(.+?) *$", re.M)
 ARM_TOOLCHAIN = "gcc-arm-none-eabi"
+WITHOUT_RUNNER_APT = re.compile(r"^    container:|^    runs-on: (?:macos|windows)-", re.M)
+BASH_DEFAULT = re.compile(r"^defaults:\n  run:\n    shell: bash\s*$", re.M)
+ALWAYS = re.compile(r"^    if:\s*always\(\)\s*$", re.M)
+JOB_CONDITION = re.compile(r"^    if:\s*(.+?)\s*$", re.M)
+# github.ref and github.ref_name are refs/pull/N/merge and N/merge on a pull
+# request, so any test of them is a test a PR fails.
+FALSE_ON_A_PR = re.compile(r"github\.event_name|github\.ref\b|github\.ref_name|refs/heads/")
 
 
-def _workflow_files(root):
+def _workflows(root):
     """Every workflow GitHub reads: *.yml and *.yaml."""
-    directory = pathlib.Path(root) / WORKFLOW_DIR
-    return sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
+    directory = root / WORKFLOW_DIR
+    texts = {path.name: path.read_text()
+             for path in sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])}
+    return [Workflow(name, text, _workflow_jobs(text)) for name, text in texts.items()]
 
 
 def _required_contexts(root):
-    path = pathlib.Path(root) / REQUIRED_LIST
+    """The recorded contexts, or None without the file."""
+    path = root / REQUIRED_LIST
     if not path.is_file():
         return None
-    contexts = []
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            contexts.append(line)
-    return contexts
+    lines = (line.strip() for line in path.read_text().splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+class Workflow(typing.NamedTuple):
+    """One workflow file, read once for every rule."""
+    name: str
+    text: str
+    jobs: dict[str, str]
+
+    @property
+    def where(self):
+        return f"{WORKFLOW_DIR}/{self.name}"
+
+
+class Reporter(typing.NamedTuple):
+    """A job, as the source of a check: the name it reports under is the key."""
+    workflow: str
+    job_id: str
+    body: str
+    events: set[str]
+    filters: list[str]
+
+
+def _fan_in_problems(jobs):
+    """G1, G2, G3, G7: ci-gate needs every job, and can neither be skipped nor pass a red run."""
+    gate_body = jobs[GATE_JOB]
+    wired = _needs(gate_body)
+    for job_id in jobs:
+        if job_id not in EXEMPT and job_id not in wired:
+            yield "G1", (f"{CI_WORKFLOW} job `{job_id}` is not in `{GATE_JOB}`'s needs -- it runs "
+                         f"on every PR and blocks no merge. Wire it in, or add it to EXEMPT in "
+                         f"this file with a reason")
+    for name in wired:
+        if name not in jobs:
+            yield "G2", (f"`{GATE_JOB}` needs `{name}`, which is not a job in {CI_WORKFLOW} -- a "
+                         f"rename left a phantom, and a phantom is watched by nobody")
+    if not ALWAYS.search(gate_body):
+        yield "G3", (f"`{GATE_JOB}` does not declare `if: always()`. Without it the job is SKIPPED "
+                     f"when a dependency fails, and GitHub counts a skipped required check as "
+                     f"passing -- the gate would go green exactly when CI is red")
+    for message in _verdict_problems(gate_body, wired):
+        yield "G7", message
+
+
+def _reporters(workflows):
+    """{the name a check reports under: every job reporting it}. Two jobs may share a name."""
+    reporters = {}
+    for workflow in workflows:
+        events, filters = _triggers(workflow.text), _pull_request_filters(workflow.text)
+        for job_id, body in workflow.jobs.items():
+            reporters.setdefault(_job_name(body, job_id), []).append(
+                Reporter(workflow.name, job_id, body, events, filters))
+    return reporters
+
+
+def _why_not_on_every_pull_request(job):
+    if "pull_request" not in job.events:
+        return f"{job.workflow} is not triggered by `pull_request`"
+    return (f"{job.workflow} filters its `pull_request` trigger with {', '.join(job.filters)}, so it "
+            f"does not run on a PR outside those paths")
+
+
+def _required_problems(contexts, workflows):
+    """G4, G5: each recorded context is reported on every pull request, by no job a PR skips."""
+    if contexts is None:
+        yield "G4", (f"{REQUIRED_LIST} is missing -- the list of contexts required at the merge "
+                     f"boundary is then written down nowhere")
+        return
+    if not contexts:
+        yield "G4", (f"{REQUIRED_LIST} names no contexts -- an empty required list is no "
+                     f"protection at all")
+    reporters = _reporters(workflows)
+    for context in contexts:
+        # A matrix job reports `name (value)` per leg, so the stem counts too.
+        jobs = reporters.get(context) or reporters.get(re.sub(r"\s*\([^)]*\)$", "", context))
+        if not jobs:
+            yield "G4", (f"{REQUIRED_LIST} requires `{context}`, which no job in {WORKFLOW_DIR} "
+                         f"reports under. A required context that never reports leaves every PR "
+                         f"pending forever")
+            continue
+        if not any("pull_request" in job.events and not job.filters for job in jobs):
+            yield "G4", (f"{REQUIRED_LIST} requires `{context}`, but no job reporting it runs on "
+                         f"every pull request: {'; '.join(map(_why_not_on_every_pull_request, jobs))}")
+        # A skipped check reports, and GitHub counts it as passing.
+        for job in jobs:
+            condition = JOB_CONDITION.search(job.body)
+            if "pull_request" in job.events and condition and FALSE_ON_A_PR.search(condition.group(1)):
+                yield "G5", (f"{REQUIRED_LIST} requires `{context}`, whose job `{job.job_id}` in "
+                             f"{job.workflow} is gated on `{condition.group(1)}`. It is skipped on "
+                             f"pull requests, and a skipped required check passes -- requiring it "
+                             f"requires nothing")
+
+
+def _pipefail_problems(workflow):
+    """G6: a run step gets `bash -eo pipefail` only through an explicit `shell: bash`; GitHub's
+    implicit default is `bash -e`, under which `gh api ... | sort` that fails yields an empty
+    list and the step carries on with it."""
+    if not BASH_DEFAULT.search(workflow.text):
+        yield "G6", (f"{workflow.where} does not set `defaults: run: shell: bash`, so its run steps "
+                     f"lack pipefail and a failing first stage of a pipe goes unnoticed")
+
+
+def _unbounded_build_problems(workflow):
+    """G9: a build that asks for parallel jobs bounds them."""
+    for number, line in enumerate(workflow.text.split("\n"), 1):
+        if "cmake --build" in line and UNBOUNDED_JOBS.search(line):
+            yield "G9", (f"{workflow.where}:{number}: `{line.strip()}` asks for parallel jobs without "
+                         f"a number, and make then starts every ready compile at once; name the "
+                         f"count, as `-j \"$(nproc)\"`")
+
+
+def _commands(text):
+    """(line number, first line, whole command): lines joined where one ends in a backslash."""
+    start, parts = 0, []
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        parts.append(line.rstrip().rstrip("\\"))
+        if not line.rstrip().endswith("\\") or index + 1 == len(lines):
+            yield start + 1, lines[start].strip(), " ".join(parts)
+            start, parts = index + 1, []
+
+
+def _unhashed_install_problems(workflow):
+    """G10: a pip install pins every file by hash; the flag may sit on any line of the command."""
+    for number, first, command in _commands(workflow.text):
+        if PIP_INSTALL.search(command) and "--require-hashes" not in command:
+            yield "G10", (f"{workflow.where}:{number}: `{first}` installs from PyPI without "
+                          f"`--require-hashes`; install a hash-pinned requirements file with it")
+
+
+def _apt_source_problems(workflow):
+    """G11: apt and ccache-action only after the apt source is checked."""
+    for job_id, body in workflow.jobs.items():
+        if WITHOUT_RUNNER_APT.search(body):
+            continue
+        code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
+        use, repair = APT_USE.search(code), APT_REPAIR.search(code)
+        if use and (repair is None or repair.start() > use.start()):
+            yield "G11", (f"{workflow.where}: job `{job_id}` runs `{use.group(0).strip()}` before "
+                          f".github/actions/apt-sources; a runner whose image lost its Ubuntu source "
+                          f"then fails (actions/runner-images#15501)")
+
+
+def _installed_sets(body):
+    """The package list of each apt-install step; one that comes from the matrix is read there."""
+    for use in APT_INSTALL_SET.finditer(body):
+        key = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", use.group(1))
+        yield from (re.findall(rf"^[\s-]*{key.group(1)}: *(.+?) *$", body, re.M) if key
+                    else [use.group(1)])
+
+
+def _toolchain_cache_problems(workflow):
+    """G12: the ARM toolchain shares its cache entry with nothing."""
+    for job_id, body in workflow.jobs.items():
+        for packages in _installed_sets(body):
+            if ARM_TOOLCHAIN in packages.split() and packages.split() != [ARM_TOOLCHAIN]:
+                yield "G12", (f"{workflow.where}: job `{job_id}` installs `{packages}` as one set, "
+                              f"which caches the ARM toolchain again; install {ARM_TOOLCHAIN} in a "
+                              f"step of its own first")
+
+
+def _tool_build_problems(root):
+    """G9 for the tools CI runs: a command list ending in a bare "-j"."""
+    for path in sorted((root / "tools").glob("*.py")):
+        if path.name == pathlib.Path(__file__).name:
+            continue  # this file names the bare form in its own messages and self-test
+        for number, line in enumerate(path.read_text().split("\n"), 1):
+            if '"--build"' in line and '"-j"]' in line:
+                yield "G9", (f"tools/{path.name}:{number}: a `cmake --build` with a bare `-j` starts "
+                             f"every ready compile at once; pass a count, as "
+                             f"`\"-j\", str(os.cpu_count() or 2)`")
+
+
+# The rules that ask the same of every workflow file.
+WORKFLOW_RULES = (_pipefail_problems, _unbounded_build_problems, _unhashed_install_problems,
+                  _apt_source_problems, _toolchain_cache_problems)
 
 
 def check(root):
+    """[(rule, message)] for the tree at `root`."""
     root = pathlib.Path(root)
-    problems = []
+    workflows = _workflows(root)
+    by_name = {workflow.name: workflow for workflow in workflows}
 
-    ci_path = root / WORKFLOW_DIR / CI_WORKFLOW
-    if not ci_path.is_file():
+    if CI_WORKFLOW not in by_name:
         return [("G1", f"{WORKFLOW_DIR}/{CI_WORKFLOW} is missing -- "
                        f"the merge boundary cannot be read")]
-    ci_text = ci_path.read_text()
-    ci_jobs = _workflow_jobs(ci_text)
-
+    ci_jobs = by_name[CI_WORKFLOW].jobs
     if GATE_JOB not in ci_jobs:
         return [("G1", f"{CI_WORKFLOW} has no `{GATE_JOB}` job. It is the only "
                        f"ci.yml check in {REQUIRED_LIST}; without it nothing in "
                        f"this workflow blocks a merge")]
 
-    gate_body = ci_jobs[GATE_JOB]
-    wired = _needs(gate_body)
-
-    # G1: nothing escapes the fan-in.
-    for job_id in ci_jobs:
-        if job_id in EXEMPT or job_id in wired:
-            continue
-        problems.append(("G1", f"{CI_WORKFLOW} job `{job_id}` is not in "
-                               f"`{GATE_JOB}`'s needs -- it runs on every PR and "
-                               f"blocks no merge. Wire it in, or add it to "
-                               f"EXEMPT in this file with a reason"))
-
-    # G2: no phantoms.
-    for name in wired:
-        if name not in ci_jobs:
-            problems.append(("G2", f"`{GATE_JOB}` needs `{name}`, which is not a "
-                                   f"job in {CI_WORKFLOW} -- a rename left a "
-                                   f"phantom, and a phantom is watched by nobody"))
-
-    # G3: the skipped-counts-as-passing hole.
-    if not re.search(r"^    if:\s*always\(\)\s*$", gate_body, re.M):
-        problems.append(("G3", f"`{GATE_JOB}` does not declare `if: always()`. "
-                               f"Without it the job is SKIPPED when a dependency "
-                               f"fails, and GitHub counts a skipped required "
-                               f"check as passing -- the gate would go green "
-                               f"exactly when CI is red"))
-
-    # G7: the verdict at the end of the fan-in can fail.
-    problems.extend(("G7", message) for message in _verdict_problems(gate_body, wired))
-
-    # G8: the release's fan-in on main.
-    problems.extend(("G8", message) for message in _main_gate_problems(root))
-
-    # G4/G5: the recorded required list must describe checks that can report.
-    contexts = _required_contexts(root)
-    if contexts is None:
-        problems.append(("G4", f"{REQUIRED_LIST} is missing -- the list of "
-                               f"contexts required at the merge boundary is "
-                               f"then written down nowhere"))
-        return problems
-    if not contexts:
-        problems.append(("G4", f"{REQUIRED_LIST} names no contexts -- an empty "
-                               f"required list is no protection at all"))
-
-    # Where each context could come from: every job of every workflow, as
-    # (workflow, job id), with the name it reports under. Two jobs may report
-    # the same name, so a context maps to all of them. Matrix jobs report
-    # `name (value)` per leg, so a context is matched by its stem too.
-    catalogue = {}
-    for path in _workflow_files(root):
-        text = path.read_text()
-        events, filters = _triggers(text), _pull_request_filters(text)
-        for job_id, body in _workflow_jobs(text).items():
-            catalogue.setdefault(_job_name(body, job_id), []).append(
-                (path.name, job_id, body, events, filters))
-
-    for context in contexts:
-        entries = catalogue.get(context) or catalogue.get(re.sub(r"\s*\([^)]*\)$", "", context))
-        if not entries:
-            problems.append(("G4", f"{REQUIRED_LIST} requires `{context}`, which "
-                                   f"no job in {WORKFLOW_DIR} reports under. A "
-                                   f"required context that never reports leaves "
-                                   f"every PR pending forever"))
-            continue
-        # G4: some job reporting it runs on every pull request.
-        if not any("pull_request" in events and not filters for _, _, _, events, filters in entries):
-            reasons = "; ".join(
-                f"{workflow} is not triggered by `pull_request`" if "pull_request" not in events else
-                f"{workflow} filters its `pull_request` trigger with {', '.join(filters)}, so it "
-                f"does not run on a PR outside those paths"
-                for workflow, _, _, events, filters in entries)
-            problems.append(("G4", f"{REQUIRED_LIST} requires `{context}`, but no job reporting "
-                                   f"it runs on every pull request: {reasons}"))
-        # G5: no job reporting it is skipped on a pull request -- a skipped
-        # check reports, and GitHub counts it as passing.
-        for workflow, job_id, body, events, _ in entries:
-            condition = re.search(r"^    if:\s*(.+?)\s*$", body, re.M)
-            # github.ref and github.ref_name are refs/pull/N/merge and N/merge
-            # on a pull request, so any test of them is a test a PR fails.
-            if "pull_request" in events and condition and re.search(
-                    r"github\.event_name|github\.ref\b|github\.ref_name|refs/heads/", condition.group(1)):
-                problems.append(("G5", f"{REQUIRED_LIST} requires `{context}`, whose "
-                                       f"job `{job_id}` in {workflow} is gated on "
-                                       f"`{condition.group(1)}`. It is skipped on "
-                                       f"pull requests, and a skipped required check "
-                                       f"passes -- requiring it requires nothing"))
-
-    # G6: a pipe whose first stage fails must fail the step. A run step gets
-    # `bash -eo pipefail` only through an explicit `shell: bash`; GitHub's
-    # implicit default is `bash -e`, under which `gh api ... | sort` that
-    # fails yields an empty list and the step carries on with it.
-    for path in _workflow_files(root):
-        if not re.search(r"^defaults:\n  run:\n    shell: bash\s*$", path.read_text(), re.M):
-            problems.append(("G6", f"{WORKFLOW_DIR}/{path.name} does not set "
-                                   f"`defaults: run: shell: bash`, so its run "
-                                   f"steps lack pipefail and a failing first "
-                                   f"stage of a pipe goes unnoticed"))
-
-    # G9: a build that asks for parallel jobs bounds them.
-    for path in _workflow_files(root):
-        for number, line in enumerate(path.read_text().split("\n"), 1):
-            if "cmake --build" in line and UNBOUNDED_JOBS.search(line):
-                problems.append(("G9", f"{WORKFLOW_DIR}/{path.name}:{number}: `{line.strip()}` "
-                                       f"asks for parallel jobs without a number, and make then "
-                                       f"starts every ready compile at once; name the count, as "
-                                       f"`-j \"$(nproc)\"`"))
-
-    # G10: a pip install pins every file by hash. A command continued with a
-    # trailing backslash is read whole, so the flag may sit on any of its lines.
-    for path in _workflow_files(root):
-        lines = path.read_text().split("\n")
-        start = 0
-        while start < len(lines):
-            end = start
-            while lines[end].rstrip().endswith("\\") and end + 1 < len(lines):
-                end += 1
-            command = " ".join(line.rstrip().rstrip("\\") for line in lines[start:end + 1])
-            if PIP_INSTALL.search(command) and "--require-hashes" not in command:
-                problems.append(("G10", f"{WORKFLOW_DIR}/{path.name}:{start + 1}: `{lines[start].strip()}` "
-                                        f"installs from PyPI without `--require-hashes`; install a "
-                                        f"hash-pinned requirements file with it"))
-            start = end + 1
-
-    # G11: apt and ccache-action only after the apt source is checked.
-    for path in _workflow_files(root):
-        for job_id, body in _workflow_jobs(path.read_text()).items():
-            if re.search(r"^    container:|^    runs-on: (?:macos|windows)-", body, re.M):
-                continue
-            code = "\n".join(line for line in body.split("\n") if not line.lstrip().startswith("#"))
-            use = APT_USE.search(code)
-            if not use:
-                continue
-            repair = APT_REPAIR.search(code)
-            if repair is None or repair.start() > use.start():
-                problems.append(("G11", f"{WORKFLOW_DIR}/{path.name}: job `{job_id}` runs "
-                                        f"`{use.group(0).strip()}` before .github/actions/apt-sources; "
-                                        f"a runner whose image lost its Ubuntu source then fails "
-                                        f"(actions/runner-images#15501)"))
-
-    # G12: the ARM toolchain shares its cache entry with nothing. A list that
-    # comes from the matrix is read there.
-    for path in _workflow_files(root):
-        for job_id, body in _workflow_jobs(path.read_text()).items():
-            for use in APT_INSTALL_SET.finditer(body):
-                sets = [use.group(1)]
-                key = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", use.group(1))
-                if key:
-                    sets = re.findall(rf"^[\s-]*{key.group(1)}: *(.+?) *$", body, re.M)
-                for packages in sets:
-                    if ARM_TOOLCHAIN in packages.split() and packages.split() != [ARM_TOOLCHAIN]:
-                        problems.append(("G12", f"{WORKFLOW_DIR}/{path.name}: job `{job_id}` installs "
-                                                f"`{packages}` as one set, which caches the ARM toolchain "
-                                                f"again; install {ARM_TOOLCHAIN} in a step of its own first"))
-
-    # G9 for the tools CI runs: a command list ending in a bare "-j".
-    for path in sorted((root / "tools").glob("*.py")) if (root / "tools").is_dir() else ():
-        if path.name == pathlib.Path(__file__).name:
-            continue  # this file names the bare form in its own messages and self-test
-        for number, line in enumerate(path.read_text().split("\n"), 1):
-            if '"--build"' in line and '"-j"]' in line:
-                problems.append(("G9", f"tools/{path.name}:{number}: a `cmake --build` with a bare "
-                                       f"`-j` starts every ready compile at once; pass a count, as "
-                                       f"`\"-j\", str(os.cpu_count() or 2)`"))
-
-    return problems
+    return [*_fan_in_problems(ci_jobs),
+            *(("G8", message) for message in _main_gate_problems(by_name.get(MAIN_WORKFLOW))),
+            *_required_problems(_required_contexts(root), workflows),
+            *(problem for rule in WORKFLOW_RULES for workflow in workflows for problem in rule(workflow)),
+            *_tool_build_problems(root)]
 
 
 def self_test():

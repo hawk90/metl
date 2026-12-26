@@ -281,6 +281,66 @@ def check_value_return(line, path, number, used):
 
 
 
+def lacks_nodiscard(match):
+    """Whether a DECL_TRY or DECL_RESULT_ONLY match is a declaration without
+    METL_NODISCARD. A return type must be present, and must not be a statement
+    keyword (`return try_emplace_back(...)` is a call, not a declaration)."""
+    prefix = (match.group("prefix") or "").split()
+    return bool(prefix) and prefix[0] not in NOT_A_RETURN_TYPE and \
+        not match.group("nodiscard") and "METL_NODISCARD" not in prefix
+
+
+def check_result(line):
+    """R3: a result that must be looked at is METL_NODISCARD."""
+    match = DECL_TRY.match(line)
+    if match and lacks_nodiscard(match):
+        yield "R3", (f"`{match.group('name')}` is missing METL_NODISCARD -- dropping its result is "
+                     f"the bug the try_/asserting pair prevents")
+    match = DECL_RESULT_ONLY.match(line)
+    if match and lacks_nodiscard(match):
+        name = match.group("name")
+        yield "R3", f"`{name}` is missing METL_NODISCARD -- its result is {RESULT_ONLY[name]}"
+
+
+def check_observer(line):
+    """R6: an observer called as a statement does nothing."""
+    match = DECL_OBSERVER.match(line)
+    if (match and "METL_NODISCARD" not in match.group("head").split()
+            and match.group("type").split()[0] not in NOT_A_RETURN_TYPE):
+        yield "R6", (f"`{match.group('name')}()` is missing METL_NODISCARD -- an observer called as "
+                     f"a statement does nothing")
+    if DECL_CONST_SUBSCRIPT.search(line) and "METL_NODISCARD" not in line.split():
+        yield "R6", ("const `operator[]` is missing METL_NODISCARD -- a subscript called as a "
+                     "statement does nothing")
+
+
+def check_bool(line, path, declared, exempted):
+    """R4 and R2 for a function returning bool."""
+    match = DECL_BOOL.match(line)
+    if not match:
+        return
+    name, nodiscard = match.group("name"), "METL_NODISCARD" in match.group("head").split()
+    if declared is not None:
+        declared.add(name)
+    if name in DISCARDABLE:
+        if nodiscard:
+            yield "R4", (f"`{name}` is METL_NODISCARD, but its bool answers a question about an "
+                         f"operation the caller runs for its effect ({BOOL_ALLOWLIST[name]}). Calling "
+                         f"it as a statement is correct and must not warn")
+    elif name in BOOL_ALLOWLIST:
+        key = (pathlib.Path(path).name, name)
+        if not nodiscard and key not in QUERY_EXEMPT:
+            yield "R4", (f"`{name}` is missing METL_NODISCARD -- it is a query "
+                         f"({BOOL_ALLOWLIST[name]}), and calling it as a statement does nothing")
+        elif not nodiscard and exempted is not None:
+            exempted.add(key)
+    elif not name.startswith("try_"):
+        yield "R2", (f"`{name}` returns a bare bool but is not named `try_*`. If the bool reports "
+                     f"that the operation did not happen, rename it `try_{name}`; if it answers a "
+                     f"question, add it to BOOL_ALLOWLIST in {pathlib.Path(__file__).name} with its "
+                     f"reason")
+
+
 def check_text(text, path="<memory>", declared=None, exempted=None, values=None):
     """Return a list of (path, line_number, rule, message). The names of the
     bool functions declared are added to `declared`, the QUERY_EXEMPT keys that
@@ -288,87 +348,12 @@ def check_text(text, path="<memory>", declared=None, exempted=None, values=None)
     handle return to `values`, when they are given."""
     violations = []
     lines = strip_comments(text).splitlines()
-    for number, line in enumerate(lines, 1):
+    for number in range(1, len(lines) + 1):
         line = with_return_type(lines, number - 1)
         violations += check_value_return(line, path, number, values)
-        match = DECL_TRY.match(line)
-        if match:
-            prefix = (match.group("prefix") or "").strip()
-            first = prefix.split()[0] if prefix else ""
-            nodiscard = match.group("nodiscard") or "METL_NODISCARD" in prefix.split()
-            # A return type must be present, and must not be a statement keyword
-            # (`return try_emplace_back(...)` is a call, not a declaration).
-            if prefix and first not in NOT_A_RETURN_TYPE and not nodiscard:
-                violations.append((
-                    path, number, "R3",
-                    f"`{match.group('name')}` is missing METL_NODISCARD -- "
-                    f"dropping its result is the bug the try_/asserting pair prevents",
-                ))
-
-        match = DECL_RESULT_ONLY.match(line)
-        if match:
-            prefix = (match.group("prefix") or "").strip()
-            first = prefix.split()[0] if prefix else ""
-            nodiscard = match.group("nodiscard") or "METL_NODISCARD" in prefix.split()
-            if prefix and first not in NOT_A_RETURN_TYPE and not nodiscard:
-                name = match.group("name")
-                violations.append((
-                    path, number, "R3",
-                    f"`{name}` is missing METL_NODISCARD -- its result is "
-                    f"{RESULT_ONLY[name]}",
-                ))
-
-        match = DECL_OBSERVER.match(line)
-        if (match and "METL_NODISCARD" not in match.group("head").split()
-                and match.group("type").split()[0] not in NOT_A_RETURN_TYPE):
-            violations.append((
-                path, number, "R6",
-                f"`{match.group('name')}()` is missing METL_NODISCARD -- an observer "
-                f"called as a statement does nothing",
-            ))
-
-        if DECL_CONST_SUBSCRIPT.search(line) and "METL_NODISCARD" not in line.split():
-            violations.append((
-                path, number, "R6",
-                "const `operator[]` is missing METL_NODISCARD -- a subscript "
-                "called as a statement does nothing",
-            ))
-
-        match = DECL_BOOL.match(line)
-        if match and match.group("name") in DISCARDABLE and "METL_NODISCARD" in match.group("head").split():
-            violations.append((
-                path, number, "R4",
-                f"`{match.group('name')}` is METL_NODISCARD, but its bool "
-                f"answers a question about an operation the caller runs for its "
-                f"effect ({BOOL_ALLOWLIST[match.group('name')]}). Calling it as "
-                f"a statement is correct and must not warn",
-            ))
-        if (match and match.group("name") in BOOL_ALLOWLIST
-                and match.group("name") not in DISCARDABLE
-                and "METL_NODISCARD" not in match.group("head").split()):
-            key = (pathlib.Path(path).name, match.group("name"))
-            if key in QUERY_EXEMPT:
-                if exempted is not None:
-                    exempted.add(key)
-            else:
-                violations.append((
-                    path, number, "R4",
-                    f"`{match.group('name')}` is missing METL_NODISCARD -- it is a "
-                    f"query ({BOOL_ALLOWLIST[match.group('name')]}), and calling it as "
-                    f"a statement does nothing",
-                ))
-        if match:
-            name = match.group("name")
-            if declared is not None:
-                declared.add(name)
-            if not name.startswith("try_") and name not in BOOL_ALLOWLIST:
-                violations.append((
-                    path, number, "R2",
-                    f"`{name}` returns a bare bool but is not named `try_*`. "
-                    f"If the bool reports that the operation did not happen, rename it "
-                    f"`try_{name}`; if it answers a question, add it to BOOL_ALLOWLIST "
-                    f"in {pathlib.Path(__file__).name} with its reason",
-                ))
+        violations += [(path, number, rule, message) for rule, message in
+                       (*check_result(line), *check_observer(line),
+                        *check_bool(line, path, declared, exempted))]
     return violations
 
 

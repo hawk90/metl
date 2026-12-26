@@ -116,6 +116,7 @@ import pathlib
 import struct
 import subprocess
 import sys
+from typing import NamedTuple
 import tempfile
 
 # Budgets in bytes for `.text` of the linked probe, per CPU. CI's number is the
@@ -695,17 +696,14 @@ def breakdown(listed, *classes):
             for s in rows]
 
 
-def main():
+def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--elf", help="linked probe: gates code and const")
     parser.add_argument("--ram-object", help="stack probe object: gates ram + tls")
     parser.add_argument("--cpu")
-    parser.add_argument(
-        "--report",
-        action="store_true",
-        help="print the measured size and exit 0 even with no budget set",
-    )
+    parser.add_argument("--report", action="store_true",
+                        help="print the measured size and exit 0 even with no budget set")
     parser.add_argument("--record", help="JSON measurement record to create or add to")
     parser.add_argument("--flags", help="the compiler flags, for the record")
     parser.add_argument("--su-dir", help="with --record: record the deepest .su frame")
@@ -718,110 +716,126 @@ def main():
                         help="print a Markdown comparison of two records or merged release files")
     parser.add_argument("records", nargs="*", help=argparse.SUPPRESS)
     parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def read_json(path):
+    return json.loads(pathlib.Path(path).read_text())
+
+
+def write_merged(out, paths, expect_commit):
+    if not paths:
+        raise ElfError("--merge-records needs the record files to merge")
+    merged = merge_records(paths, expect_commit)
+    pathlib.Path(out).write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n")
+    print(f"merged {len(merged['records'])} records into {out}")
+
+
+class Gate(NamedTuple):
+    """One budgeted figure of an artifact."""
+    label: str
+    measured: int
+    budgets: dict[str, int]
+    tolerance: int
+    key: str  # the name of `budgets`, for the message that says what to edit
+
+
+def grade(gates, listed, breakdown_title, classes, cpu, report):
+    """Prints each gate against its budget, and what makes the figures up when
+    one fails. Returns the exit code."""
+    results = [compare(gate.label, gate.measured, gate.budgets.get(cpu), gate.tolerance, cpu,
+                       report, gate.key) for gate in gates]
+    for _, lines in results:
+        print("\n".join(lines))
+    failed = max(code for code, _ in results)
+    if failed or report:
+        print("\n".join([breakdown_title, *breakdown(listed, *classes)]))
+    if report:
+        print("  --report: printing only, not enforcing")
+    return failed
+
+
+def grade_linked(entry, artifact, cpu, report):
+    """The code and const of a linked probe."""
+    classes, where = entry["classes"], entry["regions"]
+    placed = ("no memory regions declared" if where["flash"] is None
+              else f"flash={where['flash']} RAM={where['ram']}")
+    print(f"{cpu}: code={classes['code']} const={classes['const']} bytes, "
+          f"{classes['init_array_entries']} init_array entries, {placed}  ({artifact})")
+    # A linked probe with no code is not a small probe, it is a broken
+    # measurement -- a wrong path, a section that lost its flags. Zero must
+    # never look like a pass.
+    if classes["code"] == 0:
+        raise ElfError(f"{artifact} has no code. A ratchet over an empty measurement passes forever.")
+    return grade([Gate("code", classes["code"], BUDGETS, TOLERANCE_BYTES, "BUDGETS"),
+                  Gate("const", classes["const"], RODATA_BUDGETS, RODATA_TOLERANCE_BYTES, "RODATA_BUDGETS")],
+                 entry["sections"], "  what makes up code and const:", ("code", "const"), cpu, report)
+
+
+def grade_ram(entry, artifact, cpu, report):
+    """The static RAM of the stack probe's object."""
+    classes = entry["classes"]
+    ram = classes["ram"] + classes["tls"]
+    print(f"{cpu}: ram={classes['ram']} (progbits {classes['ram_progbits']}, "
+          f"nobits {classes['ram_nobits']}) tls={classes['tls']} bytes, "
+          f"{classes['init_array_entries']} init_array entries  ({artifact})")
+    # The stack probe declares realistic-capacity containers in static storage.
+    # If that sums to zero the probe was not the artifact measured.
+    if ram == 0:
+        raise ElfError(f"{artifact} has no writable ALLOC section at all. The RAM probe declares "
+                       f"static containers, so zero means the wrong file was measured.")
+    return grade([Gate("ram+tls", ram, RAM_BUDGETS, RAM_TOLERANCE_BYTES, "RAM_BUDGETS")],
+                 entry["sections"], "  what makes up ram and tls:", ("ram", "tls"), cpu, report)
+
+
+def measure_and_grade(args):
+    artifact = args.elf or args.ram_object
+    entry = measure(artifact, linked=bool(args.elf))
+    entry["flags"] = args.flags
+    if args.record:
+        update_record(args.record, args.cpu, artifact, entry, args.su_dir, current_commit())
+    return (grade_linked if args.elf else grade_ram)(entry, artifact, args.cpu, args.report)
+
+
+def main():
+    args = parse_arguments()
     if args.self_test:
         return self_test()
-
     try:
         if args.summary:
-            print(summary(json.loads(pathlib.Path(args.summary).read_text())), end="")
-            return 0
-        if args.compare:
+            print(summary(read_json(args.summary)), end="")
+        elif args.compare:
             old_path, new_path = args.compare
-            print(compare_records(json.loads(pathlib.Path(old_path).read_text()),
-                                  json.loads(pathlib.Path(new_path).read_text()),
-                                  old_path, new_path), end="")
-            return 0
-        if args.merge_records:
-            if not args.records:
-                raise ElfError("--merge-records needs the record files to merge")
-            merged = merge_records(args.records, args.expect_commit)
-            pathlib.Path(args.merge_records).write_text(
-                json.dumps(merged, indent=2, sort_keys=True) + "\n")
-            print(f"merged {len(merged['records'])} records into {args.merge_records}")
-            return 0
-        if not args.cpu or bool(args.elf) == bool(args.ram_object) or args.records:
+            print(compare_records(read_json(old_path), read_json(new_path), old_path, new_path), end="")
+        elif args.merge_records:
+            write_merged(args.merge_records, args.records, args.expect_commit)
+        elif not args.cpu or bool(args.elf) == bool(args.ram_object) or args.records:
             print("error: --cpu plus exactly one of --elf / --ram-object", file=sys.stderr)
             return 2
-        if args.su_dir and not args.record:
+        elif args.su_dir and not args.record:
             print("error: --su-dir only feeds --record", file=sys.stderr)
             return 2
-
-        artifact = args.elf or args.ram_object
-        entry = measure(artifact, linked=bool(args.elf))
-        entry["flags"] = args.flags
-        if args.record:
-            update_record(args.record, args.cpu, artifact, entry, args.su_dir,
-                          current_commit())
+        else:
+            return measure_and_grade(args)
     except (ElfError, OSError, ValueError, KeyError, TypeError) as error:
         # A traceback here would be read as a broken script rather than as a
         # broken measurement, and the job would need someone to go and look.
         print(f"::error::{error}", file=sys.stderr)
         return 1
-
-    classes, listed = entry["classes"], entry["sections"]
-    if args.elf:
-        code, const = classes["code"], classes["const"]
-        where = entry["regions"]
-        placed = ("no memory regions declared" if where["flash"] is None
-                  else f"flash={where['flash']} RAM={where['ram']}")
-        print(f"{args.cpu}: code={code} const={const} bytes, "
-              f"{classes['init_array_entries']} init_array entries, {placed}  ({artifact})")
-
-        # A linked probe with no code is not a small probe, it is a broken
-        # measurement -- a wrong path, a section that lost its flags. Zero must
-        # never look like a pass.
-        if code == 0:
-            print(f"::error::{artifact} has no code. A ratchet over an empty "
-                  f"measurement passes forever.", file=sys.stderr)
-            return 1
-
-        code_text, lines_text = compare(
-            "code", code, BUDGETS.get(args.cpu), TOLERANCE_BYTES,
-            args.cpu, args.report, "BUDGETS")
-        code_rodata, lines_rodata = compare(
-            "const", const, RODATA_BUDGETS.get(args.cpu), RODATA_TOLERANCE_BYTES,
-            args.cpu, args.report, "RODATA_BUDGETS")
-        for line in lines_text + lines_rodata:
-            print(line)
-        if code_text or code_rodata or args.report:
-            print("  what makes up code and const:")
-            for line in breakdown(listed, "code", "const"):
-                print(line)
-        if args.report:
-            print("  --report: printing only, not enforcing")
-        return max(code_text, code_rodata)
-
-    ram = classes["ram"] + classes["tls"]
-    print(f"{args.cpu}: ram={classes['ram']} (progbits {classes['ram_progbits']}, "
-          f"nobits {classes['ram_nobits']}) tls={classes['tls']} bytes, "
-          f"{classes['init_array_entries']} init_array entries  ({artifact})")
-
-    # The stack probe declares realistic-capacity containers in static storage.
-    # If that sums to zero the probe was not the artifact measured.
-    if ram == 0:
-        print(f"::error::{artifact} has no writable ALLOC section at all. The RAM "
-              f"probe declares static containers, so zero means the wrong file was "
-              f"measured.", file=sys.stderr)
-        return 1
-
-    code, lines = compare("ram+tls", ram, RAM_BUDGETS.get(args.cpu),
-                          RAM_TOLERANCE_BYTES, args.cpu, args.report, "RAM_BUDGETS")
-    for line in lines:
-        print(line)
-    if code or args.report:
-        print("  what makes up ram and tls:")
-        for line in breakdown(listed, "ram", "tls"):
-            print(line)
-    if args.report:
-        print("  --report: printing only, not enforcing")
-    return code
+    return 0
 
 
-# ---------------------------------------------------------------------------
-# Synthetic ELF files for the self-test, so it needs no toolchain.
-# ---------------------------------------------------------------------------
+class FixtureSection(NamedTuple):
+    """A section header build_elf() writes."""
+    name: int = 0
+    kind: int = 0
+    flags: int = 0
+    offset: int = 0
+    size: int = 0
+    link: int = 0
+    entsize: int = 0
+
+
 def build_elf(sections, segments=(), symbols=None, comment=None,
               is64=False, big=False, machine=EM_ARM, elf_type=1, extended=False):
     """Bytes of an ELF file with these sections (name, type, flags, size[, entsize]).
@@ -832,7 +846,7 @@ def build_elf(sections, segments=(), symbols=None, comment=None,
     end = ">" if big else "<"
     names = bytearray(b"\0")
     blobs = bytearray()
-    table = [(0, 0, 0, 0, 0, 0, 0, 0)]  # name, type, flags, offset, size, link, entsize, addr
+    table = [FixtureSection()]
     ehsize = 64 if is64 else 52
     phentsize = 56 if is64 else 32
     data_start = ehsize + phentsize * len(segments)
@@ -848,10 +862,10 @@ def build_elf(sections, segments=(), symbols=None, comment=None,
         return offset
 
     for name, kind, flags, size, *entsize in sections:
-        table.append((name_of(name), kind, flags, 0, size, 0, entsize[0] if entsize else 0, 0))
+        table.append(FixtureSection(name_of(name), kind, flags, size=size, entsize=entsize[0] if entsize else 0))
     if comment is not None:
         payload = b"\0".join(c.encode() for c in comment) + b"\0"
-        table.append((name_of(".comment"), SHT_PROGBITS, 0, blob(payload), len(payload), 0, 0, 0))
+        table.append(FixtureSection(name_of(".comment"), SHT_PROGBITS, 0, blob(payload), len(payload)))
     if symbols:
         strtab = bytearray(b"\0")
         syms = bytearray(struct.pack(end + ("IBBHQQ" if is64 else "IIIBBH"), *([0] * 6)))
@@ -861,13 +875,12 @@ def build_elf(sections, segments=(), symbols=None, comment=None,
             syms.extend(struct.pack(end + "IBBHQQ", offset, 0, 0, 0xFFF1, value, 0) if is64
                         else struct.pack(end + "IIIBBH", offset, value, 0, 0, 0, 0xFFF1))
         strtab_index = len(table) + 1
-        table.append((name_of(".symtab"), SHT_SYMTAB, 0, blob(syms), len(syms),
-                      strtab_index, 24 if is64 else 16, 0))
-        table.append((name_of(".strtab"), 3, 0, blob(strtab), len(strtab), 0, 0, 0))
+        table.append(FixtureSection(name_of(".symtab"), SHT_SYMTAB, 0, blob(syms), len(syms),
+                                    strtab_index, 24 if is64 else 16))
+        table.append(FixtureSection(name_of(".strtab"), 3, 0, blob(strtab), len(strtab)))
     shstrndx = len(table)
-    table.append((name_of(".shstrtab"), 3, 0, 0, 0, 0, 0, 0))
-    shstr_offset = data_start + len(blobs)
-    table[-1] = table[-1][:3] + (shstr_offset, len(names)) + table[-1][5:]
+    shstr_name, shstr_offset = name_of(".shstrtab"), data_start + len(blobs)
+    table.append(FixtureSection(shstr_name, 3, 0, shstr_offset, len(names)))
     shoff = shstr_offset + len(names)
     shentsize = 64 if is64 else 40
 
@@ -876,7 +889,7 @@ def build_elf(sections, segments=(), symbols=None, comment=None,
     if extended:
         # gABI extended numbering: e_shnum = 0 and e_shstrndx = SHN_XINDEX,
         # the real values in section 0's sh_size and sh_link.
-        table[0] = (0, 0, 0, 0, len(table), shstrndx, 0, 0)
+        table[0] = FixtureSection(size=len(table), link=shstrndx)
     out += struct.pack(end + header, elf_type, machine, 1, 0,
                        ehsize if segments else 0, shoff, 0, ehsize, phentsize,
                        len(segments), shentsize, 0 if extended else len(table),
@@ -887,11 +900,10 @@ def build_elf(sections, segments=(), symbols=None, comment=None,
                 if is64 else
                 struct.pack(end + "IIIIIIII", kind, 0, vaddr, paddr, filesz, memsz, 0, 0))
     out += blobs + names
-    for name, kind, flags, offset, size, link, entsize, addr in table:
-        out += (struct.pack(end + "IIQQQQIIQQ", name, kind, flags, addr, offset, size,
-                            link, 0, 1, entsize) if is64 else
-                struct.pack(end + "IIIIIIIIII", name, kind, flags, addr, offset, size,
-                            link, 0, 1, entsize))
+    for section in table:
+        name, kind, flags, offset, size, link, entsize = section
+        out += struct.pack(end + ("IIQQQQIIQQ" if is64 else "IIIIIIIIII"), name, kind, flags, 0,
+                           offset, size, link, 0, 1, entsize)
     return bytes(out)
 
 

@@ -44,7 +44,7 @@ import subprocess
 import sys
 import tempfile
 
-from common import clean_env
+from common import clean_env, git
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 FRAGMENTS = "changelog.d"
@@ -61,13 +61,6 @@ VERSION_FILE = "include/metl/detail/abi.hpp"
 VERSION_LINE = re.compile(r"^#define METL_VERSION_(MAJOR|MINOR|PATCH) (\d+)$")
 # `rc1_` for 2.0.0-rc.1, nothing for 2.0.0; check_abi_tag.py compares it with the tag.
 PRERELEASE_LINE = re.compile(r"^#define METL_DETAIL_ABI_PRERELEASE( [a-z]+\d+_)?$")
-
-
-def git(root, *args):
-    """stdout of git in `root`. GIT_* is dropped: a pre-push hook exports
-    GIT_DIR, and with it git answers about the hook's repository, not `root`."""
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True,
-                          env=clean_env()).stdout
 
 
 def fragments(root):
@@ -110,7 +103,7 @@ def releases(root, merge_base):
     # macros carry no pre-release part.
     heading = re.compile(rf"^\+## \[{parts['major']}\.{parts['minor']}\.{parts['patch']}"
                          r"(-[0-9A-Za-z.-]+)?\]")
-    diff = git(root, "diff", "-U0", merge_base, "--", CHANGELOG)
+    diff = git("diff", "-U0", merge_base, "--", CHANGELOG, cwd=root)
     return any(heading.match(line) for line in diff.splitlines())
 
 
@@ -121,11 +114,11 @@ def code_lines_changed(root, base):
     counted, so it needs no fragment, when the same branch adds that version's
     CHANGELOG section.
     """
-    merge_base = git(root, "merge-base", base, "HEAD").strip()
+    merge_base = git("merge-base", base, "HEAD", cwd=root).strip()
     # --no-renames: a moved header is a deletion plus an addition. With rename
     # detection a pure move has no +/- lines and would need no fragment,
     # though it breaks every user's #include.
-    diff = git(root, "diff", "-U0", "--no-renames", merge_base, "--", "include/")
+    diff = git("diff", "-U0", "--no-renames", merge_base, "--", "include/", cwd=root)
     released = releases(root, merge_base)
     changed = []
     path = None
@@ -147,8 +140,8 @@ def code_lines_changed(root, base):
 
 
 def fragments_added(root, merge_base):
-    diff = git(root, "diff", "--name-only", "--no-renames", "--diff-filter=A", merge_base, "--", FRAGMENTS)
-    untracked = git(root, "ls-files", "--others", "--exclude-standard", "--", FRAGMENTS)
+    diff = git("diff", "--name-only", "--no-renames", "--diff-filter=A", merge_base, "--", FRAGMENTS, cwd=root)
+    untracked = git("ls-files", "--others", "--exclude-standard", "--", FRAGMENTS, cwd=root)
     return [name for name in (diff + untracked).split() if name.endswith(".md")]
 
 

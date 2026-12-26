@@ -40,7 +40,7 @@ import re
 import subprocess
 import sys
 
-from common import coverage_problems
+from common import coverage_problems, public_headers
 from header_facts import FUNCTIONS, SUPPORT
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -123,11 +123,6 @@ def base_pending(base):
     text = subprocess.run(["git", "show", f"{merge_base}:{relative}"], cwd=REPO,
                           capture_output=True, text=True, check=True).stdout
     return pending_in(text)
-
-
-def public_headers(include_dir):
-    return sorted(p.relative_to(include_dir).as_posix()
-                  for p in include_dir.rglob("*.hpp") if "detail" not in p.parts)
 
 
 def check(headers, registry_text, test_texts, exempt, pending, header_texts=None):
@@ -251,7 +246,7 @@ def main():
     if args.self_test:
         return self_test()
 
-    headers = public_headers(INCLUDE)
+    headers = public_headers(REPO)
     registry_text = REGISTRY.read_text(encoding="utf-8")
     test_texts = [p.read_text(encoding="utf-8") for p in sorted(SUITE.glob("*_test.cpp"))]
     header_texts = {h: (INCLUDE / h).read_text(encoding="utf-8") for h in headers}

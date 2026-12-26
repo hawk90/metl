@@ -272,13 +272,7 @@ def sanitizer_env(cxx):
 
     Apple clang has no LeakSanitizer: detect_leaks=1 aborts every test with
     "not supported on this platform". There the leak check is CI's alone."""
-    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    start = text.find("\n  sanitizers:\n")
-    if start < 0:
-        return None
-    job = text[start + 1:]
-    end = re.search(r"\n  [a-z][a-z0-9-]*:\n", job)
-    job = job[:end.start()] if end else job
+    job = workflow_job("ci.yml", "sanitizers")
     found = {name: re.search(rf'\b{name}: "([^"]+)"', job) for name in ("UBSAN_OPTIONS", "ASAN_OPTIONS")}
     if not all(found.values()):
         return None
@@ -399,13 +393,11 @@ def baseline_mismatch(before, after, base_baseline, head_baseline):
     return mismatched
 
 
-def clang_tidy_delta(python):
+def clang_tidy_delta(python, base):
     tidy = find_clang_tidy()
     if tidy is None:
         print("  (no clang-tidy installed -- CI's clang-tidy job is the only check)")
         return True
-    base = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=REPO,
-                          capture_output=True, text=True).stdout.strip()
     if not base:
         print("  (no merge-base with origin/main -- skipped)")
         return True
@@ -798,92 +790,58 @@ def docs_only(changed):
     return not code
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--quick", action="store_true", help="self-tests and source gates only")
-    args = parser.parse_args()
-    sys.stdout.reconfigure(line_buffering=True)
-    # The builds use every core. At a lower priority whatever else the machine is
-    # doing gets the CPU first; an idle one builds as fast (20.1 s either way).
-    if hasattr(os, "nice"):  # not on Windows
-        os.nice(10)
-    python = sys.executable
-
-    print("pre-push: the CI checks that can run on this machine")
-    if not args.quick:
-        problem = untested_push()
-        if problem:
-            print(f"pre-push: FAILED before any check ran: {problem}")
-            return 1
-    print("1. checker self-tests")
-    if not steps([(tool.name, [python, str(tool), "--self-test"])
+def self_tests(python):
+    return steps([(tool.name, [python, str(tool), "--self-test"])
                   for tool in sorted((REPO / "tools").glob("*.py"))
-                  if "--self-test" in tool.read_text(encoding="utf-8") and tool.name != Path(__file__).name]):
-        return 1
+                  if "--self-test" in tool.read_text(encoding="utf-8") and tool.name != Path(__file__).name])
 
-    print("2. source gates")
-    if not steps([(gate[0], [python, *gate]) for gate in GATES]):
-        return 1
-    if not compile_fail(python):
-        return 1
-    if args.quick:
-        print("pre-push: --quick, builds skipped")
-        return 0
-    _, changed = branch_changes()
-    if docs_only(changed):
-        print(f"pre-push: this branch changes only documentation ({len(changed)} file(s)), "
-              "so the builds are skipped, here and in CI")
-        return 0
 
-    print("2b. compile-only jobs: mixed ABI and the ARM probes")
-    if not (mixed_abi(python) and arm_checks()):
-        return 1
+def source_gates(python):
+    return steps([(gate[0], [python, *gate]) for gate in GATES]) and compile_fail(python)
 
-    print("3. Release + -Werror builds")
+
+def release_builds():
     werror = ["-DCMAKE_BUILD_TYPE=Release", "-DMETL_WARNINGS_AS_ERRORS=ON"]
     if not build_and_test("release-c++", "c++", werror):
-        return 1
+        return False
     gcc = newest_gcc()
     if gcc is None:
         print("  (no GCC on PATH -- CI's release-werror / gcc is the only GCC check)")
-    elif not build_and_test(f"release-{gcc}", gcc, werror):
-        return 1
+        return True
+    return build_and_test(f"release-{gcc}", gcc, werror)
 
-    print("4. ASan + UBSan")
-    sanitizers = ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_ENABLE_ASAN=ON", "-DMETL_ENABLE_UBSAN=ON",
-                  "-DMETL_WARNINGS_AS_ERRORS=ON"]
+
+def sanitizers(python):
     halt = sanitizer_env("c++")
     if halt is None:
         print("  FAILED: could not read UBSAN_OPTIONS and ASAN_OPTIONS from the sanitizers job in "
               ".github/workflows/ci.yml; update sanitizer_env() in tools/pre_push.py to its layout")
-        return 1
-    if not build_and_test("sanitizers", "c++", sanitizers, test_env=halt):
-        return 1
-    # Every METL_ASSERT a test trips is logged; the ratchet says how many each
-    # header may still leave untripped (#364). Asserts are live in this build.
-    if not step("check_assert_trips.py", [python, "tools/check_assert_trips.py",
-                                          "--build-dir", str(BUILD_ROOT / "sanitizers")]):
-        return 1
+        return False
+    options = ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_ENABLE_ASAN=ON", "-DMETL_ENABLE_UBSAN=ON",
+               "-DMETL_WARNINGS_AS_ERRORS=ON"]
+    return (build_and_test("sanitizers", "c++", options, test_env=halt)
+            # Every METL_ASSERT a test trips is logged; the ratchet says how many each
+            # header may still leave untripped (#364). Asserts are live in this build.
+            and step("check_assert_trips.py", [python, "tools/check_assert_trips.py",
+                                               "--build-dir", str(BUILD_ROOT / "sanitizers")])
+            # METL_ASSERT stripped: what a misuse does when only METL_HARDEN is left.
+            and build_and_test("sanitizers-hardening-none", "c++",
+                               [*options, "-DCMAKE_CXX_FLAGS=-DMETL_HARDENING=0"], test_env=halt))
 
-    print("4b. the two configurations most likely to differ")
-    # METL_ASSERT stripped: what a misuse does when only METL_HARDEN is left.
-    if not build_and_test("sanitizers-hardening-none", "c++",
-                          sanitizers + ["-DCMAKE_CXX_FLAGS=-DMETL_HARDENING=0"], test_env=halt):
-        return 1
-    # The library's primary embedded configuration, on the host.
-    if not build_and_test("no-exceptions", "c++", ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_WARNINGS_AS_ERRORS=ON",
-                                                   "-DCMAKE_CXX_FLAGS=-fno-exceptions -fno-rtti"]):
-        return 1
 
-    print("5. mutation gate (mutants of the headers and tests this branch changes)")
-    # CI runs the whole set (ci.yml `mutants`). Locally, a mutant can
-    # only start surviving -- or stop applying, which is the anchor drift this
-    # step exists to catch before CI -- if its header, its own file or the
-    # test that kills it changed, so those are run. A change to the gate
-    # itself runs everything.
-    base, changed = branch_changes()
+def without_exceptions():
+    """The library's primary embedded configuration, on the host."""
+    return build_and_test("no-exceptions", "c++", ["-DCMAKE_BUILD_TYPE=Debug", "-DMETL_WARNINGS_AS_ERRORS=ON",
+                                                   "-DCMAKE_CXX_FLAGS=-fno-exceptions -fno-rtti"])
+
+
+def mutants(python, base, changed):
+    """The mutants of the headers and tests this branch changes.
+
+    CI runs the whole set (ci.yml `mutants`). Locally, a mutant can only start
+    surviving -- or stop applying, which is the anchor drift this step exists to
+    catch before CI -- if its header, its own file or the test that kills it
+    changed, so those are run. A change to the gate itself runs everything."""
     if not base:
         print("  (no merge-base with origin/main, so what this branch changes is unknown: "
               "fetch origin; CI runs every mutant)")
@@ -893,57 +851,93 @@ def main():
     if not selected:
         if base:
             print("  (no mutated header or killing test changed -- CI runs all of them)")
-    else:
-        # The tree CI's `mutants` job builds: Debug, without -Werror. A mutant
-        # is a behaviour change; one that only trips a warning (a variable left
-        # unused by a deleted check) is still a mutant to kill, not a build error.
-        build_dir = BUILD_ROOT / "mutants"
-        command = [python, "tools/check_mutants.py", "--build-dir", str(build_dir)]
-        # The qemu: mutants need the ARM toolchain with picolibc, and QEMU;
-        # CI's qemu-conformance job runs them when they are not here. A
-        # toolchain without picolibc.specs (Homebrew's) cannot build them.
-        if not qemu_toolchain_usable():
-            command += ["--skip-kinds", "qemu"]
-            print("  (no ARM toolchain with picolibc, or no QEMU, here: the qemu: mutants are left to CI)")
-            NOT_CHECKED.append("the qemu: mutants (no picolibc or no QEMU)")
-        if not everything:
-            command += ["--files", ",".join(changed)]
-        if not (step("mutants: configure", ["cmake", "-B", str(build_dir), "-S", str(REPO),
-                                            "-DCMAKE_BUILD_TYPE=Debug", "-DMETL_INSTALL=OFF",
-                                            f"-DCMAKE_CXX_FLAGS={check_mutants.UNREACHABLE_TRAPS}"])
-                and step(f"check_mutants.py ({len(selected)} mutants)", command)):
-            return 1
+        return True
+    # The tree CI's `mutants` job builds: Debug, without -Werror. A mutant
+    # is a behaviour change; one that only trips a warning (a variable left
+    # unused by a deleted check) is still a mutant to kill, not a build error.
+    build_dir = BUILD_ROOT / "mutants"
+    command = [python, "tools/check_mutants.py", "--build-dir", str(build_dir)]
+    # The qemu: mutants need the ARM toolchain with picolibc, and QEMU;
+    # CI's qemu-conformance job runs them when they are not here. A
+    # toolchain without picolibc.specs (Homebrew's) cannot build them.
+    if not qemu_toolchain_usable():
+        command += ["--skip-kinds", "qemu"]
+        print("  (no ARM toolchain with picolibc, or no QEMU, here: the qemu: mutants are left to CI)")
+        NOT_CHECKED.append("the qemu: mutants (no picolibc or no QEMU)")
+    if not everything:
+        command += ["--files", ",".join(changed)]
+    return (step("mutants: configure", ["cmake", "-B", str(build_dir), "-S", str(REPO),
+                                        "-DCMAKE_BUILD_TYPE=Debug", "-DMETL_INSTALL=OFF",
+                                        f"-DCMAKE_CXX_FLAGS={check_mutants.UNREACHABLE_TRAPS}"])
+            and step(f"check_mutants.py ({len(selected)} mutants)", command))
 
-    print("5b. source compatibility with the last release")
-    if not source_compat(python, base, changed):
-        return 1
 
-    print("6. amalgamation")
-    if not step("check_amalgamation.py", [python, "tools/check_amalgamation.py"]):
-        return 1
-
-    print("7. clang-tidy delta against origin/main")
-    if not clang_tidy_delta(python):
-        return 1
-
-    print("8. consumer warning flags")
-    if not consumer_warnings():
-        return 1
-
-    print("9. coverage floors")
-    env = None
-    xcrun = shutil.which("xcrun")
-    if xcrun:
-        profdata = subprocess.run([xcrun, "-f", "llvm-profdata"], capture_output=True, text=True).stdout.strip()
+def coverage_floors(python):
+    env = {}
+    if shutil.which("xcrun"):
+        profdata = subprocess.run(["xcrun", "-f", "llvm-profdata"], capture_output=True, text=True).stdout.strip()
         if profdata:
             env = {"PATH": f"{Path(profdata).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
-    if not step("coverage.py", [python, "tools/coverage.py", "--build-root", str(BUILD_ROOT)], **({"env": env} if env else {})):
+    return step("coverage.py", [python, "tools/coverage.py", "--build-root", str(BUILD_ROOT)], env=env)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--quick", action="store_true", help="self-tests and source gates only")
+    args = parser.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)
+    # The builds use every core. At a lower priority whatever else the machine is
+    # doing gets the CPU first; an idle one builds as fast (20.1 s either way).
+    if hasattr(os, "nice"):  # not on Windows
+        os.nice(10)
+    python = sys.executable
+
+    print("pre-push: the CI checks that can run on this machine")
+    problem = None if args.quick else untested_push()
+    if problem:
+        print(f"pre-push: FAILED before any check ran: {problem}")
+        return 1
+    if not run_stages((
+            ("1. checker self-tests", lambda: self_tests(python)),
+            ("2. source gates", lambda: source_gates(python)))):
+        return 1
+    if args.quick:
+        print("pre-push: --quick, builds skipped")
+        return 0
+    base, changed = branch_changes()
+    if docs_only(changed):
+        print(f"pre-push: this branch changes only documentation ({len(changed)} file(s)), "
+              "so the builds are skipped, here and in CI")
+        return 0
+    if not run_stages((
+            ("2b. compile-only jobs: mixed ABI and the ARM probes", lambda: mixed_abi(python) and arm_checks()),
+            ("3. Release + -Werror builds", release_builds),
+            ("4. ASan + UBSan, with every check and with METL_HARDENING 0", lambda: sanitizers(python)),
+            ("4b. no exceptions, no RTTI", without_exceptions),
+            ("5. mutation gate (mutants of the headers and tests this branch changes)",
+             lambda: mutants(python, base, changed)),
+            ("5b. source compatibility with the last release", lambda: source_compat(python, base, changed)),
+            ("6. amalgamation",
+             lambda: step("check_amalgamation.py", [python, "tools/check_amalgamation.py"])),
+            ("7. clang-tidy delta against origin/main", lambda: clang_tidy_delta(python, base)),
+            ("8. consumer warning flags", consumer_warnings),
+            ("9. coverage floors", lambda: coverage_floors(python)))):
         return 1
 
     print("pre-push: all local checks passed (ARM budgets, QEMU, Zephyr and ESP-IDF run on CI)")
     for skipped in NOT_CHECKED:
         print(f"pre-push: NOT CHECKED here: {skipped}")
     return 0
+
+
+def run_stages(stages):
+    """Runs each (title, check) until one fails; whether all passed."""
+    for title, check in stages:
+        print(title)
+        if not check():
+            return False
+    return True
 
 
 if __name__ == "__main__":
