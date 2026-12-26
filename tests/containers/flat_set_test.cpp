@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -162,74 +164,70 @@ struct live_less {
 
 int main() {
   metl::flat_set<int, 4> set;
-  if (!set.empty() || set.capacity() != 4) {
-    return 1;
+  CHECK(set.empty());
+  CHECK_EQ(set.capacity(), 4u);
+
+  CHECK(set.try_emplace(2).second);
+  CHECK(set.try_emplace(1).second);
+  CHECK(set.try_emplace(3).second);
+
+  if (CHECK_EQ(set.size(), 3u)) {
+    CHECK_EQ(set.nth(0), 1);
+    CHECK_EQ(set.nth(1), 2);
+    CHECK_EQ(set.nth(2), 3);
+
+    // The const overloads are separate functions (#442).
+    const auto& cset = set;
+    CHECK_EQ(cset.nth(0), 1);
+    CHECK_EQ(cset.nth(2), 3);
   }
 
-  if (!set.try_emplace(2).second || !set.try_emplace(1).second || !set.try_emplace(3).second) {
-    return 2;
-  }
-
-  if (set.size() != 3 || set.nth(0) != 1 || set.nth(1) != 2 || set.nth(2) != 3) {
-    return 3;
-  }
-
-  // The const overloads are separate functions (#442).
-  const auto& cset = set;
-  if (cset.nth(0) != 1 || cset.nth(2) != 3) {
-    return 43;
-  }
-
-  if (!set.contains(2) || set.contains(9)) {
-    return 4;
-  }
+  CHECK(set.contains(2));
+  CHECK(!set.contains(9));
 
   auto lower = set.lower_bound(2);
   auto upper = set.upper_bound(2);
-  if (lower == set.end() || *lower != 2 || upper == set.end() || *upper != 3) {
-    return 5;
+  if (CHECK(lower != set.end())) {
+    CHECK_EQ(*lower, 2);
+  }
+  if (CHECK(upper != set.end())) {
+    CHECK_EQ(*upper, 3);
   }
 
   auto missing_lower = set.lower_bound(4);
   auto missing_upper = set.upper_bound(0);
-  if (missing_lower != set.end() || missing_upper != set.begin()) {
-    return 6;
-  }
+  CHECK(missing_lower == set.end());
+  CHECK(missing_upper == set.begin());
 
   const auto found = set.find(3);
-  if (found == set.end() || *found != 3) {
-    return 7;
+  if (CHECK(found != set.end())) {
+    CHECK_EQ(*found, 3);
   }
 
-  if (set.try_emplace(2).second) {
-    return 8;
+  CHECK(!set.try_emplace(2).second);
+
+  CHECK(set.erase(1));
+  CHECK(!set.contains(1));
+  if (CHECK_EQ(set.size(), 2u)) {
+    CHECK_EQ(set.nth(0), 2);
   }
 
-  if (!set.erase(1) || set.contains(1) || set.nth(0) != 2) {
-    return 9;
-  }
-
-  if (set.erase(8)) {
-    return 10;
-  }
+  CHECK(!set.erase(8));
 
   // equal_range tests.
-  if (!set.try_emplace(1).second) {
-    return 11;
-  }
+  CHECK(set.try_emplace(1).second);
   // set is now {1, 2, 3}
   {
     auto rng = set.equal_range(2);
-    if (rng.first == set.end() || *rng.first != 2) {
-      return 12;
+    if (CHECK(rng.first != set.end())) {
+      CHECK_EQ(*rng.first, 2);
     }
-    if (rng.second == set.end() || *rng.second != 3) {
-      return 13;
+    if (CHECK(rng.second != set.end())) {
+      CHECK_EQ(*rng.second, 3);
     }
     auto missing = set.equal_range(9);
-    if (missing.first != set.end() || missing.second != set.end()) {
-      return 14;
-    }
+    CHECK(missing.first == set.end());
+    CHECK(missing.second == set.end());
   }
 
   tracker::constructions = 0;
@@ -240,95 +238,85 @@ int main() {
     tracked.emplace(tracker(20));
     tracked.emplace(tracker(10));
 
-    if (tracked.nth(0).value != 10 || tracked.nth(1).value != 20) {
-      return 15;
+    if (CHECK_EQ(tracked.size(), 2u)) {
+      CHECK_EQ(tracked.nth(0).value, 10);
+      CHECK_EQ(tracked.nth(1).value, 20);
     }
 
     tracked.clear();
   }
 
-  if (tracker::constructions != tracker::destructions) {
-    return 16;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // --- Custom non-transparent Compare (reverse order) ---
   {
     metl::flat_set<int, 4, int_greater> rset;
-    if (!rset.try_emplace(1).second || !rset.try_emplace(3).second || !rset.try_emplace(2).second) {
-      return 41;
+    CHECK(rset.try_emplace(1).second);
+    CHECK(rset.try_emplace(3).second);
+    CHECK(rset.try_emplace(2).second);
+
+    if (CHECK_EQ(rset.size(), 3u)) {
+      CHECK_EQ(rset.nth(0), 3);
+      CHECK_EQ(rset.nth(1), 2);
+      CHECK_EQ(rset.nth(2), 1);
     }
 
-    if (rset.nth(0) != 3 || rset.nth(1) != 2 || rset.nth(2) != 1) {
-      return 17;
-    }
+    CHECK(rset.contains(2));
+    CHECK(!rset.contains(99));
 
-    if (!rset.contains(2) || rset.contains(99)) {
-      return 18;
-    }
-
-    if (!rset.erase(3) || rset.contains(3) || rset.nth(0) != 2) {
-      return 19;
+    CHECK(rset.erase(3));
+    CHECK(!rset.contains(3));
+    if (CHECK_EQ(rset.size(), 2u)) {
+      CHECK_EQ(rset.nth(0), 2);
     }
   }
 
   // --- Heterogeneous lookup with const char* + cstr_less ---
   {
     metl::flat_set<const char*, 4, cstr_less> sset;
-    if (!sset.try_emplace("banana").second || !sset.try_emplace("apple").second ||
-        !sset.try_emplace("cherry").second) {
-      return 42;
-    }
+    CHECK(sset.try_emplace("banana").second);
+    CHECK(sset.try_emplace("apple").second);
+    CHECK(sset.try_emplace("cherry").second);
 
-    if (std::strcmp(sset.nth(0), "apple") != 0) {
-      return 20;
-    }
-    if (std::strcmp(sset.nth(1), "banana") != 0) {
-      return 21;
-    }
-    if (std::strcmp(sset.nth(2), "cherry") != 0) {
-      return 22;
+    if (CHECK_EQ(sset.size(), 3u)) {
+      CHECK_EQ(std::strcmp(sset.nth(0), "apple"), 0);
+      CHECK_EQ(std::strcmp(sset.nth(1), "banana"), 0);
+      CHECK_EQ(std::strcmp(sset.nth(2), "cherry"), 0);
     }
 
     // Heterogeneous find/contains via cstr_view.
     cstr_view vb{"banana"};
     const auto pb = sset.find(vb);
-    if (pb == sset.end() || std::strcmp(*pb, "banana") != 0) {
-      return 23;
+    if (CHECK(pb != sset.end())) {
+      CHECK_EQ(std::strcmp(*pb, "banana"), 0);
     }
 
     cstr_view va{"apple"};
     cstr_view vmissing{"kiwi"};
-    if (!sset.contains(va) || sset.contains(vmissing)) {
-      return 24;
-    }
+    CHECK(sset.contains(va));
+    CHECK(!sset.contains(vmissing));
 
     // Heterogeneous lower_bound / upper_bound.
     cstr_view vc{"cherry"};
     auto lb = sset.lower_bound(vc);
-    if (lb == sset.end() || std::strcmp(*lb, "cherry") != 0) {
-      return 25;
+    if (CHECK(lb != sset.end())) {
+      CHECK_EQ(std::strcmp(*lb, "cherry"), 0);
     }
     auto ub = sset.upper_bound(va);
-    if (ub == sset.end() || std::strcmp(*ub, "banana") != 0) {
-      return 26;
+    if (CHECK(ub != sset.end())) {
+      CHECK_EQ(std::strcmp(*ub, "banana"), 0);
     }
 
     // Heterogeneous equal_range.
     auto rng = sset.equal_range(vc);
-    if (rng.first == sset.end() || std::strcmp(*rng.first, "cherry") != 0) {
-      return 27;
+    if (CHECK(rng.first != sset.end())) {
+      CHECK_EQ(std::strcmp(*rng.first, "cherry"), 0);
     }
-    if (rng.second != sset.end()) {
-      return 28;
-    }
+    CHECK(rng.second == sset.end());
 
     // Heterogeneous erase.
-    if (!sset.erase(vb)) {
-      return 29;
-    }
-    if (sset.contains(vb)) {
-      return 30;
-    }
+    CHECK(sset.erase(vb));
+    CHECK(!sset.contains(vb));
   }
 
   // --- key_comp / value_comp accessors ---
@@ -336,9 +324,10 @@ int main() {
     metl::flat_set<int, 4> dset;
     auto kc = dset.key_comp();
     auto vc = dset.value_comp();
-    if (kc(2, 1) || !kc(1, 2) || vc(2, 1) || !vc(1, 2)) {
-      return 31;
-    }
+    CHECK(!kc(2, 1));
+    CHECK(kc(1, 2));
+    CHECK(!vc(2, 1));
+    CHECK(vc(1, 2));
   }
 
   // ---- relational operators -------------------------------------------------
@@ -347,42 +336,40 @@ int main() {
     metl::flat_set<int, 4> b;
     metl::flat_set<int, 8> wide;
     for (int key : {3, 1}) {  // inserted out of order; the set stores them sorted
-      if (!a.try_emplace(key).second || !b.try_emplace(key).second || !wide.try_emplace(key).second) {
-        return 32;
-      }
+      CHECK(a.try_emplace(key).second);
+      CHECK(b.try_emplace(key).second);
+      CHECK(wide.try_emplace(key).second);
     }
 
-    if (!(a == b) || (a != b)) {
-      return 33;
-    }
-    if (!(a == wide) || (a != wide)) {
-      return 34;  // capacity must not affect equality
-    }
-    if (!(a <= b) || !(a >= b) || (a < b) || (a > b)) {
-      return 35;
-    }
+    CHECK(a == b);
+    CHECK(!(a != b));
+    // The capacity must not affect equality.
+    CHECK(a == wide);
+    CHECK(!(a != wide));
+    CHECK(a <= b);
+    CHECK(a >= b);
+    CHECK(!(a < b));
+    CHECK(!(a > b));
 
     metl::flat_set<int, 4> higher;
-    if (!higher.try_emplace(1).second || !higher.try_emplace(4).second) {
-      return 36;
-    }
-    if ((a == higher) || !(a < higher) || !(higher > a)) {
-      return 37;
-    }
+    CHECK(higher.try_emplace(1).second);
+    CHECK(higher.try_emplace(4).second);
+    CHECK(!(a == higher));
+    CHECK(a < higher);
+    CHECK(higher > a);
 
     metl::flat_set<int, 4> prefix;
-    if (!prefix.try_emplace(1).second) {
-      return 38;
-    }
-    if (!(prefix < a) || !(a > prefix) || !(prefix <= a) || (prefix >= a)) {
-      return 39;
-    }
+    CHECK(prefix.try_emplace(1).second);
+    CHECK(prefix < a);
+    CHECK(a > prefix);
+    CHECK(prefix <= a);
+    CHECK(!(prefix >= a));
 
     const metl::flat_set<int, 4> empty_a;
     const metl::flat_set<int, 8> empty_b;
-    if (!(empty_a == empty_b) || !(empty_a < a) || (a < empty_a)) {
-      return 40;
-    }
+    CHECK(empty_a == empty_b);
+    CHECK(empty_a < a);
+    CHECK(!(a < empty_a));
   }
 
   // Move assignment only move-constructs elements, so it is noexcept whenever
@@ -390,17 +377,17 @@ int main() {
   // constructor and flat_map's move assignment are.
   {
     using set_t = metl::flat_set<throwing_assign, 4>;
-    if (!std::is_nothrow_move_assignable_v<set_t> || !std::is_nothrow_move_constructible_v<set_t>) {
-      return 44;
-    }
+    CHECK(std::is_nothrow_move_assignable_v<set_t>);
+    CHECK(std::is_nothrow_move_constructible_v<set_t>);
     set_t from;
     set_t to;
     (void)from.try_emplace(2);
     (void)from.try_emplace(1);
     (void)to.try_emplace(7);
     to = std::move(from);
-    if (to.size() != 2 || to.nth(0).value != 1 || to.nth(1).value != 2) {
-      return 45;
+    if (CHECK_EQ(to.size(), 2u)) {
+      CHECK_EQ(to.nth(0).value, 1);
+      CHECK_EQ(to.nth(1).value, 2);
     }
   }
 
@@ -409,19 +396,16 @@ int main() {
   {
     metl::flat_set<int, 8, by_decade> s;
     for (int k : {5, 10, 11, 12, 20}) {
-      if (!s.try_emplace(k).second) {
-        return 46;
-      }
+      CHECK(s.try_emplace(k).second);
     }
     const auto range = s.equal_range(decade{1});
-    if (range.second - range.first != 3 || *range.first != 10 || *range.second != 20) {
-      return 47;
+    if (CHECK_EQ(range.second - range.first, 3) && CHECK(range.second != s.end())) {
+      CHECK_EQ(*range.first, 10);
+      CHECK_EQ(*range.second, 20);
     }
     const auto& cs = s;
     const auto crange = cs.equal_range(decade{1});
-    if (crange.second - crange.first != 3) {
-      return 48;
-    }
+    CHECK_EQ(crange.second - crange.first, 3);
   }
 
   // Every lookup of a key above every key misses without reading the slot
@@ -432,30 +416,27 @@ int main() {
     using stale_set = metl::flat_set<live_key, 4, live_less>;
     stale_set s;
     for (int k : {1, 3, 5}) {
-      if (!s.try_emplace(live_key(k)).second) {
-        return 49;
-      }
+      CHECK(s.try_emplace(live_key(k)).second);
     }
-    if (!s.erase(live_key(5)) || s.size() != 2) {
-      return 50;
-    }
+    CHECK(s.erase(live_key(5)));
+    CHECK_EQ(s.size(), 2u);
     g_dead_reads = 0;
     const stale_set& cs = s;
     const live_key five(5);
-    if (s.contains(five) || s.contains(5L) || s.find(five) != s.end() || cs.find(five) != cs.end() ||
-        s.find(5L) != s.end() || cs.find(5L) != cs.end()) {
-      return 51;
-    }
-    if (s.erase(5L) || s.erase(five) || s.size() != 2) {
-      return 52;
-    }
-    if (g_dead_reads != 0) {
-      return 53;
-    }
+    CHECK(!s.contains(five));
+    CHECK(!s.contains(5L));
+    CHECK(s.find(five) == s.end());
+    CHECK(cs.find(five) == cs.end());
+    CHECK(s.find(5L) == s.end());
+    CHECK(cs.find(5L) == cs.end());
+    CHECK(!s.erase(5L));
+    CHECK(!s.erase(five));
+    CHECK_EQ(s.size(), 2u);
+    CHECK_EQ(g_dead_reads, 0);
     // Present-key checks on insert: the key is absent, so it goes in.
-    if (!s.try_emplace(live_key(5)).second || s.size() != 3 || g_dead_reads != 0) {
-      return 54;
-    }
+    CHECK(s.try_emplace(live_key(5)).second);
+    CHECK_EQ(s.size(), 3u);
+    CHECK_EQ(g_dead_reads, 0);
   }
 
   // Erase from the middle with an element whose move may throw: the later
@@ -463,22 +444,18 @@ int main() {
   {
     metl::flat_set<live_throwing_move, 4> s;
     for (int k = 1; k <= 4; ++k) {
-      if (!s.try_emplace(live_throwing_move(k)).second) {
-        return 55;
-      }
+      CHECK(s.try_emplace(live_throwing_move(k)).second);
     }
     const live_throwing_move two(2);
-    if (live_throwing_move::live != 5 || !s.erase(two)) {
-      return 56;
-    }
-    if (s.size() != 3u || live_throwing_move::live != 4 || s.begin()[1].value != 3 ||
-        s.begin()[2].value != 4) {
-      return 58;
+    CHECK_EQ(live_throwing_move::live, 5);
+    CHECK(s.erase(two));
+    CHECK_EQ(live_throwing_move::live, 4);
+    if (CHECK_EQ(s.size(), 3u)) {
+      CHECK_EQ(s.begin()[1].value, 3);
+      CHECK_EQ(s.begin()[2].value, 4);
     }
   }
-  if (live_throwing_move::live != 0) {
-    return 57;
-  }
+  CHECK_EQ(live_throwing_move::live, 0);
 
   // Over-aligned keys start on their alignment after an insert shifts them.
   {
@@ -486,16 +463,12 @@ int main() {
     static metl::flat_set<over_aligned, 4> s;
     const int keys[] = {3, 1, 2};
     for (int k : keys) {
-      if (!s.try_emplace(over_aligned{k, {}}).second) {
-        return 59;
-      }
+      CHECK(s.try_emplace(over_aligned{k, {}}).second);
     }
     for (const over_aligned& e : s) {
-      if (!on_64(&e)) {
-        return 60;
-      }
+      CHECK(on_64(&e));
     }
   }
 
-  return 0;
+  return metl_test::exit_code();
 }

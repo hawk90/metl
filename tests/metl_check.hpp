@@ -53,6 +53,9 @@ inline void print_value(std::FILE* out, const T& value) {
     std::fprintf(out, "%s", value ? "true" : "false");
   } else if constexpr (std::is_same<T, char>::value) {
     std::fprintf(out, "'%c'", value);
+  } else if constexpr (std::is_enum<T>::value) {
+    // As a number, also where the underlying type is char or bool.
+    print_value(out, +static_cast<std::underlying_type_t<T>>(value));
   } else if constexpr (std::is_integral<T>::value && std::is_signed<T>::value) {
     std::fprintf(out, "%lld", static_cast<long long>(value));
   } else if constexpr (std::is_integral<T>::value) {
@@ -76,7 +79,8 @@ inline void print_value(std::FILE* out, const T& value) {
 // Checks are deliberately non-fatal — they record and let the test run on —
 // so a plain CHECK(p != nullptr) does not stop the next line from
 // dereferencing p. Where the follow-up would be undefined behaviour rather
-// than another failure line, guard it with the returned value.
+// than another failure line, guard it with the returned value. CHECK_EQ returns
+// the same, for `if (CHECK_EQ(v.size(), 2u)) { CHECK_EQ(v[1], 7); }`.
 inline bool check(bool condition, const char* expr, const char* file, int line) {
   if (!condition) {
     std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", file, line, expr);
@@ -86,7 +90,7 @@ inline bool check(bool condition, const char* expr, const char* file, int line) 
 }
 
 template <typename A, typename B>
-inline void check_eq(
+inline bool check_eq(
     const A& lhs, const B& rhs, const char* lhs_expr, const char* rhs_expr, const char* file, int line) {
   if (!(lhs == rhs)) {
     std::fprintf(stderr, "%s:%d: CHECK_EQ failed: %s == %s (left = ", file, line, lhs_expr, rhs_expr);
@@ -95,7 +99,9 @@ inline void check_eq(
     print_value(stderr, rhs);
     std::fprintf(stderr, ")\n");
     ++failure_count();
+    return false;
   }
+  return true;
 }
 
 // For the pointer-returning lookups (handle_pool::get, static_unordered_map::
