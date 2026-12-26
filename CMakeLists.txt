@@ -129,7 +129,7 @@ if(METL_BUILD_TESTS)
     # report describes code the compiler produced rather than code that was
     # written, and a branch that was inlined away reads as covered.
     #
-    # Each test binary writes its profile under its own name: tools/coverage.py
+    # Each test binary writes its profile under its own name: tools/host/coverage.py
     # reads every binary with only its own profile, because the test programs
     # share function names that a merged profile cannot tell apart.
     if(METL_ENABLE_COVERAGE)
@@ -526,7 +526,7 @@ endif()
 # Off by default: they are slow, they are noisy on shared machines, and they are
 # not a correctness signal. The `bench-smoke` CI job turns them on, runs them
 # with --quick so they cannot rot, and enforces per-benchmark instruction-count
-# budgets under cachegrind (tools/check_instructions.py).
+# budgets under cachegrind (tools/target/check_instructions.py).
 if(METL_BUILD_BENCHMARKS)
   if(CMAKE_CROSSCOMPILING)
     message(WARNING "METL_BUILD_BENCHMARKS is ON but this is a cross build; benchmarks are host-only and are skipped.")

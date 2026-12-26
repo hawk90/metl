@@ -18,7 +18,7 @@
 // to make the spread part of the output.
 //
 // `--fixed N` replaces the auto-tuning with an exact iteration count, so that
-// instructions can be counted instead of time. See tools/check_instructions.py
+// instructions can be counted instead of time. See tools/target/check_instructions.py
 // for the ratchet built on top of it.
 
 #include <algorithm>
@@ -235,7 +235,7 @@ void run_scenario(const char* name, const config& cfg, Scenario&& scenario) {
   using clock = std::chrono::steady_clock;
 
   if (cfg.list_only) {
-    // The marker is load-bearing: tools/check_instructions.py skips these, and
+    // The marker is load-bearing: tools/target/check_instructions.py skips these, and
     // it has to learn that from the binary rather than from a list of its own.
     std::printf("%s\t[scenario]\n", name);
     return;
@@ -278,7 +278,7 @@ void run_scenario(const char* name, const config& cfg, Scenario&& scenario) {
 /// Prints a suite's title and column header.
 ///
 /// Silent in every non-timing mode. `--list` output is parsed by
-/// tools/check_instructions.py, and under `--fixed` a printf is instructions the
+/// tools/target/check_instructions.py, and under `--fixed` a printf is instructions the
 /// baseline process does not execute -- decoration that would land in the
 /// measurement.
 inline void header(const config& cfg, const char* suite) {

@@ -15,6 +15,6 @@ list:
   the type `internal`, with one bullet saying why. It is dropped at release.
 
 A branch that changes code under `include/` must add one. Lines that are only
-comments do not count. `tools/check_changelog.py` checks this in CI and in
-`tools/pre_push.py`. At release, `tools/check_changelog.py --assemble X.Y.Z`
+comments do not count. `tools/repo/check_changelog.py` checks this in CI and in
+`tools/pre_push.py`. At release, `tools/repo/check_changelog.py --assemble X.Y.Z`
 moves the fragments into `CHANGELOG.md` and deletes them.

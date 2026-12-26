@@ -24,7 +24,7 @@ concurrency:
 permissions:
   contents: read
 
-# bash -eo pipefail for every run step (tools/check_ci_gate.py G6).
+# bash -eo pipefail for every run step (tools/repo/check_ci_gate.py G6).
 defaults:
   run:
     shell: bash
@@ -35,7 +35,7 @@ jobs:
   # budgets, QEMU on four Cortex-M cores, Zephyr, ESP-IDF. So a tag releases
   # only a commit that is on main and whose `main-gate` (main.yml: every ci.yml
   # job passed on this exact tree, plus this commit's own measurements) and
-  # CodeQL analysis (`analyze / c-cpp`) passed; tools/release_gate.py has the
+  # CodeQL analysis (`analyze / c-cpp`) passed; tools/repo/release_gate.py has the
   # rules. Tagging a branch commit, or a main commit that failed, stops here,
   # before `verify` spends the runners. If main.yml is still running, wait.
   gate:
@@ -48,7 +48,7 @@ jobs:
       # Required to read the tagged commit's `main-gate` and CodeQL results.
       checks: read
       # Required to see whether the workflows that produce them are still
-      # running on that commit; see tools/release_gate.py.
+      # running on that commit; see tools/repo/release_gate.py.
       actions: read
       # Required to read CodeQL's open alerts on that commit: the analysis job
       # succeeds whatever it finds.
@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          tools/release_gate.py --repo "${GITHUB_REPOSITORY}"
+          tools/repo/release_gate.py --repo "${GITHUB_REPOSITORY}"
           --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}"
 
   # ci.yml in full, on the tagged commit, now. `main-gate` may rest on the pull
@@ -134,14 +134,14 @@ jobs:
       # hand right after the previous pre-release, and emptied in a release
       # commit; this is where a forgotten one stops the release.
       - name: Check the ABI pre-release prefix against the tag
-        run: python3 tools/check_abi_tag.py --release-tag "${GITHUB_REF_NAME}"
+        run: python3 tools/host/check_abi_tag.py --release-tag "${GITHUB_REF_NAME}"
 
       # The measurements main.yml made of this commit (#405): code, const, RAM
       # and TLS per Cortex-M target, every section, and the stack figures. CI
       # keeps them as artifacts for 90 days; a release asset keeps them for as
       # long as the release exists, so a later release can be compared with
       # this one. The run is main.yml's push run for this commit -- the one
-      # whose `main-gate` tools/release_gate.py has just verified. No record, no
+      # whose `main-gate` tools/repo/release_gate.py has just verified. No record, no
       # release: a gap here would be found only when someone needed it.
       - name: Fetch main's measurement records for this commit
         env:
@@ -158,7 +158,7 @@ jobs:
             --pattern 'measurements-*' --dir measurements
           shopt -s nullglob
           records=(measurements/*/*.json)
-          tools/check_size.py --merge-records "metl-${version}-measurements.json" \
+          tools/target/check_size.py --merge-records "metl-${version}-measurements.json" \
             --expect-commit "${GITHUB_SHA}" "${records[@]}"
 
       # The new record against the previous release's (#409), in the release
@@ -178,7 +178,7 @@ jobs:
           if grep -qxF "${asset}" <<< "${assets}"; then
             gh release download "${previous}" --repo "${GITHUB_REPOSITORY}" --pattern "${asset}" \
               --dir previous-release
-            tools/check_size.py --compare "previous-release/${asset}" \
+            tools/target/check_size.py --compare "previous-release/${asset}" \
               "metl-${version}-measurements.json" >> "metl-${version}-measurements.md"
           else
             echo "${previous} has no measurement record to compare against." \
@@ -196,22 +196,22 @@ jobs:
 
       - name: Generate the single-header amalgamation
         run: |
-          python3 tools/amalgamate.py \
+          python3 tools/host/amalgamate.py \
             -o "metl-${version}-single.hpp" \
             --version "${version}" \
             --date "$(git log -1 --format=%cs)"
 
       - name: Verify the amalgamation runs the whole test suite
-        run: tools/check_amalgamation.py --header "metl-${version}-single.hpp"
+        run: tools/host/check_amalgamation.py --header "metl-${version}-single.hpp"
 
-      # The notes come from CHANGELOG.md, which `tools/check_changelog.py
+      # The notes come from CHANGELOG.md, which `tools/repo/check_changelog.py
       # --assemble` writes from changelog.d/ in the release commit. A fragment
       # still there would be a change released without a note.
       - name: Every changelog fragment is assembled
         run: |
           left="$(find changelog.d -name '*.md' ! -name README.md)"
           if [[ -n "${left}" ]]; then
-            printf '::error::changelog.d/ still holds fragments; run tools/check_changelog.py --assemble %s first:\n%s\n' \
+            printf '::error::changelog.d/ still holds fragments; run tools/repo/check_changelog.py --assemble %s first:\n%s\n' \
               "${version}" "${left}"
             exit 1
           fi

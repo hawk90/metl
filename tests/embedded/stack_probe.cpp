@@ -94,7 +94,7 @@ void sink(u32 value) noexcept {
 /// either ever takes a copy of the storage, it is this frame that grows.
 __attribute__((noinline)) void churn_map() noexcept {
 #if defined(METL_STACK_PROBE_CANARY)
-  // The runtime gate's negative control (tools/check_qemu_probes.py): the
+  // The runtime gate's negative control (tools/target/check_qemu_probes.py): the
   // defect this file exists for, a local array of elements, at 1 KiB. The
   // canary build's mark must reach at least the array's size and exceed the
   // no-LTO budget, or the gate could not reject it.

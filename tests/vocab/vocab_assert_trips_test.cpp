@@ -4,7 +4,7 @@
 // Each check is a precondition a caller can break: dereferencing an empty
 // optional, indexing past the end of a span. A check that no test trips can be
 // deleted or inverted with every test still passing;
-// tools/check_assert_trips.py counts these trips against every METL_ASSERT in
+// tools/host/check_assert_trips.py counts these trips against every METL_ASSERT in
 // include/metl.
 //
 // Every overload is tripped on its own: the const, rvalue and lvalue

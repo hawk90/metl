@@ -185,7 +185,7 @@ int main() {
   // cost is that it is not SFINAE-detectable, so the negative case cannot be
   // proved from inside a running test. tests/compile_fail/
   // forward_iterator_required.cpp and forward_iterator_required_insert.cpp
-  // prove it, run by tools/check_compile_fail.py.
+  // prove it, run by tools/host/check_compile_fail.py.
 
   // ---------------------------------------------------------------------
   // No leaks or double-destroys along the failing paths.

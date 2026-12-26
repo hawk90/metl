@@ -10,7 +10,7 @@
 //
 //   metl-assert-trip <file>:<line>
 //
-// which tools/check_assert_trips.py reads from ctest's output and compares
+// which tools/host/check_assert_trips.py reads from ctest's output and compares
 // with every METL_ASSERT in include/metl.
 //
 // The longjmp leaves the callable's frames without running their destructors,

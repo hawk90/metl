@@ -43,7 +43,7 @@ Every issue carries exactly one label, which says what kind of work it is:
 
 The milestone says which release it is for. An issue that will not be done, or
 repeats another, is closed with that reason instead of a label.
-`tools/release_gate.py` warns about an issue in the release's milestone that
+`tools/repo/release_gate.py` warns about an issue in the release's milestone that
 does not have exactly one label.
 
 ## Design principles
@@ -73,7 +73,12 @@ metl/
 │   └── embedded/       # freestanding probes + the QEMU runner shim
 ├── bench/              # micro-benchmarks (dependency-free harness)
 ├── fuzz/               # libFuzzer harnesses + seed corpus
-├── tools/              # CI gate scripts (check_*.py), QEMU runner, amalgamation
+├── tools/              # pre_push.py, the local run of the checks below
+│   ├── source/         # checks that only read the source and the docs
+│   ├── host/           # checks that build on the host; mutants/, coverage, amalgamation
+│   ├── target/         # ARM: size, stack, invariants, the QEMU runner
+│   ├── repo/           # CI, commits, the changelog and releases
+│   └── common/         # what several scripts share
 ├── test_package/
 ├── examples/
 ├── samples/
@@ -124,8 +129,8 @@ and `zizmor` on the workflows and shell scripts. A rule that is off says why in
 Run `clang-tidy` over changed translation units. The project ships a
 `.clang-tidy` configuration; please address new diagnostics introduced by
 your change rather than disabling them globally. CI compares the findings with
-a **baseline of accepted findings** (`tools/clang_tidy_baseline.txt`, checked by
-`tools/clang_tidy_report.py --baseline`): a finding it does not list fails, and
+a **baseline of accepted findings** (`tools/host/clang_tidy_baseline.txt`, checked by
+`tools/host/clang_tidy_report.py --baseline`): a finding it does not list fails, and
 so does an entry whose finding is gone, so a change that fixes a finding
 deletes or lowers its entry in the same change. The failure prints the exact
 line to write, because CI's clang-tidy is usually not the local one. Patterns that have tripped it: a forwarding reference
@@ -142,23 +147,23 @@ untracked file first. What it runs, and what stays on CI and why, is listed at
 the top of that script. A few minutes cold, less once its `build-prepush.noindex/`
 directories are warm; `--quick` stops after the source gates. A branch that
 changes `include/` also builds and runs the last release's tests and examples
-against its headers (`tools/check_source_compat.py`), about two minutes more.
+against its headers (`tools/host/check_source_compat.py`), about two minutes more.
 That step finds the release by its `vX.Y.Z` tag and fails without one, so keep
 tags fetched (`git fetch --tags`). `git push --no-verify` skips the hook; CI
 still runs everything.
 
 The hook's Python tools use only the standard library, except one:
-`tools/check_antipatterns.py` reads YAML, so it needs PyYAML
+`tools/source/check_antipatterns.py` reads YAML, so it needs PyYAML
 (`python3 -m pip install pyyaml`, or your system's `python3-yaml` package).
 
 ## Anti-patterns
 
-[`tools/antipatterns.yaml`](tools/antipatterns.yaml) lists the patterns that
+[`tools/source/antipatterns.yaml`](tools/source/antipatterns.yaml) lists the patterns that
 caused METL bugs: the symptom, the cause, the fix, and the issue that found
 each one. Read it before you change storage layout, zero-capacity paths or
 compiler hints. When a bug's cause is a pattern that could be written again,
 add an entry in the same PR. Give it a `check` regex if the text shows it, or
-a `caught_by` naming the CI job or test that does. `tools/check_antipatterns.py`
+a `caught_by` naming the CI job or test that does. `tools/source/check_antipatterns.py`
 runs every check at each push.
 
 ## Gates
@@ -169,14 +174,14 @@ others your change touches:
 
 | Script | Holds | Typical trigger |
 |---|---|---|
-| `tools/check_api_contract.py` | `try_*` naming / `[[nodiscard]]` rules | a new function returning `bool` (a query goes in its `BOOL_ALLOWLIST` with a reason) |
-| `tools/check_progress_guarantee.py` | every public header states its progress guarantee | a new public header |
-| `tools/check_conformance.py` | every public header is in the conformance registry (`tests/conformance/`), or says why no property applies | a new public header; a new type that holds user objects gets an adapter |
-| `tools/check_erase_if_registered.py` | a type with an `erase_if` passes it on to the shared properties in `tests/conformance/` | a new `erase_if`; its adapter needs one too |
-| `tools/check_compile_fail.py` | every user-facing `static_assert` is pinned by a case in `tests/compile_fail/` | a new `static_assert` outside `detail::` |
-| `tools/check_docs.py` | `metl::` names, links and examples are real, and the README states no test count | docs edits; write the rule ("every test except the deny-list"), never a figure |
-| `tools/check_mutants.py --build-dir <dir>` | the test suite still kills planted bugs | changing a function the mutants anchor on (e.g. a signature); a new mutant is a new file, `tools/mutants/<name>.py` |
-| `tools/check_ci_gate.py` | `ci-gate` fans in every CI job, and `main-gate` every `main.yml` job | a new CI job |
+| `tools/source/check_api_contract.py` | `try_*` naming / `[[nodiscard]]` rules | a new function returning `bool` (a query goes in its `BOOL_ALLOWLIST` with a reason) |
+| `tools/source/check_progress_guarantee.py` | every public header states its progress guarantee | a new public header |
+| `tools/source/check_conformance.py` | every public header is in the conformance registry (`tests/conformance/`), or says why no property applies | a new public header; a new type that holds user objects gets an adapter |
+| `tools/source/check_erase_if_registered.py` | a type with an `erase_if` passes it on to the shared properties in `tests/conformance/` | a new `erase_if`; its adapter needs one too |
+| `tools/host/check_compile_fail.py` | every user-facing `static_assert` is pinned by a case in `tests/compile_fail/` | a new `static_assert` outside `detail::` |
+| `tools/source/check_docs.py` | `metl::` names, links and examples are real, and the README states no test count | docs edits; write the rule ("every test except the deny-list"), never a figure |
+| `tools/host/check_mutants.py --build-dir <dir>` | the test suite still kills planted bugs | changing a function the mutants anchor on (e.g. a signature); a new mutant is a new file, `tools/host/mutants/<name>.py` |
+| `tools/repo/check_ci_gate.py` | `ci-gate` fans in every CI job, and `main-gate` every `main.yml` job | a new CI job |
 
 A new header under `include/metl/detail/` must also be added to
 `include/metl/metl.hpp` (the umbrella test covers `detail/`).
@@ -205,7 +210,7 @@ ThreadSanitizer (`-DMETL_ENABLE_TSAN=ON`, configured separately).
 - Tests live under [`tests/`](tests/) and are registered by adding them to the
   `_metl_tests` list in the root `CMakeLists.txt` (or with `metl_cc_test()` when
   they need options). Tests run freestanding on QEMU too unless listed, with a
-  reason, in `tools/run_qemu_tests.py`'s deny-list.
+  reason, in `tools/target/run_qemu_tests.py`'s deny-list.
 - New tests must pass under the sanitizer configuration above.
 - **A regression test must fail first.** Run it against the unfixed headers
   (`git archive origin/main include | tar -x -C <dir>`), compiled on its own,
@@ -235,7 +240,7 @@ Before requesting review:
 - [ ] The [`docs/SCOPE.md`](docs/SCOPE.md) invariant checklist is satisfied —
       including a stated progress guarantee (wait-free bounded / lock-free /
       blocking bounded) in every public header
-      (`tools/check_progress_guarantee.py`), and a CI job for any new tier.
+      (`tools/source/check_progress_guarantee.py`), and a CI job for any new tier.
 
 ## Commit messages
 
@@ -274,7 +279,7 @@ fix(spsc_queue): correct memory order on pop
 docs(readme): document CMake integration
 ```
 
-`tools/check_commit_message.py` holds the rule. `pre-commit install` runs it as
+`tools/repo/check_commit_message.py` holds the rule. `pre-commit install` runs it as
 a commit-msg hook, and CI runs it on every **pull-request title** (`pr-title`,
 a required check): pull requests are squash-merged with the title as the commit
 subject, so the title is what lands on main. Reference issues in the footer

@@ -5,7 +5,7 @@ power of two", "bitfield T must be unsigned", "atomic_ref requires a
 trivially copyable type". For a template library those messages **are** the
 error handling: they are what a caller sees when they misuse the API, and they
 are the only thing standing between a misuse and whatever the compiler would
-otherwise say about a 40-line instantiation stack. (`tools/check_compile_fail.py`
+otherwise say about a 40-line instantiation stack. (`tools/host/check_compile_fail.py`
 counts them; run it for the current figure.)
 
 A `static_assert` whose condition is accidentally always true is invisible. It
@@ -45,7 +45,7 @@ counts errors would not notice.
     metl::thing<int, 7> bad;
     #endif
 
-`tools/check_compile_fail.py` finds every `*.cpp` here automatically; there is
+`tools/host/check_compile_fail.py` finds every `*.cpp` here automatically; there is
 no list to keep in step. It also counts every user-facing `static_assert`
 message in `include/` and ratchets the number no case pins (`MAX_UNCOVERED`;
 the comment there explains its floor). So the EXPECT-ERROR text must match a
@@ -54,4 +54,4 @@ previously uncovered message lowers `MAX_UNCOVERED` in the same change.
 
 For a contract that is a warning, such as `[[nodiscard]]`, write
 `// EXPECT-WARNING: <text>` instead; the docstring of
-`tools/check_compile_fail.py` has the details.
+`tools/host/check_compile_fail.py` has the details.

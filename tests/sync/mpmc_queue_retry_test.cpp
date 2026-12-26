@@ -19,7 +19,7 @@
 // and the claim itself, a compare-and-swap, finds the ticket taken.
 
 // Needs a lock-free compare-and-swap, which ARMv6-M lacks: on Cortex-M0 the
-// capability gate must reject it (tools/run_qemu_tests.py).
+// capability gate must reject it (tools/target/run_qemu_tests.py).
 // qemu: needs-cas
 
 namespace {

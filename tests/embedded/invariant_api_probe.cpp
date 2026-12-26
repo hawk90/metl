@@ -6,7 +6,7 @@
 // The constraints stated at the top of that file apply here for the same reasons:
 // no stdio, its own entry point, no --gc-sections, every METL object local.
 //
-// tools/check_probe_coverage.py fails when a public header is neither named here
+// tools/source/check_probe_coverage.py fails when a public header is neither named here
 // or there nor listed with a reason.
 
 #include <array>

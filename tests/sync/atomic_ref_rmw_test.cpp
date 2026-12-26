@@ -1,7 +1,7 @@
 // atomic_ref's read-modify-write operations on a 4-byte T, which every core
 // with a lock-free word CAS runs. ARMv6-M has none, so there the operations
 // must not compile (#166): on Cortex-M0 the capability gate must reject this
-// file (tools/run_qemu_tests.py).
+// file (tools/target/run_qemu_tests.py).
 // qemu: needs-cas
 
 #include "metl_check.hpp"

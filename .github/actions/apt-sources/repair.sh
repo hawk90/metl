@@ -2,7 +2,7 @@
 # Put back an Ubuntu apt source the runner image lost, so apt can install
 # anything. See action.yml for when and why.
 #
-# APT_ETC and SUDO exist for the self-test (tools/check_ci_gate.py), which
+# APT_ETC and SUDO exist for the self-test (tools/repo/check_ci_gate.py), which
 # runs this against a scratch directory on any OS.
 set -euo pipefail
 

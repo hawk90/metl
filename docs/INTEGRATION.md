@@ -66,11 +66,11 @@ against the packaged headers on every CI run.
 
 ## Single-header build
 
-`tools/amalgamate.py` flattens the stable public headers (the umbrella
+`tools/host/amalgamate.py` flattens the stable public headers (the umbrella
 `metl/metl.hpp`) into one file:
 
 ```bash
-python3 tools/amalgamate.py -o metl-single.hpp
+python3 tools/host/amalgamate.py -o metl-single.hpp
 ```
 
 ```cpp

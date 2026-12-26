@@ -5,13 +5,13 @@ name: Main
 #   * subject     -- the squash merge's subject, which the merge dialog lets the
 #                    merger edit after pr-title checked the title;
 #   * provenance  -- whether a pull request run passed ci-gate on this exact
-#                    tree (tools/check_provenance.py);
+#                    tree (tools/repo/check_provenance.py);
 #   * invariants  -- the measurement records, which name this commit and which
 #                    release.yml takes from this workflow's run;
 #   * full        -- ci.yml in full, only when provenance could not be shown.
 #                    It produces the measurement records itself, so exactly one
 #                    of `invariants` and `full` runs;
-#   * main-gate   -- the verdict tools/release_gate.py requires before a tag
+#   * main-gate   -- the verdict tools/repo/release_gate.py requires before a tag
 #                    releases this commit.
 on:
   push:
@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           subject="$(git log -1 --format=%s)"
-          tools/check_commit_message.py --title "$(sed -E 's/ \(#[0-9]+\)$//' <<< "${subject}")"
+          tools/repo/check_commit_message.py --title "$(sed -E 's/ \(#[0-9]+\)$//' <<< "${subject}")"
 
   provenance:
     name: provenance
@@ -70,13 +70,13 @@ jobs:
           fetch-depth: 2
 
       - name: The provenance check must still bite (canary)
-        run: tools/check_provenance.py --self-test
+        run: tools/repo/check_provenance.py --self-test
 
       - name: Was this tree verified on its pull request?
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/check_provenance.py --repo "${GITHUB_REPOSITORY}" --sha "${GITHUB_SHA}"
+        run: tools/repo/check_provenance.py --repo "${GITHUB_REPOSITORY}" --sha "${GITHUB_SHA}"
 
   invariants:
     needs: provenance
@@ -94,7 +94,7 @@ jobs:
       id-token: write  # ci.yml's coverage job uploads to Codecov with OIDC
 
   # `if: always()`: a skipped job reports, and a skipped check passes. The
-  # verdict is tools/check_provenance.py --gate, self-tested above.
+  # verdict is tools/repo/check_provenance.py --gate, self-tested above.
   main-gate:
     name: main-gate
     needs: [subject, provenance, invariants, full]
@@ -108,4 +108,4 @@ jobs:
       - name: This commit is verified and measured
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: tools/check_provenance.py --gate
+        run: tools/repo/check_provenance.py --gate

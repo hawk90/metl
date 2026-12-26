@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Fail on a type-layout change in a minor or patch release (#539).
+
+tests/embedded/layout_probe.cpp holds one row per public type: sizeof, alignof, and
+the offsets of the members a user names. The invariants job compiles it for each
+Cortex-M, so the rows match the headers. This compares them with the previous
+release's rows. A changed or removed row fails unless ALLOWED_CHANGES lists it for
+that release with a reason. A new major version may change any row.
+
+The rows only cover the type arguments they name, not every instantiation.
+
+Usage:
+    tools/source/check_layout.py
+    tools/source/check_layout.py --self-test
+"""
+
+import argparse
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "common"))
+from common import coverage_problems, names_header, outdated_releases, public_headers, release_before, strip_comments
+from header_facts import FUNCTIONS, SUPPORT
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+PROBE = "tests/embedded/layout_probe.cpp"
+# Where the major version is written: the METL_VERSION_MAJOR macro since 2.0,
+# config.hpp's constant at a 1.x tag.
+VERSION_FILES = ("include/metl/detail/abi.hpp", "include/metl/config.hpp")
+
+# {previous release tag: {row key: "why it may change (#issue)"}}
+ALLOWED_CHANGES: dict[str, dict[str, str]] = {}
+
+# A name that proves the header's type is recorded, where it is not the stem.
+NAME_IN_HEADER = {
+    "crc8.hpp": "crc8_params",
+    "crc16.hpp": "crc16_params",
+    "crc32.hpp": "crc32_params",
+    "lock.hpp": "guarded",
+    "mmio.hpp": "mmio_ptr",
+    "parse.hpp": "parsed",
+    "scope_exit.hpp": "make_scope_exit",
+}
+
+# A row may wrap over several lines, as clang-format leaves a long one (#614).
+ROW = re.compile(r"^[^\S\n]*(LAYOUT|OFFSET)\(\s*(\d+)\s*,\s*([^,]+?)\s*,\s*(.+?)\s*\);", re.M | re.S)
+# Every use of the macros, parsed or not, so a row the pattern misses fails
+# instead of dropping out of the comparison.
+CALL = re.compile(r"^[^\S\n]*(?:LAYOUT|OFFSET)\(", re.M)
+
+def rows(text: str) -> dict[str, str]:
+    """{key: value}. A LAYOUT's key is its type; an OFFSET's is its type and member.
+    Raises ValueError for a row it cannot read: a dropped row is a gap."""
+    code = strip_comments(text)
+    found = {}
+    matches = ROW.findall(code)
+    for kind, first, second, third in matches:
+        third = " ".join(third.split())
+        if kind == "LAYOUT":
+            found[third] = f"size {first}, alignment {second}"
+        else:
+            found[f"{third}::{second.strip()}"] = f"offset {first}"
+    calls = len(CALL.findall(code))
+    if calls != len(matches):
+        raise ValueError(f"{calls} LAYOUT/OFFSET rows, but {len(matches)} could be read")
+    return found
+
+
+def major_of(config_text: str) -> int:
+    # The macro since 2.0; a release tag before it has only the constant.
+    match = (re.search(r"^#define METL_VERSION_MAJOR (\d+)$", config_text, re.M)
+             or re.search(r"version_major = (\d+);", config_text))
+    if match is None:
+        raise ValueError("no METL_VERSION_MAJOR or version_major in the version header")
+    return int(match.group(1))
+
+
+def compare(old: dict[str, str], new: dict[str, str], allowed: dict[str, str]) -> list[str]:
+    errors = []
+    touched = set()
+    for key, value in old.items():
+        current = new.get(key)
+        if current == value:
+            continue
+        touched.add(key)
+        if key not in allowed:
+            what = "removed" if current is None else f"now {current}"
+            errors.append(f"{key}: was {value}, {what}. List it in ALLOWED_CHANGES with a reason, or undo it")
+    for key in sorted(set(allowed) - touched):
+        errors.append(f"{key}: in ALLOWED_CHANGES, but its layout did not change")
+    return errors
+
+
+def coverage(headers: list[str], text: str, names: dict[str, str], not_recorded: dict[str, str]) -> list[str]:
+    code = strip_comments(text)
+    recorded = {header for header in headers if names_header(header, code, names)}
+    return coverage_problems(headers, recorded, not_recorded,
+                             f"no row. Add one to {PROBE}, or say in tools/common/header_facts.py that it has no layout")
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+
+
+def self_test() -> int:
+    text = "LAYOUT(8, 4, metl::a<int, 2>);\nOFFSET(4, member, alias);\n"
+    failures = []
+    parsed = rows(text)
+    if parsed != {"metl::a<int, 2>": "size 8, alignment 4", "alias::member": "offset 4"}:
+        failures.append(f"rows parsed wrongly: {parsed}")
+    same = {"t": "size 8, alignment 4"}
+    cases = (
+        ("no change", same, same, {}, 0),
+        ("same size, new alignment", same, {"t": "size 8, alignment 8"}, {}, 1),
+        ("new size, same alignment", same, {"t": "size 4, alignment 4"}, {}, 1),
+        ("a removed row", same, {}, {}, 1),
+        ("a new row", same, {**same, "u": "size 1, alignment 1"}, {}, 0),
+        ("a listed change", same, {"t": "size 4, alignment 4"}, {"t": "why"}, 0),
+        ("a stale listing", same, same, {"t": "why"}, 1),
+    )
+    for name, old, new, allowed, want in cases:
+        got = len(compare(old, new, allowed))
+        if got != want:
+            failures.append(f"{name}: {got} errors, wanted {want}")
+    probe = "#include <metl/a.hpp>\n#include <metl/b.hpp>\nLAYOUT(1, 1, metl::a);\n"
+    got = coverage(["a.hpp", "b.hpp", "c.hpp"], probe, {}, {"c.hpp": "why"})
+    if len(got) != 1 or not got[0].startswith("b.hpp"):
+        failures.append(f"an included header with no row must be the one error, got {got}")
+    # #614: a wrapped row is read; a commented one is not a row; a row the
+    # pattern cannot read fails rather than dropping out.
+    wrapped = rows("LAYOUT(8, 4,\n       metl::a<int,\n              2>);\n// LAYOUT(1, 1, metl::gone);\n/* OFFSET(0, x, metl::gone); */\n")
+    if wrapped != {"metl::a<int, 2>": "size 8, alignment 4"}:
+        failures.append(f"a wrapped row must be read and a commented one ignored, got {wrapped}")
+    try:
+        rows("LAYOUT(8, metl::a);\n")
+        failures.append("a row the pattern cannot read must raise")
+    except ValueError:
+        pass
+    for name, probe in (
+        ("a line comment", "// #include <metl/a.hpp>\n// LAYOUT(1, 1, metl::a);\n"),
+        ("a block comment", "#include <metl/a.hpp>\n/* LAYOUT(1, 1, metl::a); */\n"),
+    ):
+        got = coverage(["a.hpp"], probe, {}, {})
+        if len(got) != 1:
+            failures.append(f"{name} must not count as a row, got {got}")
+    if major_of("inline constexpr int version_major = 1;") != 1:
+        failures.append("a 1.x tag's version_major parsed wrongly")
+    if major_of("#define METL_VERSION_MAJOR 2\n") != 2:
+        failures.append("version_major parsed wrongly")
+    for failure in failures:
+        print(f"self-test: {failure}", file=sys.stderr)
+    if failures:
+        return 1
+    print("check_layout self-test OK")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--self-test", action="store_true")
+    if parser.parse_args().self_test:
+        return self_test()
+
+    text = (REPO / PROBE).read_text()
+    try:
+        new = rows(text)
+    except ValueError as error:
+        print(f"error: {PROBE}: {error}", file=sys.stderr)
+        return 1
+    if not new:
+        print(f"error: no rows in {PROBE}", file=sys.stderr)
+        return 2
+    errors = coverage(public_headers(REPO), text, NAME_IN_HEADER, SUPPORT | FUNCTIONS)
+
+    errors += [f"ALLOWED_CHANGES[{old_tag!r}]: nothing compares with that release any more; remove it"
+               for old_tag in outdated_releases(ALLOWED_CHANGES, REPO)]
+
+    tag = release_before("HEAD", REPO)
+    if tag is None:
+        raise RuntimeError("no previous release tag")
+    old_file = git("show", f"{tag}:{PROBE}")
+    if old_file.returncode != 0:
+        print(f"{tag} has no {PROBE}: nothing to compare with yet")
+    else:
+        old_config = next((shown for shown in (git("show", f"{tag}:{path}") for path in VERSION_FILES)
+                           if shown.returncode == 0), None)
+        if old_config is None:
+            print(f"error: cannot read the version header at {tag}", file=sys.stderr)
+            return 2
+        if major_of((REPO / VERSION_FILES[0]).read_text()) > major_of(old_config.stdout):
+            print(f"a new major version since {tag}: layouts may change")
+        else:
+            try:
+                old = rows(old_file.stdout)
+            except ValueError as error:
+                print(f"error: {PROBE} at {tag}: {error}", file=sys.stderr)
+                return 2
+            errors += compare(old, new, ALLOWED_CHANGES.get(tag, {}))
+    for error in errors:
+        print(f"error: {error}", file=sys.stderr)
+    if errors:
+        return 1
+    print(f"Layouts OK: {len(new)} rows against {tag}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -94,7 +94,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # Alone in its set, so every job shares one cache entry of it (G12 in
-      # tools/check_ci_gate.py).
+      # tools/repo/check_ci_gate.py).
       - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
@@ -126,12 +126,12 @@ jobs:
       # with two thirds of this gate dead and nothing to say so. This covers
       # those, one representative symbol per pattern, with no toolchain.
       - name: The invariant audit must still bite (canary)
-        run: python3 tools/check_invariants.py --self-test
+        run: python3 tools/target/check_invariants.py --self-test
 
       - name: Audit the probe's symbol table
         run: |
           set -uo pipefail
-          if python3 tools/check_invariants.py \
+          if python3 tools/target/check_invariants.py \
                --nm arm-none-eabi-nm invariant_probe.elf; then
             exit 0
           fi
@@ -169,7 +169,7 @@ jobs:
           # shellcheck disable=SC2086
           arm-none-eabi-g++ $METL_LINK_FLAGS \
             -Iinclude "$METL_INVARIANT_API_PROBE_SRC" -o invariant_api_probe.elf
-          python3 tools/check_invariants.py \
+          python3 tools/target/check_invariants.py \
             --nm arm-none-eabi-nm invariant_api_probe.elf
 
       - name: Link the canary (deliberately violates the invariants)
@@ -188,7 +188,7 @@ jobs:
           # Exit 1 is "violations found". Exit 2 is a tooling error -- nm failed
           # or read no symbols -- which proves nothing about the rules.
           status=0
-          python3 tools/check_invariants.py \
+          python3 tools/target/check_invariants.py \
             --nm arm-none-eabi-nm invariant_canary.elf || status=$?
           if [[ "${status}" -ne 1 ]]; then
             echo "::error::the canary's audit exited ${status}, not 1 (violations found) -- the gate is not shown to bite"
@@ -205,16 +205,16 @@ jobs:
       # source and the toolchain. On a Cortex-M an unnoticed kilobyte matters
       # more than a percentage of throughput on a shared x86 runner anyway.
       #
-      # The numbers and the rule for moving them are in tools/check_size.py;
+      # The numbers and the rule for moving them are in tools/target/check_size.py;
       # check_docs.py rule D5 fails the build on any copy of a number. After a
       # toolchain bump, re-measure with --report and say so in the commit
       # message; do not pad.
       - name: Probe code-size ratchet must still bite (canary)
-        run: tools/check_size.py --self-test
+        run: tools/target/check_size.py --self-test
 
       - name: Probe code size (.text and .rodata) against its budgets
         run: |
-          tools/check_size.py \
+          tools/target/check_size.py \
             --elf invariant_probe.elf \
             --cpu ${{ matrix.cpu }} \
             --record "$METL_MEASUREMENTS" --flags "$METL_LINK_FLAGS"
@@ -239,11 +239,11 @@ jobs:
             -Iinclude -c tests/embedded/stack_probe.cpp -o stack_probe.o
 
       - name: Stack ratchet must still bite (canary)
-        run: tools/check_stack.py --self-test
+        run: tools/target/check_stack.py --self-test
 
       - name: Probe stack depth against its budget
         run: |
-          tools/check_stack.py \
+          tools/target/check_stack.py \
             --su-dir . \
             --cpu ${{ matrix.cpu }}
 
@@ -251,7 +251,7 @@ jobs:
       # static storage, which is what a .bss ratchet needs.
       - name: Probe static RAM (.bss + .data + TLS) against its budget
         run: |
-          tools/check_size.py \
+          tools/target/check_size.py \
             --ram-object stack_probe.o \
             --cpu ${{ matrix.cpu }} \
             --record "$METL_MEASUREMENTS" --flags "$METL_STACK_PROBE_FLAGS" \
@@ -265,15 +265,15 @@ jobs:
       # (#338). Instruction counts, never time: QEMU models no cycles.
       #
       # Enforcing from the first run. A missing budget fails and prints the
-      # number to write into tools/check_qemu_probes.py, so no run passes
+      # number to write into tools/target/check_qemu_probes.py, so no run passes
       # without one. The figures also go into the measurement record below.
       - name: QEMU probe grading must still bite (canary)
-        run: tools/check_qemu_probes.py --self-test
+        run: tools/target/check_qemu_probes.py --self-test
 
       - name: Runtime stack and instruction counts under QEMU
         timeout-minutes: 8
         run: |
-          tools/check_qemu_probes.py \
+          tools/target/check_qemu_probes.py \
             --cpu ${{ matrix.cpu }} \
             --machine ${{ matrix.machine }} \
             --record "$METL_MEASUREMENTS" --summary
@@ -293,7 +293,7 @@ jobs:
       # to be compared against. Artifacts expire after 90 days; the release
       # asset does not.
       - name: Measurement record in the job summary
-        run: tools/check_size.py --summary "$METL_MEASUREMENTS" >> "$GITHUB_STEP_SUMMARY"
+        run: tools/target/check_size.py --summary "$METL_MEASUREMENTS" >> "$GITHUB_STEP_SUMMARY"
 
       # The same record against the latest release's (#409), so what changed since
       # then shows in one place. A report, not a gate: the budgets above are the
@@ -313,7 +313,7 @@ jobs:
           fi
           gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" --pattern "${asset}" \
             --dir previous-release
-          tools/check_size.py --compare "previous-release/${asset}" "$METL_MEASUREMENTS" \
+          tools/target/check_size.py --compare "previous-release/${asset}" "$METL_MEASUREMENTS" \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the measurement record
