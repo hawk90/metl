@@ -114,6 +114,7 @@ import check_mutants  # noqa: E402 -- it loads the mutants from tools/mutants/
 import clang_tidy_report  # noqa: E402
 import classify_change  # noqa: E402
 import run_qemu_tests  # noqa: E402 -- which tests run on a target, and which must not build
+from common import clean_env  # noqa: E402
 # macOS does not index a directory whose name ends in .noindex. Under the plain name
 # Spotlight indexed every object file the hook wrote, while the hook ran.
 BUILD_ROOT = REPO / "build-prepush.noindex"
@@ -205,7 +206,7 @@ def untested_push():
     passes this hook and fails every CI job. pre-commit names the commit being
     pushed in PRE_COMMIT_TO_REF; pushing another branch than the one checked
     out would test the wrong tree entirely."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env = clean_env()
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True,
                           env=env).stdout.strip()
     pushed = os.environ.get("PRE_COMMIT_TO_REF", "")
@@ -412,7 +413,7 @@ def clang_tidy_delta(python):
     # disagree about the same line, and the counts are only comparable within
     # one of them.
     print(f"  clang-tidy ({tidy}) over {base[:9]} and this tree ...", end="", flush=True)
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env = clean_env()
     base_tree = BUILD_ROOT / "tidy-base"
     try:
         if base_tree.exists():
