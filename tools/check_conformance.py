@@ -40,34 +40,22 @@ import re
 import subprocess
 import sys
 
+from common import coverage_problems
+from header_facts import FUNCTIONS, SUPPORT
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 INCLUDE = REPO / "include" / "metl"
 SUITE = REPO / "tests" / "conformance"
 REGISTRY = SUITE / "conformance.hpp"
 
-# Headers that own no user object: macros, traits, value types, non-owning
-# views and references, and byte-level utilities. Each entry says why.
-EXEMPT = {
-    "assert.hpp": "assertion macros",
-    "attributes.hpp": "attribute macros",
-    "compiler.hpp": "compiler detection macros",
-    "config.hpp": "configuration macros",
-    "in_place.hpp": "empty tag types",
-    "metl.hpp": "umbrella header; its types are registered under their own headers",
-    "optimization.hpp": "hint macros",
-    "type_traits.hpp": "remove_cvref_t, and storage_for, raw storage",
-    "bit.hpp": "functions on integers",
-    "bitfield.hpp": "functions on integers",
+# Headers that own no user object: those of header_facts.py, value types,
+# non-owning views and references, and byte-level utilities. Each entry says why.
+EXEMPT = SUPPORT | FUNCTIONS | {
     "crc8.hpp": "functions on bytes",
     "crc16.hpp": "functions on bytes",
     "crc32.hpp": "functions on bytes",
-    "endian.hpp": "functions on integers",
-    "hash.hpp": "hash functions; hold no object",
-    "format.hpp": "functions writing characters to a caller's buffer",
     "parse.hpp": "functions reading characters from a caller's buffer",
     "mmio.hpp": "register accessors over addresses the caller owns",
-    "register_access.hpp": "volatile access functions and barriers",
-    "wait.hpp": "CPU hint functions",
     "span.hpp": "non-owning view",
     "function_ref.hpp": "non-owning reference to a callable",
     "delegate.hpp": "non-owning function and object pointer",
@@ -163,18 +151,11 @@ def check(headers, registry_text, test_texts, exempt, pending, header_texts=None
         if adapter not in in_registry:
             problems.append(f"{header}: adapter {adapter} is not in `registry`, so no property runs on it")
 
-    for header in headers:
-        places = [name for name, present in (("registered", header in tagged),
-                                             ("EXEMPT", header in exempt),
-                                             ("PENDING", header in pending)) if present]
-        if not places:
-            problems.append(f"{header}: not registered, EXEMPT or PENDING. Write an adapter in "
-                            f"{REGISTRY.relative_to(REPO)}, or say in EXEMPT why no property applies")
-        elif len(places) > 1:
-            problems.append(f"{header}: listed as {' and '.join(places)}; it must be exactly one "
-                            "(a registered header leaves PENDING)")
-    for name in sorted((set(exempt) | pending | set(tagged)) - set(headers)):
-        problems.append(f"{name}: listed, but no such public header")
+    problems += coverage_problems(headers, tagged, set(exempt) | pending,
+                                  f"not registered, EXEMPT or PENDING. Write an adapter in {REGISTRY.relative_to(REPO)}, "
+                                  "or say in EXEMPT why no property applies")
+    problems += [f"{name}: both EXEMPT and PENDING" for name in sorted(set(exempt) & pending)]
+    problems += [f"{name}: tagged, but no such public header" for name in sorted(set(tagged) - set(headers))]
 
     declared = set()
     for text in test_texts:

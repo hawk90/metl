@@ -10,8 +10,8 @@ human wrote one down, in the vocabulary SCOPE.md defines:
 
 Two lists carry the state, and both name their entries:
 
-  EXEMPT   headers with no public runtime operation to bound -- macros, tag
-           types, compile-time traits. Each entry says why.
+  SUPPORT  headers with no public runtime operation to bound -- macros, tag
+           types, compile-time traits (tools/header_facts.py).
   PENDING  headers that predate the gate and have not been written up yet. This
            list may only SHRINK. Adding to it is a deliberate, visible act; a
            new header cannot be grandfathered by accident, because the default
@@ -34,18 +34,7 @@ import subprocess
 import sys
 import tempfile
 
-# No public runtime operation whose execution time could be unbounded: these are
-# preprocessor macros, empty tag types, or traits evaluated by the compiler.
-EXEMPT = {
-    "assert.hpp": "assertion macros, and the handler setters, each one load and one store",
-    "attributes.hpp": "attribute macros only, no operations",
-    "compiler.hpp": "compiler/architecture detection macros, no operations",
-    "config.hpp": "configuration macros, no operations",
-    "in_place.hpp": "empty tag types, no operations",
-    "metl.hpp": "umbrella header; every operation belongs to an included header",
-    "optimization.hpp": "branch/inline hint macros, no operations",
-    "type_traits.hpp": "remove_cvref_t, and storage_for's addr(), which only returns an address",
-}
+from header_facts import SUPPORT
 
 # Headers that predate the gate. MAY ONLY SHRINK -- see the module docstring.
 PENDING = set()
@@ -144,7 +133,7 @@ def scan(include_dir, pending=None):
     violations, stale, checked = [], [], 0
     for header in headers:
         rel = header.relative_to(root).as_posix()
-        if rel in EXEMPT:
+        if rel in SUPPORT:
             continue
         text = header.read_text(encoding="utf-8")
         if rel in pending:
@@ -157,7 +146,7 @@ def scan(include_dir, pending=None):
 
     counts = {
         "headers": len(headers),
-        "exempt": len(EXEMPT),
+        "exempt": len(SUPPORT),
         "pending": len(pending),
         "checked": checked,
     }
@@ -210,10 +199,10 @@ def self_test():
             print(f"SELF-TEST FAILED [pending]: stale={stale}, wanted ['done.hpp']; "
                   f"violations={violations}, wanted none", file=sys.stderr)
             return 1
-    # PENDING may only shrink; an entry that is also EXEMPT is a contradiction.
-    overlap = PENDING & set(EXEMPT)
+    # PENDING may only shrink; an entry that is also SUPPORT is a contradiction.
+    overlap = PENDING & set(SUPPORT)
     if overlap:
-        print(f"SELF-TEST FAILED: {sorted(overlap)} is both EXEMPT and PENDING", file=sys.stderr)
+        print(f"SELF-TEST FAILED: {sorted(overlap)} is both SUPPORT and PENDING", file=sys.stderr)
         return 1
     # In CI a problem must reach the run's annotations: `::error::`, exit 1.
     with tempfile.TemporaryDirectory() as tmp:

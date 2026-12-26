@@ -20,7 +20,8 @@ import re
 import subprocess
 import sys
 
-from common import outdated_releases, public_headers, release_before, strip_comments
+from common import coverage_problems, names_header, outdated_releases, public_headers, release_before, strip_comments
+from header_facts import FUNCTIONS, SUPPORT
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PROBE = "tests/embedded/layout_probe.cpp"
@@ -40,24 +41,6 @@ NAME_IN_HEADER = {
     "mmio.hpp": "mmio_ptr",
     "parse.hpp": "parsed",
     "scope_exit.hpp": "make_scope_exit",
-}
-
-NOT_RECORDED = {
-    "assert.hpp": "functions and macros: no type with a layout",
-    "attributes.hpp": "macros only",
-    "bit.hpp": "functions only",
-    "bitfield.hpp": "static members only: no object has a layout",
-    "compiler.hpp": "macros and constants only",
-    "config.hpp": "macros and constants only",
-    "endian.hpp": "functions only",
-    "format.hpp": "functions only",
-    "hash.hpp": "stateless function objects",
-    "in_place.hpp": "empty tag types",
-    "metl.hpp": "the umbrella: it only includes the others",
-    "optimization.hpp": "macros only",
-    "register_access.hpp": "functions only",
-    "type_traits.hpp": "remove_cvref_t, and storage_for, whose size is its T's",
-    "wait.hpp": "functions only",
 }
 
 # A row may wrap over several lines, as clang-format leaves a long one (#614).
@@ -111,17 +94,9 @@ def compare(old: dict[str, str], new: dict[str, str], allowed: dict[str, str]) -
 
 def coverage(headers: list[str], text: str, names: dict[str, str], not_recorded: dict[str, str]) -> list[str]:
     code = strip_comments(text)
-    errors = []
-    for header in headers:
-        name = names.get(header, pathlib.PurePosixPath(header).stem)
-        recorded = f"<metl/{header}>" in code and re.search(rf"\bmetl::(?:coro::)?{re.escape(name)}\b", code)
-        if recorded and header in not_recorded:
-            errors.append(f"{header}: recorded, so remove it from NOT_RECORDED")
-        elif not recorded and header not in not_recorded:
-            errors.append(f"{header}: no row. Add one to {PROBE}, or list it in NOT_RECORDED with a reason")
-    for header in sorted(set(not_recorded) - set(headers)):
-        errors.append(f"{header}: in NOT_RECORDED, but there is no such public header")
-    return errors
+    recorded = {header for header in headers if names_header(header, code, names)}
+    return coverage_problems(headers, recorded, not_recorded,
+                             f"no row. Add one to {PROBE}, or say in tools/header_facts.py that it has no layout")
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
@@ -196,7 +171,7 @@ def main() -> int:
     if not new:
         print(f"error: no rows in {PROBE}", file=sys.stderr)
         return 2
-    errors = coverage(public_headers(REPO), text, NAME_IN_HEADER, NOT_RECORDED)
+    errors = coverage(public_headers(REPO), text, NAME_IN_HEADER, SUPPORT | FUNCTIONS)
 
     errors += [f"ALLOWED_CHANGES[{old_tag!r}]: nothing compares with that release any more; remove it"
                for old_tag in outdated_releases(ALLOWED_CHANGES, REPO)]

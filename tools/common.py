@@ -32,6 +32,13 @@ def public_headers(root: pathlib.Path) -> list[str]:
     )
 
 
+def names_header(header: str, code: str, names: dict[str, str]) -> bool:
+    """Whether `code`, without its comments, includes `header` and names
+    something from it: `names[header]`, or else the header's own stem."""
+    name = names.get(header, pathlib.PurePosixPath(header).stem)
+    return f"<metl/{header}>" in code and re.search(rf"\bmetl::(?:coro::)?{re.escape(name)}\b", code) is not None
+
+
 def coverage_problems(subjects, covered, excused, uncovered: str) -> list[str]:
     """What is wrong when each of `subjects` must be in exactly one of `covered`
     and `excused`, and nothing else may be excused. `uncovered` ends the message
@@ -40,7 +47,7 @@ def coverage_problems(subjects, covered, excused, uncovered: str) -> list[str]:
     return (
         [f"{name}: {uncovered}" for name in sorted(subjects - covered - excused)]
         + [f"{name}: covered, so remove its excuse" for name in sorted(subjects & covered & excused)]
-        + [f"{name}: excused, but the rule does not apply to it" for name in sorted(excused - subjects)]
+        + [f"{name}: excused, but the rule has no such header" for name in sorted(excused - subjects)]
     )
 
 
