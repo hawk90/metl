@@ -141,6 +141,36 @@ jobs:
           ctest --no-tests=error --test-dir build -j --output-on-failure
 
   # ---------------------------------------------------------------------------
+  # Formatting and ready-made linters: clang-format for the C++, ruff for the
+  # Python, actionlint, shellcheck and zizmor for the workflows and scripts.
+  # Versions and settings are in .pre-commit-config.yaml alone, so a commit hook
+  # and this job cannot disagree.
+  #
+  # It does not wait for preflight. The account runs 20 jobs at a time and the
+  # fleet queues for them, but beside preflight most of the 20 are free.
+  # ---------------------------------------------------------------------------
+  lint:
+    name: lint
+    runs-on: ubuntu-26.04
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Install pre-commit (pinned)
+        run: pipx install pre-commit==4.7.0
+
+      - name: Run each hook over the whole tree
+        run: |
+          failed=0
+          for hook in clang-format ruff-check actionlint shellcheck zizmor; do
+            pre-commit run "${hook}" --all-files --show-diff-on-failure || failed=1
+          done
+          exit "${failed}"
+
+  # ---------------------------------------------------------------------------
   # Host build & test matrix
   # ---------------------------------------------------------------------------
   host-test:
@@ -613,7 +643,8 @@ jobs:
               riscv64-linux-gnu-g++ -std=c++17 -ffreestanding -fno-exceptions -fno-rtti \
                 -Wall -Wextra -Iinclude -fsyntax-only "$METL_SMOKE_SRC"
           - name: arm-cross-clang / cortex-m4
-            apt_pkgs: clang gcc-arm-none-eabi
+            apt_pkgs: clang
+            arm_toolchain: true
             compile_cmd: |
               set -euo pipefail
               arm_flags="-mcpu=cortex-m4 -mthumb -mfloat-abi=soft"
@@ -630,7 +661,8 @@ jobs:
                 "${ISYS[@]}" -Iinclude \
                 -fsyntax-only "$METL_SMOKE_SRC"
           - name: arm-cross-clang / cortex-m0
-            apt_pkgs: clang gcc-arm-none-eabi
+            apt_pkgs: clang
+            arm_toolchain: true
             compile_cmd: |
               set -euo pipefail
               arm_flags="-mcpu=cortex-m0 -mthumb -mfloat-abi=soft"
@@ -642,8 +674,11 @@ jobs:
                 -Wall -Wextra -Werror \
                 "${ISYS[@]}" -Iinclude \
                 -c tests/embedded/isr_index_probe.cpp -o isr_index_probe.o
-              arm-none-eabi-nm -u isr_index_probe.o
-              if arm-none-eabi-nm -u isr_index_probe.o | grep -q '__atomic_'; then
+              undefined="$(arm-none-eabi-nm -u isr_index_probe.o)"
+              echo "${undefined}"
+              # Not `nm | grep -q`: grep stops at its match, nm can then die of
+              # SIGPIPE, and pipefail would read the match as "not found".
+              if grep -q '__atomic_' <<< "${undefined}"; then
                 echo "::error::the ISR-facing index operations call the atomic library on ARMv6-M (see #314)"
                 exit 1
               fi
@@ -652,7 +687,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install cross toolchain
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
+        if: matrix.arm_toolchain
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install ${{ matrix.apt_pkgs }}
         uses: ./.github/actions/apt-install
         with:
           packages: ${{ matrix.apt_pkgs }}
@@ -738,11 +782,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install the ARM, AArch64 and RISC-V toolchains
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi g++-aarch64-linux-gnu g++-riscv64-linux-gnu
-          cache-key: arm-aarch64-riscv64-gxx
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install the AArch64 and RISC-V toolchains
+        uses: ./.github/actions/apt-install
+        with:
+          packages: g++-aarch64-linux-gnu g++-riscv64-linux-gnu
+          cache-key: aarch64-riscv64-gxx
 
       - name: wait.hpp assembles, with the hints exactly where the core has them
         run: |
@@ -1006,11 +1058,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install ARM toolchain + picolibc + QEMU
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi picolibc-arm-none-eabi qemu-system-arm
-          cache-key: arm-picolibc-qemu
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install picolibc and QEMU
+        uses: ./.github/actions/apt-install
+        with:
+          packages: picolibc-arm-none-eabi qemu-system-arm
+          cache-key: picolibc-qemu
 
       - name: Link the smoke program against picolibc (semihosting)
         run: |
@@ -1040,7 +1100,7 @@ jobs:
           echo "----- qemu output -----"
           echo "${out}"
           echo "-----------------------"
-          echo "${out}" | grep -q METL_SEMIHOST_PASS
+          grep -q METL_SEMIHOST_PASS <<< "${out}"
 
   # ---------------------------------------------------------------------------
   # Cortex-M conformance — the host test suite, cross-compiled and RUN on
@@ -1092,17 +1152,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install ARM toolchain + picolibc + QEMU
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi picolibc-arm-none-eabi qemu-system-arm
-          cache-key: arm-picolibc-qemu
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install picolibc and QEMU
+        uses: ./.github/actions/apt-install
+        with:
+          packages: picolibc-arm-none-eabi qemu-system-arm
+          cache-key: picolibc-qemu
 
       - name: Confirm the machine model exists in this QEMU
         run: |
-          if ! qemu-system-arm -machine help | grep -qE '^${{ matrix.machine }}\b'; then
+          machines="$(qemu-system-arm -machine help)"
+          if ! grep -qE '^${{ matrix.machine }}\b' <<< "${machines}"; then
             echo "::error::qemu-system-arm has no machine '${{ matrix.machine }}'"
-            qemu-system-arm -machine help | head -40
+            head -40 <<< "${machines}"
             exit 1
           fi
 
@@ -1466,7 +1535,9 @@ jobs:
         run: tools/check_changelog.py --self-test
 
       - name: A code change carries a changelog fragment
-        run: tools/check_changelog.py --base "origin/${{ github.base_ref || 'main' }}"
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: tools/check_changelog.py --base "origin/${BASE_REF}"
 
       - name: The source-rules checker must still bite (canary)
         run: tools/check_source_rules.py --self-test
@@ -1496,7 +1567,9 @@ jobs:
         run: tools/check_conformance.py --self-test
 
       - name: Every public header is in the conformance registry or says why not
-        run: tools/check_conformance.py --base "origin/${{ github.base_ref || 'main' }}"
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: tools/check_conformance.py --base "origin/${BASE_REF}"
 
       - name: The docs checker must still bite (canary)
         run: tools/check_docs.py --self-test
@@ -1898,42 +1971,6 @@ jobs:
           echo "C++14 correctly refused at validate() time."
 
   # ---------------------------------------------------------------------------
-  # clang-format (strict — fails on any diff)
-  # ---------------------------------------------------------------------------
-  clang-format:
-    name: clang-format
-    runs-on: ubuntu-26.04
-    needs: preflight
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-
-      - name: Install clang-format (pinned)
-        run: pipx install clang-format==23.1.5
-
-      - name: Check formatting
-        run: |
-          find include tests examples fuzz bench \( -name '*.hpp' -o -name '*.cpp' \) \
-            | xargs clang-format --dry-run --Werror
-
-      # The pre-commit hook and the install above must be the same clang-format,
-      # or a contributor's local format differs from this job's. Renovate reads
-      # both from one source (renovate.json), but nothing else stops a hand edit
-      # -- or a datasource publishing first -- from moving only one of them.
-      - name: The pre-commit and CI clang-format pins agree
-        run: |
-          set -euo pipefail
-          ci="$(sed -n 's/.*pipx install clang-format==\([0-9][0-9.]*\).*/\1/p' .github/workflows/ci.yml | head -1)"
-          hook="$(awk '/mirrors-clang-format/{found=1} found && /rev:/{sub(/.*rev: *v?/, ""); print; exit}' .pre-commit-config.yaml)"
-          echo "ci: ${ci:-<none>}  pre-commit: ${hook:-<none>}"
-          if [ -z "${ci}" ] || [ -z "${hook}" ] || [ "${ci}" != "${hook}" ]; then
-            echo "::error::clang-format pins disagree: ci.yml has '${ci}', .pre-commit-config.yaml has '${hook}'. Move both together."
-            exit 1
-          fi
-
-  # ---------------------------------------------------------------------------
   # Fuzz smoke — build the libFuzzer harnesses (clang, ASan+UBSan+fuzzer) and
   # run each for a short bounded time against its seed corpus. A crash, leak, or
   # timeout makes libFuzzer exit non-zero and fails the job. BLOCKING and must
@@ -2297,7 +2334,7 @@ jobs:
       - name: Configure consumer against installed metl
         run: |
           cmake -B /tmp/consumer/build -S /tmp/consumer \
-            -DCMAKE_PREFIX_PATH=$PWD/_install/usr/local
+            -DCMAKE_PREFIX_PATH="$PWD/_install/usr/local"
 
       - name: Build consumer
         run: cmake --build /tmp/consumer/build -j "$(nproc)"
@@ -2582,7 +2619,8 @@ jobs:
             "$GITHUB_WORKSPACE/metl/samples/zephyr/metl_hello" \
             -- -DEXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/metl" -DCONFIG_METL_HARDENING_DEBUG=y
           # The level chosen in Kconfig reaches the application's compiler.
-          grep -E "metl_hello/src/main.cpp" build-metl/compile_commands.json | grep -q -- "-DMETL_PROJECT_HARDENING=2"
+          compiled="$(grep -E "metl_hello/src/main.cpp" build-metl/compile_commands.json)"
+          grep -q -- "-DMETL_PROJECT_HARDENING=2" <<< "${compiled}"
 
       - name: Build + run on QEMU via twister (assert sentinel)
         working-directory: zephyrproject
@@ -2701,9 +2739,9 @@ jobs:
 
       # sdkconfig.defaults chooses DEBUG; `main` gets it by requiring metl.
       - name: The Kconfig hardening level reaches the sample
-        run: >-
-          grep -E "main/main.cpp" samples/esp-idf/metl_hello/build/compile_commands.json |
-          grep -q -- "-DMETL_PROJECT_HARDENING=2"
+        run: |
+          compiled="$(grep -E "main/main.cpp" samples/esp-idf/metl_hello/build/compile_commands.json)"
+          grep -q -- "-DMETL_PROJECT_HARDENING=2" <<< "${compiled}"
 
   # ---------------------------------------------------------------------------
   # The README's minimum compilers. Every other job uses the compilers on its
@@ -2945,6 +2983,7 @@ jobs:
     needs:
       - changes
       - preflight
+      - lint
       - host-test
       - host-test-macos
       - release-werror
@@ -2969,7 +3008,6 @@ jobs:
       - clang-tidy
       - amalgamation
       - conan
-      - clang-format
       - fuzz-smoke
       - bench-smoke
       - examples

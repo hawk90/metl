@@ -63,6 +63,10 @@ about the workflow file would look wrong. This script closes that hole.
       (actions/runner-images#15501), and on 2026-12-11 that failed jobs in
       three pull requests. A job in a `container:` has its own sources, and one
       whose `runs-on` names a macOS or Windows image has no apt: both are exempt.
+  G12 gcc-arm-none-eabi is alone in its apt-install set. A set is one cache
+      entry, so each list that also named the 607 MB toolchain stored it again:
+      four sets had it, past the 10 GB limit two were missing, and every pull
+      request downloaded 2 GB until one download outlasted its limit (#896).
 
 What this file deliberately does NOT do is read the live branch protection and
 compare. Reading it needs an admin token, which CI does not have and should not
@@ -246,6 +250,9 @@ PIP_INSTALL = re.compile(r"\bpip3?\s+install\b")
 # G11: what needs Ubuntu's archive, and what makes sure the runner has it.
 APT_USE = re.compile(r"\bapt-get\b[^\n]*?\b(?:install|update)\b|uses:\s*hendrikmuhs/ccache-action@")
 APT_REPAIR = re.compile(r"uses:\s*\./(?:[\w.-]+/)?\.github/actions/(?:apt-sources|apt-install)\s*$", re.M)
+APT_INSTALL_SET = re.compile(r"uses:\s*\./(?:[\w.-]+/)?\.github/actions/apt-install\s*\n\s+with:\s*\n"
+                             r"(?:\s+(?!packages:)[\w-]+:.*\n)*\s+packages: *(.+?) *$", re.M)
+ARM_TOOLCHAIN = "gcc-arm-none-eabi"
 
 
 def _workflow_files(root):
@@ -420,6 +427,21 @@ def check(root):
                                         f"`{use.group(0).strip()}` before .github/actions/apt-sources; "
                                         f"a runner whose image lost its Ubuntu source then fails "
                                         f"(actions/runner-images#15501)"))
+
+    # G12: the ARM toolchain shares its cache entry with nothing. A list that
+    # comes from the matrix is read there.
+    for path in _workflow_files(root):
+        for job_id, body in _workflow_jobs(path.read_text()).items():
+            for use in APT_INSTALL_SET.finditer(body):
+                sets = [use.group(1)]
+                key = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", use.group(1))
+                if key:
+                    sets = re.findall(rf"^[\s-]*{key.group(1)}: *(.+?) *$", body, re.M)
+                for packages in sets:
+                    if ARM_TOOLCHAIN in packages.split() and packages.split() != [ARM_TOOLCHAIN]:
+                        problems.append(("G12", f"{WORKFLOW_DIR}/{path.name}: job `{job_id}` installs "
+                                                f"`{packages}` as one set, which caches the ARM toolchain "
+                                                f"again; install {ARM_TOOLCHAIN} in a step of its own first"))
 
     # G9 for the tools CI runs: a command list ending in a bare "-j".
     for path in sorted((root / "tools").glob("*.py")) if (root / "tools").is_dir() else ():
@@ -792,6 +814,24 @@ jobs:
             if "G11" in fired(root):
                 failures.append(f"G11 fired on {label}")
 
+    # G12: the toolchain in a longer list, written out or in the matrix; and the
+    # toolchain alone, and a list for something other than apt-install.
+    install = "      - uses: ./.github/actions/apt-install\n        with:\n          "
+    matrix = "    strategy:\n      matrix:\n        include:\n          - apt_pkgs: {}\n"
+    alone = install + "packages: gcc-arm-none-eabi\n          cache-key: a\n"
+    for label, head, steps, expected in (
+            ("a list with the toolchain", "", install + "packages: gcc-arm-none-eabi qemu\n", True),
+            ("the list after the key", "", install + "cache-key: a\n          packages: qemu gcc-arm-none-eabi\n", True),
+            ("a list in the matrix", matrix.format("clang gcc-arm-none-eabi"),
+             install + "packages: ${{ matrix.apt_pkgs }}\n", True),
+            ("the toolchain alone, then others", "", alone + install + "packages: qemu\n", False),
+            ("a matrix without it", matrix.format("clang"), alone + install + "packages: ${{ matrix.apt_pkgs }}\n", False),
+            ("a list no apt-install reads", matrix.format("clang gcc-arm-none-eabi"), alone, False)):
+        with tempfile.TemporaryDirectory() as stack:
+            root = tree(stack, extra={"other.yml": cflite + head + "    steps:\n" + steps})
+            if ("G12" in fired(root)) != expected:
+                failures.append(f"G12 {'did not fire' if expected else 'fired'} on {label}")
+
     # And the gate job simply deleted -- the whole file is about that not
     # passing quietly.
     with tempfile.TemporaryDirectory() as stack:
@@ -830,7 +870,7 @@ jobs:
         for failure in failures:
             print(f"SELF-TEST FAILED: {failure}", file=sys.stderr)
         return 1
-    print("self-test passed: G1-G11 each bite, a job id containing the gate's "
+    print("self-test passed: G1-G12 each bite, a job id containing the gate's "
           "name is not mistaken for it, a commented job header is still a job, "
           "and a clean tree is not flagged")
     return 0

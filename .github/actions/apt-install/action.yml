@@ -40,7 +40,10 @@ inputs:
     description: Space-separated apt package names
     required: true
   cache-key:
-    description: Stable cache namespace for this package set
+    description: >
+      Stable cache namespace for this package set. Each set is stored and
+      restored whole, so install a large package that several jobs need as a set
+      of its own, in a first use of this action.
     required: true
   total-timeout:
     description: >
@@ -74,7 +77,11 @@ runs:
     - name: Identify the runner image
       id: image
       shell: bash
-      run: echo "os=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "os=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
+        # A job can use this action twice. What the first use restored is in
+        # apt's own archive by now; left here, it would pass for the second's.
+        rm -rf ~/.cache/metl-apt
 
     # The key names the CONTENTS, not just the package set. A fixed key
     # (`apt-<os>-<arch>-<set>`) is a hit forever, and actions/cache never saves
@@ -264,12 +271,13 @@ runs:
         echo "If only the cross-toolchain jobs are affected, suspect the Ubuntu mirror." >&2
         exit 1
 
-    # Not on pull requests: a cache saved there is visible only to that pull
-    # request, so it would spend the repository's 10 GB on a set nothing else
-    # restores. Runs on main (push, nightly, dispatch) refresh it for everyone.
+    # Only on main: a cache saved by a pull request or a tag is visible only
+    # there, so it would spend the repository's 10 GB on a set nothing else
+    # restores: the tag of 2.0.0-rc.1 held 1.9 GB of them. Runs on main (nightly,
+    # dispatch, a push whose tree no pull request tested) refresh it for everyone.
     # Jobs that share a set race to save the same key; the losers only warn.
     - name: Save apt archives
-      if: steps.install.outputs.key != '' && github.event_name != 'pull_request'
+      if: steps.install.outputs.key != '' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/.cache/metl-apt

@@ -174,8 +174,8 @@ jobs:
             echo "### Measurements compared with ${previous}"
             echo ""
           } > "metl-${version}-measurements.md"
-          if gh release view "${previous}" --repo "${GITHUB_REPOSITORY}" --json assets \
-              --jq '.assets[].name' | grep -qxF "${asset}"; then
+          assets="$(gh release view "${previous}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
+          if grep -qxF "${asset}" <<< "${assets}"; then
             gh release download "${previous}" --repo "${GITHUB_REPOSITORY}" --pattern "${asset}" \
               --dir previous-release
             tools/check_size.py --compare "previous-release/${asset}" \
@@ -305,7 +305,9 @@ jobs:
       # repository has gone away -- which is the case the vendored-header user
       # is actually in.
       - name: Name the attestation bundle after what it attests
-        run: cp "${{ steps.attest.outputs.bundle-path }}" "metl-${version}-single.hpp.intoto.jsonl"
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "${BUNDLE}" "metl-${version}-single.hpp.intoto.jsonl"
 
       - name: Create the release
         env:

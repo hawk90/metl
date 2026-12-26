@@ -93,16 +93,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
       # picolibc and QEMU are for the runtime measurements at the end of this
       # job. The same list and cache key as qemu-conformance, so the two share
       # one cached set of packages. The probe and canary links below name
       # newlib-nano's specs explicitly, so picolibc being installed changes
       # nothing they link.
-      - name: Install ARM toolchain, picolibc and QEMU
+      - name: Install picolibc and QEMU
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi picolibc-arm-none-eabi qemu-system-arm
-          cache-key: arm-picolibc-qemu
+          packages: picolibc-arm-none-eabi qemu-system-arm
+          cache-key: picolibc-qemu
 
       - name: Link the invariant probe (newlib-nano, nosys, no crt0)
         run: |
@@ -297,8 +305,8 @@ jobs:
         run: |
           tag="$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)"
           asset="metl-${tag#v}-measurements.json"
-          if ! gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json assets \
-              --jq '.assets[].name' | grep -qxF "${asset}"; then
+          assets="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
+          if ! grep -qxF "${asset}" <<< "${assets}"; then
             printf '### Measurements compared\n\n%s has no measurement record to compare against.\n' \
               "${tag}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
