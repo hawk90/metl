@@ -36,7 +36,7 @@ import sys
 import tarfile
 import tempfile
 
-from common import outdated_releases, release_before
+from common import git, outdated_releases, release_before
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -106,10 +106,6 @@ PARSE_CASES = [
 ]
 
 
-def git(*args, cwd=REPO):
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
-
-
 def release_lookup_failures():
     """release_before() and outdated_releases() in a scratch history: v1.0.0, v1.1.0,
     v1.2.0, then an untagged commit."""
@@ -143,7 +139,7 @@ def stage(tag, root):
     archive.unlink()
     # `git archive` honours export-ignore, which would drop old tests without a
     # word; every file the tag holds must be here.
-    missing = [name for name in git("ls-tree", "-r", "--name-only", tag).splitlines()
+    missing = [name for name in git("ls-tree", "-r", "--name-only", tag, cwd=REPO).splitlines()
                if not (tree / name).exists() and not (tree / name).is_symlink()]
     if missing:
         raise SystemExit(f"::error::git archive {tag} left out {len(missing)} file(s), "

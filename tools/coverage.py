@@ -137,7 +137,9 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 BUILD_NAME = "build-coverage"
@@ -203,74 +205,113 @@ def pct(total, missed):
     return 100.0 * (total - missed) / total if total else 0.0
 
 
-def lcov_filtered(text, marker):
-    """The lcov records whose source file path contains `marker`, paths made
-    repo-relative so Codecov matches them to the tree without a path fix."""
-    out, record, keep = [], [], False
-    for line in text.splitlines():
-        if line.startswith("SF:"):
-            path = line[3:]
-            keep = marker in path
-            if keep and path.startswith(str(REPO) + os.sep):
-                line = "SF:" + os.path.relpath(path, REPO)
-        record.append(line)
-        if line == "end_of_record":
-            if keep:
-                out.extend(record)
-            record, keep = [], False
+NEVER = -1  # a branch lcov gives as `-`: its condition was never evaluated
+
+
+class Totals(NamedTuple):
+    """Line and branch counts, as Codecov counts them (FileCoverage.totals)."""
+    hits: int = 0
+    partials: int = 0
+    misses: int = 0
+    branches_hit: int = 0
+    branches: int = 0
+
+    @property
+    def lines(self):
+        return self.hits + self.partials + self.misses
+
+    @property
+    def line_pct(self):
+        return 100.0 * self.hits / self.lines if self.lines else 0.0
+
+    @property
+    def branch_pct(self):
+        return 100.0 * self.branches_hit / self.branches if self.branches else 0.0
+
+
+@dataclass
+class FileCoverage:
+    """What an lcov export says about one source file."""
+    functions: dict[str, int] = field(default_factory=dict)  # name: line
+    calls: dict[str, int] = field(default_factory=dict)      # name: count
+    lines: dict[int, int] = field(default_factory=dict)      # line: count
+    # line: {(block, branch): count, or NEVER}
+    branches: dict[int, dict[tuple[int, int], int]] = field(default_factory=dict)
+
+    def untaken(self, line):
+        """The branches of `line` that never went their way."""
+        return {key for key, taken in self.branches.get(line, {}).items() if taken <= 0}
+
+    def totals(self):
+        """A line is a partial when it ran and one of its branches never went
+        one of its ways."""
+        ran = [line for line, count in self.lines.items() if count]
+        partials = sum(1 for line in ran if self.untaken(line))
+        taken = [count for branches in self.branches.values() for count in branches.values()]
+        return Totals(len(ran) - partials, partials, len(self.lines) - len(ran),
+                      sum(1 for count in taken if count > 0), len(taken))
+
+
+def total(files):
+    """The Totals of every file in `files` together."""
+    return Totals(*map(sum, zip(*(coverage.totals() for coverage in files.values()), Totals())))
+
+
+def lcov_parsed(text, marker=""):
+    """{repo-relative path: FileCoverage} for the files of an lcov export whose
+    path contains `marker`. Every count is the highest given for its key."""
+    files, now = {}, None
+    for raw in text.splitlines():
+        kind, _, rest = raw.partition(":")
+        if kind == "SF":
+            now = files.setdefault(repo_relative(rest), FileCoverage()) if marker in rest else None
+        elif now is None:
+            continue
+        elif kind == "FN":
+            line, name = rest.split(",", 1)
+            now.functions.setdefault(name, int(line))
+        elif kind == "FNDA":
+            count, name = rest.split(",", 1)
+            now.calls[name] = max(now.calls.get(name, 0), int(count))
+        elif kind == "DA":
+            line, count = map(int, rest.split(",")[:2])
+            now.lines[line] = max(now.lines.get(line, 0), count)
+        elif kind == "BRDA":
+            line, block, branch, taken = rest.split(",")
+            branches, key = now.branches.setdefault(int(line), {}), (int(block), int(branch))
+            branches[key] = max(branches.get(key, NEVER), NEVER if taken == "-" else int(taken))
+    return files
+
+
+def lcov_text(files):
+    """`files` as lcov, with the paths repo-relative so that Codecov matches
+    them to the tree without a path fix."""
+    out = []
+    for path, coverage in sorted(files.items()):
+        functions = sorted((line, name) for name, line in coverage.functions.items())
+        called = [coverage.calls.get(name, 0) for _, name in functions]
+        branches = [(line, *key, taken) for line, keys in sorted(coverage.branches.items())
+                    for key, taken in sorted(keys.items())]
+        out += [f"SF:{path}",
+                *(f"FN:{line},{name}" for line, name in functions),
+                *(f"FNDA:{count},{name}" for count, (_, name) in zip(called, functions)),
+                f"FNF:{len(functions)}",
+                f"FNH:{sum(1 for count in called if count)}",
+                *(f"DA:{line},{count}" for line, count in sorted(coverage.lines.items())),
+                *(f"BRDA:{line},{block},{branch},{'-' if taken == NEVER else taken}"
+                  for line, block, branch, taken in branches),
+                f"BRF:{len(branches)}",
+                f"BRH:{sum(1 for *_, taken in branches if taken > 0)}",
+                f"LF:{len(coverage.lines)}",
+                f"LH:{sum(1 for count in coverage.lines.values() if count)}",
+                "end_of_record"]
     return "\n".join(out) + "\n" if out else ""
 
 
-def lcov_totals(text):
-    """Line and branch counts from lcov records, as Codecov counts them.
-
-    Returns (hits, partials, misses, branches_hit, branches_found). A line is a
-    partial when it ran and one of its branches never went one of its ways
-    (BRDA taken count 0 or '-')."""
-    hits = partials = misses = branches_hit = branches_found = 0
-    line_hits, line_has_untaken = {}, set()
-
-    def flush():
-        nonlocal hits, partials, misses
-        for line, count in line_hits.items():
-            if count == 0:
-                misses += 1
-            elif line in line_has_untaken:
-                partials += 1
-            else:
-                hits += 1
-        line_hits.clear()
-        line_has_untaken.clear()
-
-    for raw in text.splitlines():
-        if raw.startswith("DA:"):
-            fields = raw[3:].split(",")
-            line, count = int(fields[0]), int(fields[1])
-            line_hits[line] = max(line_hits.get(line, 0), count)
-        elif raw.startswith("BRDA:"):
-            line, _block, _branch, taken = raw[5:].split(",")
-            branches_found += 1
-            if taken not in ("-", "0"):
-                branches_hit += 1
-            else:
-                line_has_untaken.add(int(line))
-        elif raw == "end_of_record":
-            flush()
-    flush()
-    return hits, partials, misses, branches_hit, branches_found
-
-
-def line_counts(text):
-    """{(repo-relative file, line): execution count} from lcov records."""
-    counts, path = {}, None
-    for raw in text.splitlines():
-        if raw.startswith("SF:"):
-            path = raw[3:]
-        elif raw.startswith("DA:"):
-            fields = raw[3:].split(",")
-            key = (path, int(fields[0]))
-            counts[key] = max(counts.get(key, 0), int(fields[1]))
-    return counts
+def line_counts(files):
+    """{(file, line): execution count}."""
+    return {(path, line): count for path, coverage in files.items()
+            for line, count in coverage.lines.items()}
 
 
 def carries_code(text):
@@ -281,12 +322,12 @@ def carries_code(text):
     return bool(stripped) and not stripped.startswith(("//", "/*", "*")) and stripped not in ("{", "}", "};")
 
 
-def configuration_only_unexecuted(default_lcov, configuration_lcov, source_line):
-    """The code lines only `configuration_lcov` reports, and of those the ones
+def configuration_only_unexecuted(default, configuration, source_line):
+    """The code lines only `configuration` reports, and of those the ones
     that never ran. `source_line(path, number)` returns the line's text."""
-    default = line_counts(default_lcov)
-    only = {key: count for key, count in line_counts(configuration_lcov).items()
-            if key not in default and carries_code(source_line(*key))}
+    known = line_counts(default)
+    only = {key: count for key, count in line_counts(configuration).items()
+            if key not in known and carries_code(source_line(*key))}
     return only, sorted(key for key, count in only.items() if count == 0)
 
 
@@ -357,11 +398,25 @@ def independent_conditions(vectors, count):
     return shown
 
 
+class McdcFile(NamedTuple):
+    path: str
+    covered: int
+    conditions: int
+
+
+class McdcDecision(NamedTuple):
+    """A decision with a condition no test showed."""
+    path: str
+    line: int
+    col: int
+    uncovered: int
+    conditions: int
+
+
 def mcdc_summary(per_binary):
     """Merges mcdc_shown() of every binary. Returns (covered, count, files,
-    decisions, pooled): condition totals, [(file, covered, count)] per file,
-    [(file, line, col, uncovered, conditions)] per decision with a condition no
-    test showed, and whether every record carried its test vectors.
+    decisions, pooled): condition totals, [McdcFile], [McdcDecision], and
+    whether every record carried its test vectors.
 
     MC/DC is judged per source decision, as it is written: a template's
     decision has one record per instantiation and per binary, and the test
@@ -389,17 +444,17 @@ def mcdc_summary(per_binary):
         hit, count = per_file.get(path, (0, 0))
         per_file[path] = (hit + sum(flags), count + total)
         if not all(flags):
-            decisions.append((path, line, col, flags.count(False), total))
-    files = [(path, hit, count) for path, (hit, count) in sorted(per_file.items())]
-    return (sum(hit for _, hit, _ in files), sum(count for _, _, count in files), files,
+            decisions.append(McdcDecision(path, line, col, flags.count(False), total))
+    files = [McdcFile(path, hit, count) for path, (hit, count) in sorted(per_file.items())]
+    return (sum(file.covered for file in files), sum(file.conditions for file in files), files,
             decisions, all(vectors is not None for vectors in pooled.values()))
 
 
-def lcov_merge(texts):
-    """Merges lcov exports of the same sources from different binaries into one.
+def lcov_merge(exports):
+    """Merges lcov_parsed() of the same sources from different binaries into one.
 
     Per file, a line's count and a branch's count are the highest any binary
-    reports ('-', never evaluated, is below 0); a function's FNDA likewise.
+    reports (NEVER is below 0); a function's calls likewise.
 
     A line's branches are merged only between binaries that give that line
     the same branch keys. Where they differ, a test compiled the line with its
@@ -407,87 +462,33 @@ def lcov_merge(texts):
     with two, under the METL_HARDENING 0 that harden_floor_memory_test sets
     -- and merging by position would credit one expansion's branch to the
     other. The keys most binaries give are kept, the larger set on a tie.
-    Returns (the merged lcov, [(file, line)] whose keys differ)."""
-    parsed = []
-    for text in texts:
-        records, record = [], None
-        for raw in text.splitlines():
-            if raw.startswith("SF:"):
-                record = {"path": raw[3:], "fn": {}, "fnda": {}, "da": {}, "brda": {}}
-                records.append(record)
-            elif raw.startswith("FN:"):
-                line, name = raw[3:].split(",", 1)
-                record["fn"].setdefault(name, int(line))
-            elif raw.startswith("FNDA:"):
-                count, name = raw[5:].split(",", 1)
-                record["fnda"][name] = max(record["fnda"].get(name, 0), int(count))
-            elif raw.startswith("DA:"):
-                line, count = (int(field) for field in raw[3:].split(",")[:2])
-                record["da"][line] = max(record["da"].get(line, 0), count)
-            elif raw.startswith("BRDA:"):
-                line, block, branch, taken = raw[5:].split(",")
-                record["brda"].setdefault(int(line), {})[(int(block), int(branch))] = \
-                    -1 if taken == "-" else int(taken)
-        parsed.append(records)
-
-    shapes = {}
-    for records in parsed:
-        for record in records:
-            for line, branches in record["brda"].items():
-                key = frozenset(branches)
-                counts = shapes.setdefault((record["path"], line), {})
-                counts[key] = counts.get(key, 0) + 1
-    kept = {where: max(counts, key=lambda shape: (counts[shape], len(shape), sorted(shape)))
+    Returns (the merged files, [(file, line)] whose keys differ)."""
+    shapes = {}  # (file, line): {its branch keys: the binaries giving them}
+    for files in exports:
+        for path, coverage in files.items():
+            for line, branches in coverage.branches.items():
+                counts, keys = shapes.setdefault((path, line), {}), frozenset(branches)
+                counts[keys] = counts.get(keys, 0) + 1
+    kept = {where: max(counts, key=lambda keys: (counts[keys], len(keys), sorted(keys)))
             for where, counts in shapes.items()}
 
-    files = {}
-    for records in parsed:
-        for record in records:
-            merged = files.setdefault(record["path"], {"fn": {}, "fnda": {}, "da": {},
-                                                       "brda": {}})
-            for name, line in record["fn"].items():
-                merged["fn"].setdefault(name, line)
-            for name, count in record["fnda"].items():
-                merged["fnda"][name] = max(merged["fnda"].get(name, 0), count)
-            for line, count in record["da"].items():
-                merged["da"][line] = max(merged["da"].get(line, 0), count)
-            for line, branches in record["brda"].items():
-                if frozenset(branches) != kept[(record["path"], line)]:
-                    continue
-                for (block, branch), taken in branches.items():
-                    key = (line, block, branch)
-                    merged["brda"][key] = max(merged["brda"].get(key, -1), taken)
-    differing = sorted(where for where, counts in shapes.items() if len(counts) > 1)
-    out = []
-    for path, record in sorted(files.items()):
-        out.append(f"SF:{path}")
-        for name, line in sorted(record["fn"].items(), key=lambda item: (item[1], item[0])):
-            out.append(f"FN:{line},{name}")
-        for name, _ in sorted(record["fn"].items(), key=lambda item: (item[1], item[0])):
-            out.append(f"FNDA:{record['fnda'].get(name, 0)},{name}")
-        out.append(f"FNF:{len(record['fn'])}")
-        out.append(f"FNH:{sum(1 for name in record['fn'] if record['fnda'].get(name, 0))}")
-        for line, count in sorted(record["da"].items()):
-            out.append(f"DA:{line},{count}")
-        for (line, block, branch), taken in sorted(record["brda"].items()):
-            out.append(f"BRDA:{line},{block},{branch},{'-' if taken < 0 else taken}")
-        out.append(f"BRF:{len(record['brda'])}")
-        out.append(f"BRH:{sum(1 for taken in record['brda'].values() if taken > 0)}")
-        out.append(f"LF:{len(record['da'])}")
-        out.append(f"LH:{sum(1 for count in record['da'].values() if count)}")
-        out.append("end_of_record")
-    return ("\n".join(out) + "\n" if out else ""), differing
+    merged = {}
+    for files in exports:
+        for path, coverage in files.items():
+            into = merged.setdefault(path, FileCoverage())
+            into.functions = coverage.functions | into.functions
+            keep_highest(into.calls, coverage.calls)
+            keep_highest(into.lines, coverage.lines)
+            for line, branches in coverage.branches.items():
+                if branches.keys() == kept[(path, line)]:
+                    keep_highest(into.branches.setdefault(line, {}), branches)
+    return merged, sorted(where for where, counts in shapes.items() if len(counts) > 1)
 
 
-def lcov_per_file(text):
-    """{file: lcov_totals()} for each record of `text`."""
-    totals, record = {}, []
-    for raw in text.splitlines():
-        record.append(raw)
-        if raw == "end_of_record":
-            totals[record[0][3:]] = lcov_totals("\n".join(record))
-            record = []
-    return totals
+def keep_highest(into, counts):
+    for key, count in counts.items():
+        if key not in into or into[key] < count:
+            into[key] = count
 
 
 def print_mcdc(covered, count, files, decisions, pooled, skipped):
@@ -507,13 +508,13 @@ def print_mcdc(covered, count, files, decisions, pooled, skipped):
     for (path, line, col), why in sorted(skipped.items()):
         print(f"    {path}:{line}:{col}  {why}")
     print("  weakest files:")
-    for path, hit, total in sorted(files, key=lambda f: (f[1] / f[2], f[0]))[:10]:
+    for path, hit, total in sorted(files, key=lambda f: (f.covered / f.conditions, f.path))[:10]:
         print(f"    {pct(total, total - hit):6.2f}%  ({hit}/{total})  {path}")
     print(f"  decisions with conditions no instantiation showed independent "
           f"({len(decisions)} in all, most missing first, {min(len(decisions), MCDC_WEAKEST)} "
           f"shown):")
     for path, line, col, uncovered, total in sorted(
-            decisions, key=lambda d: (-d[3], d[0], d[1], d[2]))[:MCDC_WEAKEST]:
+            decisions, key=lambda d: (-d.uncovered, d))[:MCDC_WEAKEST]:
         print(f"    {uncovered}/{total} missing  {path}:{line}:{col}  "
               f"{read_source_line(path, line).strip()[:70]}")
     return True
@@ -578,20 +579,6 @@ def folded_first(text):
     return bool(found) and not BRANCHING.search(REF_QUALIFIER.sub(")", text[:found.start()]))
 
 
-def lcov_untaken(text):
-    """{(file, line): {(block, branch)}}: the lcov branches never taken, a
-    count of 0 or '-' (never evaluated)."""
-    untaken, path = {}, None
-    for raw in text.splitlines():
-        if raw.startswith("SF:"):
-            path = raw[3:]
-        elif raw.startswith("BRDA:"):
-            line, block, branch, taken = raw[5:].split(",")
-            if taken in ("-", "0"):
-                untaken.setdefault((path, int(line)), set()).add((int(block), int(branch)))
-    return untaken
-
-
 def line_gap(count, untaken, text):
     """'missed', 'partial' or None for one source line `text` that ran
     `count` times with the `untaken` lcov branches, less what the export alone
@@ -607,16 +594,16 @@ def line_gap(count, untaken, text):
     return "partial" if untaken else None
 
 
-def lcov_gaps(text, source_lines):
-    """{(file, line): 'missed' | 'partial'} for the lines of `text`, by
+def lcov_gaps(files, source_lines):
+    """{(file, line): 'missed' | 'partial'} for the lines of `files`, by
     line_gap(). `source_lines(path)` returns a file's lines."""
-    untaken, gaps = lcov_untaken(text), {}
-    for (path, line), count in line_counts(text).items():
+    gaps = {}
+    for path, coverage in files.items():
         lines = source_lines(path)
-        gap = line_gap(count, untaken.get((path, line), set()),
-                       lines[line - 1] if line <= len(lines) else "")
-        if gap:
-            gaps[(path, line)] = gap
+        for line, count in coverage.lines.items():
+            gap = line_gap(count, coverage.untaken(line), lines[line - 1] if line <= len(lines) else "")
+            if gap:
+                gaps[(path, line)] = gap
     return gaps
 
 
@@ -661,12 +648,12 @@ def recorded_counts(records):
     return counts
 
 
-def records_checked(lcov, records_text):
-    """Checks `records_text`, RECORDS_FILE's content, against `lcov` and
+def records_checked(files, records_text):
+    """Checks `records_text`, RECORDS_FILE's content, against `files` and
     prints the result. Returns whether every gap is recorded and every record
     still names one."""
     records, errors = parse_records(records_text)
-    gaps = lcov_gaps(lcov, source_lines)
+    gaps = lcov_gaps(files, source_lines)
     failures = [f"FAIL: {error}" for error in errors] + record_failures(gaps, records, source_lines)
     print("\n=== missed and partial lines: each is tested or recorded (#418) ===")
     print(f"  missed or partial code lines: {len(gaps)}; recorded: "
@@ -712,16 +699,16 @@ end_of_record
 def self_test():
     # a.hpp: line 1 hit, 2 missed, 3 and 4 partial (a branch never taken);
     # b.hpp: a line listed twice counts once, as hit. 5 branches, 3 taken.
-    got = lcov_totals(SELF_TEST_LCOV)
+    got = total(lcov_parsed(SELF_TEST_LCOV))
     want = (2, 2, 1, 3, 5)
     if got != want:
-        print(f"SELF-TEST FAILED: lcov_totals gave {got}, expected {want}", file=sys.stderr)
+        print(f"SELF-TEST FAILED: the totals are {got}, expected {want}", file=sys.stderr)
         return 1
     # A configuration adds lines 7-9 to a.hpp: 7 ran, 8 did not, 9 is blank.
     default = "SF:include/metl/a.hpp\nDA:1,1\nDA:2,0\nend_of_record\n"
     other = "SF:include/metl/a.hpp\nDA:1,0\nDA:7,3\nDA:8,0\nDA:9,0\nend_of_record\n"
     source = {1: "int f();", 7: "  throw_or_abort();", 8: "  std::abort();", 9: ""}
-    only, unexecuted = configuration_only_unexecuted(default, other, lambda _path, n: source.get(n, ""))
+    only, unexecuted = configuration_only_unexecuted(lcov_parsed(default), lcov_parsed(other), lambda _path, n: source.get(n, ""))
     if sorted(only) != [("include/metl/a.hpp", 7), ("include/metl/a.hpp", 8)] or \
             unexecuted != [("include/metl/a.hpp", 8)]:
         print(f"SELF-TEST FAILED: configuration-only lines {sorted(only)}, unexecuted {unexecuted}",
@@ -781,7 +768,8 @@ def self_test():
     # A third binary compiles line 6 as the first does, so their one branch
     # is kept and the second's two are not merged into it.
     three = "SF:include/metl/a.hpp\nDA:6,7\nBRDA:6,0,0,0\nend_of_record\n"
-    merged, differing = lcov_merge([one, two])
+    merged, differing = lcov_merge([lcov_parsed(one), lcov_parsed(two)])
+    merged = lcov_text(merged)
     want = ("SF:include/metl/a.hpp\nFN:1,f\nFNDA:5,f\nFNF:1\nFNH:1\nDA:2,5\nDA:4,1\n"
             "BRDA:2,0,0,2\nBRDA:2,0,1,3\nBRDA:6,0,0,1\nBRDA:6,1,1,1\nBRF:4\nBRH:4\nLF:2\nLH:2\n"
             "end_of_record\nSF:include/metl/b.hpp\nFNF:0\nFNH:0\nDA:1,0\nBRF:0\nBRH:0\nLF:1\n"
@@ -789,7 +777,7 @@ def self_test():
     if merged != want or differing != [("include/metl/a.hpp", 6)]:
         print(f"SELF-TEST FAILED: lcov_merge gave\n{merged}differing {differing}", file=sys.stderr)
         return 1
-    merged, _ = lcov_merge([one, two, three])
+    merged = lcov_text(lcov_merge([lcov_parsed(one), lcov_parsed(two), lcov_parsed(three)])[0])
     if "BRDA:6,0,0,1\nBRF:3\n" not in merged or "DA:6,7" not in merged:
         print(f"SELF-TEST FAILED: lcov_merge with three binaries gave\n{merged}", file=sys.stderr)
         return 1
@@ -838,10 +826,10 @@ def self_test():
     if got != want:
         print(f"SELF-TEST FAILED: unused_records gave {got}, expected {want}", file=sys.stderr)
         return 1
-    kept = lcov_without("SF:include/metl/a.hpp\nFN:1,f\nFN:3,g\nFNDA:1,f\nFNDA:0,g\nDA:1,1\n"
-                        "DA:4,0\nBRDA:4,0,0,-\nBRDA:1,0,0,1\nend_of_record\n", want[0][0], {"g"})
-    if kept != ("SF:include/metl/a.hpp\nFN:1,f\nFNDA:1,f\nDA:1,1\nBRDA:1,0,0,1\n"
-                "end_of_record\n"):
+    kept = lcov_without(lcov_parsed("SF:include/metl/a.hpp\nFN:1,f\nFN:3,g\nFNDA:1,f\nFNDA:0,g\nDA:1,1\n"
+                        "DA:4,0\nBRDA:4,0,0,-\nBRDA:1,0,0,1\nend_of_record\n"), want[0][0], {"g"})
+    if kept != lcov_parsed("SF:include/metl/a.hpp\nFN:1,f\nFNDA:1,f\nDA:1,1\nBRDA:1,0,0,1\n"
+                           "end_of_record\n"):
         print(f"SELF-TEST FAILED: lcov_without gave\n{kept}", file=sys.stderr)
         return 1
     if configuration_failures("fixture", only, unexecuted, lambda _path, n: source.get(n, "")) != [
@@ -850,7 +838,7 @@ def self_test():
               file=sys.stderr)
         return 1
     # A configuration that compiles nothing of its own checks nothing.
-    nothing, _ = configuration_only_unexecuted(default, default, lambda _path, n: source.get(n, ""))
+    nothing, _ = configuration_only_unexecuted(lcov_parsed(default), lcov_parsed(default), lambda _path, n: source.get(n, ""))
     if not configuration_failures("fixture", nothing, [], lambda _path, _n: ""):
         print("SELF-TEST FAILED: a configuration with no lines of its own passed", file=sys.stderr)
         return 1
@@ -858,12 +846,12 @@ def self_test():
     # Codecov matches them to the tree; a test source's record is dropped.
     exported = (f"SF:{REPO}/include/metl/a.hpp\nDA:1,1\nend_of_record\n"
                 f"SF:{REPO}/tests/a_test.cpp\nDA:1,0\nend_of_record\n")
-    if lcov_filtered(exported, "include/metl/") != "SF:include/metl/a.hpp\nDA:1,1\nend_of_record\n":
-        print(f"SELF-TEST FAILED: lcov_filtered kept {lcov_filtered(exported, 'include/metl/')!r}",
+    if lcov_parsed(exported, "include/metl/") != {"include/metl/a.hpp": FileCoverage(lines={1: 1})}:
+        print(f"SELF-TEST FAILED: lcov_parsed kept {lcov_parsed(exported, 'include/metl/')!r}",
               file=sys.stderr)
         return 1
-    if lcov_filtered(exported, "no-such-dir/"):
-        print("SELF-TEST FAILED: lcov_filtered kept a record outside the marker", file=sys.stderr)
+    if lcov_parsed(exported, "no-such-dir/"):
+        print("SELF-TEST FAILED: lcov_parsed kept a record outside the marker", file=sys.stderr)
         return 1
     # Records. Line 2 is partial and recorded; 3 missed with no record; 4 a
     # brace; 5 an assertion that failed and passed; 6 one whose trap side
@@ -917,15 +905,15 @@ def self_test():
     body = "SF:include/metl/b.hpp\nDA:1,1\nBRDA:1,0,0,0\nBRDA:1,0,1,1\nDA:2,1\nBRDA:2,0,0,0\nBRDA:2,0,1,1\nend_of_record\n"
     unchecked = "SF:include/metl/config.hpp\nDA:1,4\nend_of_record\n" + body
     checking = "SF:include/metl/config.hpp\nDA:1,0\nend_of_record\n" + body
-    kept = [line for line in without_stripped_asserts(unchecked, lambda path: sources.get(path, [])).splitlines()
-            if line.startswith("BRDA:")]
-    if kept != ["BRDA:2,0,0,0", "BRDA:2,0,1,1"]:
+    kept = without_stripped_asserts(lcov_parsed(unchecked), lambda path: sources.get(path, []))
+    if kept["include/metl/b.hpp"].branches != {2: {(0, 0): 0, (0, 1): 1}}:
         print(f"SELF-TEST FAILED: a METL_HARDENING 0 export kept {kept}", file=sys.stderr)
         return 1
+    checking = lcov_parsed(checking)
     if without_stripped_asserts(checking, lambda path: sources.get(path, [])) != checking:
         print("SELF-TEST FAILED: a checking build's METL_ASSERT branches were dropped", file=sys.stderr)
         return 1
-    gaps = lcov_gaps(measured, lambda _path: header)
+    gaps = lcov_gaps(lcov_parsed(measured), lambda _path: header)
     if gaps != {("include/metl/a.hpp", 2): "partial", ("include/metl/a.hpp", 3): "missed",
                 ("include/metl/a.hpp", 6): "partial", ("include/metl/a.hpp", 7): "missed",
                 ("include/metl/a.hpp", 8): "missed", ("include/metl/a.hpp", 11): "partial"}:
@@ -1048,22 +1036,14 @@ def unused_records(per_binary):
     return result
 
 
-def lcov_without(text, lines, names):
-    """`text` without the DA and BRDA records of `lines` and the FN and FNDA
-    records of the functions `names`. The per-record totals are left as they
-    are: lcov_merge() recomputes them."""
-    out, path = [], None
-    for raw in text.splitlines():
-        if raw.startswith("SF:"):
-            path = raw[3:]
-        elif raw.startswith(("DA:", "BRDA:")):
-            if (path, int(raw.split(":", 1)[1].split(",", 1)[0])) in lines:
-                continue
-        elif raw.startswith(("FN:", "FNDA:")):
-            if raw.split(",", 1)[1] in names:
-                continue
-        out.append(raw)
-    return "\n".join(out) + "\n" if out else ""
+def lcov_without(files, lines, names):
+    """`files` without the `lines`, their branches and the functions `names`."""
+    return {path: FileCoverage(
+        {name: line for name, line in coverage.functions.items() if name not in names},
+        {name: count for name, count in coverage.calls.items() if name not in names},
+        {line: count for line, count in coverage.lines.items() if (path, line) not in lines},
+        {line: keys for line, keys in coverage.branches.items() if (path, line) not in lines})
+        for path, coverage in files.items()}
 
 
 # The stripped METL_ASSERT, `(false ? ... : ...)`, compiled where
@@ -1073,8 +1053,8 @@ STRIPPED_ASSERT = "#define METL_ASSERT(expr) (false ?"
 ASSERT_CALL = re.compile(r"\bMETL_ASSERT\s*\(")
 
 
-def without_stripped_asserts(text, source_lines):
-    """`text` without the branches of its METL_ASSERT lines, when `text` is
+def without_stripped_asserts(files, source_lines):
+    """`files` without the branches of its METL_ASSERT lines, when `files` is
     the export of a binary built at METL_HARDENING 0. There METL_ASSERT is
     the stripped `false ? ... : ...`: one folded pair (#363) in the same
     position as a checking build's real pair, so merged with it by position
@@ -1083,34 +1063,24 @@ def without_stripped_asserts(text, source_lines):
     stripped form checks nothing, so its branches say nothing. METL_HARDEN is
     the same expansion at every level and is kept."""
     config = "include/metl/config.hpp"
-    stripped = [number for number, line in enumerate(source_lines(config), 1)
-                if line.startswith(STRIPPED_ASSERT)]
-    ran, path = False, None
-    for raw in text.splitlines():
-        if raw.startswith("SF:"):
-            path = raw[3:]
-        elif path == config and raw.startswith("DA:"):
-            line, count = raw[3:].split(",")[:2]
-            ran = ran or (int(line) in stripped and count not in ("0", "-"))
-    if not ran:
-        return text
-    out, path = [], None
-    for raw in text.splitlines():
-        if raw.startswith("SF:"):
-            path = raw[3:]
-        elif raw.startswith("BRDA:"):
-            number = int(raw[5:].split(",", 1)[0])
-            lines = source_lines(path)
-            if number <= len(lines) and ASSERT_CALL.search(lines[number - 1]):
-                continue
-        out.append(raw)
-    return "\n".join(out) + "\n"
+    ran = files.get(config, FileCoverage()).lines
+    if not any(line.startswith(STRIPPED_ASSERT) and ran.get(number)
+               for number, line in enumerate(source_lines(config), 1)):
+        return files
+
+    def checks_nothing(path, number):
+        lines = source_lines(path)
+        return number <= len(lines) and ASSERT_CALL.search(lines[number - 1])
+
+    return {path: replace(coverage, branches={line: keys for line, keys in coverage.branches.items()
+                                              if not checks_nothing(path, line)})
+            for path, coverage in files.items()}
 
 
 def export_each(build_dir, binaries, profdata, cov, mcdc):
-    """Per binary, with only its own profile: the include/metl lcov and, with
+    """Per binary, with only its own profile: the include/metl coverage and, with
     `mcdc`, mcdc_shown(), both without its unused records (unused_records).
-    Returns [(lcov, mcdc or None)], or None after saying why."""
+    Returns [(files, mcdc or None)], or None after saying why."""
     def run(command):
         done = subprocess.run(command, capture_output=True, text=True)
         # A warning such as "N functions have mismatched data" means records
@@ -1132,7 +1102,7 @@ def export_each(build_dir, binaries, profdata, cov, mcdc):
         as_lcov = run([cov, "export", "-format=lcov", str(binary), f"-instr-profile={profile}"])
         as_json = run([cov, "export", "-format=text", "-skip-expansions", str(binary),
                        f"-instr-profile={profile}"])
-        return (lcov_filtered(as_lcov, "include/metl/"),
+        return (lcov_parsed(as_lcov, "include/metl/"),
                 function_lines(as_json, profiled, "include/metl/"),
                 mcdc_shown(as_json, "include/metl/") if mcdc else None)
 
@@ -1151,17 +1121,23 @@ def export_each(build_dir, binaries, profdata, cov, mcdc):
         return None
     exports = [result for _, result in results]
     leave_out = unused_records([functions for _, functions, _ in exports])
-    return [(lcov_without(lcov, lines, names),
+    return [(lcov_without(files, lines, names),
              None if shown is None else
              {key: flags for key, flags in shown.items() if key[:2] not in lines})
-            for (lcov, _, shown), (lines, names) in zip(exports, leave_out)]
+            for (files, _, shown), (lines, names) in zip(exports, leave_out)]
+
+
+class Measured(NamedTuple):
+    """One instrumented build, after its tests ran."""
+    files: dict[str, FileCoverage]     # include/metl, every binary merged
+    differing: list[tuple[str, int]]   # the lines whose branch keys differ between binaries
+    mcdc: list[dict] | None            # mcdc_shown() per binary
+    build_output: str
 
 
 def measure(build_dir, cxx_flags, profdata, cov, mcdc=False):
     """Builds `build_dir` instrumented with `cxx_flags`, runs every test and
-    returns (the merged include/metl lcov, the lines whose branch keys differ
-    between binaries, the per-binary MC/DC or None, the build's output), or
-    None after saying why. `mcdc` adds -fcoverage-mcdc and reads its records."""
+    returns its Measured, or None after saying why. `mcdc` adds -fcoverage-mcdc and reads its records."""
     prof_dir = build_dir / "profraw"
     shutil.rmtree(build_dir, ignore_errors=True)
     prof_dir.mkdir(parents=True)
@@ -1201,8 +1177,8 @@ def measure(build_dir, cxx_flags, profdata, cov, mcdc=False):
     exported = export_each(build_dir, test_binaries(build_dir), profdata, cov, mcdc)
     if exported is None:
         return None
-    lcov, differing = lcov_merge([without_stripped_asserts(lcov, source_lines) for lcov, _ in exported])
-    return lcov, differing, [shown for _, shown in exported] if mcdc else None, built.stdout
+    files, differing = lcov_merge([without_stripped_asserts(files, source_lines) for files, _ in exported])
+    return Measured(files, differing, [shown for _, shown in exported] if mcdc else None, built.stdout)
 
 
 def print_differing(differing):
@@ -1215,7 +1191,7 @@ def print_differing(differing):
             print(f"    {path}:{line}  {read_source_line(path, line).strip()[:70]}")
 
 
-def configurations_ran(default_lcov, profdata, cov):
+def configurations_ran(default, profdata, cov):
     """Measures each of CONFIGURATIONS and checks that every line only it
     compiles ran. Returns whether all did."""
     print("\n=== configurations (#387): the lines only each one compiles must run ===")
@@ -1227,19 +1203,39 @@ def configurations_ran(default_lcov, profdata, cov):
             print(f"FAIL: the {name} configuration did not build and run")
             all_ran = False
             continue
-        lcov = measured[0]
-        print_differing(measured[1])
-        hits, partials, misses, br_hit, br_found = lcov_totals(lcov)
-        only, unexecuted = configuration_only_unexecuted(default_lcov, lcov, read_source_line)
-        lines = hits + partials + misses
-        print(f"  lines {100.0 * hits / lines if lines else 0.0:6.2f}%   branches "
-              f"{100.0 * br_hit / br_found if br_found else 0.0:6.2f}%   (for reference)")
+        print_differing(measured.differing)
+        totals = total(measured.files)
+        only, unexecuted = configuration_only_unexecuted(default, measured.files, read_source_line)
+        print(f"  lines {totals.line_pct:6.2f}%   branches {totals.branch_pct:6.2f}%   (for reference)")
         print(f"  lines only this configuration compiles: {len(only)}, "
               f"{len(only) - len(unexecuted)} of them ran")
         for failure in configuration_failures(name, only, unexecuted, read_source_line):
             print(failure)
             all_ran = False
     return all_ran
+
+
+def per_file_table(files):
+    """Report lines: each file with a branch, weakest branch coverage first."""
+    totals = {path: coverage.totals() for path, coverage in files.items()}
+    return ["=== per-file, weakest branch coverage first ===",
+            *(f"  branches {file.branch_pct:7.2f}%   lines {file.line_pct:6.2f}%   {path}"
+              for path, file in sorted(totals.items(), key=lambda item: (item[1].branch_pct, item[0]))
+              if file.branches)]
+
+
+def print_totals(files, totals, min_lines, min_branches):
+    names = [coverage.calls.get(name, 0) for coverage in files.values() for name in coverage.functions]
+    called = sum(1 for count in names if count)
+    print("\n=== include/metl totals (gated, from the lcov file Codecov receives) ===")
+    print(f"  lines     {totals.line_pct:6.2f}%  ({totals.hits} hit, {totals.partials} partial, "
+          f"{totals.misses} missed)   floor {min_lines:g}%")
+    print(f"  branches  {totals.branch_pct:6.2f}%  ({totals.branches_hit}/{totals.branches})   "
+          f"floor {min_branches:g}%")
+    print("=== for reference ===")
+    print(f"  lines     {pct(totals.lines, totals.misses):6.2f}%  (a partial line counted "
+          f"as covered, as llvm-cov counts it)")
+    print(f"  functions {pct(len(names), len(names) - called):6.2f}%  ({called}/{len(names)})")
 
 
 def main():
@@ -1262,7 +1258,7 @@ def main():
     if args.self_test:
         return self_test()
     if args.check_records is not None:
-        return 0 if records_checked(args.check_records.read_text(), RECORDS_FILE.read_text()) else 1
+        return 0 if records_checked(lcov_parsed(args.check_records.read_text()), RECORDS_FILE.read_text()) else 1
     sys.stdout.reconfigure(line_buffering=True)
 
     profdata, cov = find_tool("llvm-profdata"), find_tool("llvm-cov")
@@ -1274,55 +1270,36 @@ def main():
     measured = measure(build_dir, "", profdata, cov)
     if measured is None:
         return 1
-    lcov, differing = measured[0], measured[1]
-    per_file = lcov_per_file(lcov)
-    if not per_file:
+    files = measured.files
+    if not files:
         print("error: the lcov export has no include/metl record", file=sys.stderr)
         return 1
-    (build_dir / "metl.lcov").write_text(lcov)
+    (build_dir / "metl.lcov").write_text(lcov_text(files))
     if args.lcov is not None:
-        args.lcov.write_text(lcov)
-        print(f"lcov: {len(per_file)} include/metl file(s) written to {args.lcov}")
-    print_differing(differing)
+        args.lcov.write_text(lcov_text(files))
+        print(f"lcov: {len(files)} include/metl file(s) written to {args.lcov}")
+    print_differing(measured.differing)
+    table = "\n".join(per_file_table(files))
+    print("\n" + table)
+    (build_dir / "report.txt").write_text(table + "\n")
+    totals = total(files)
+    print_totals(files, totals, args.min_lines, args.min_branches)
 
-    table = ["=== per-file, weakest branch coverage first ==="]
-    for path, (hit, partial, miss, br_hit, br_found) in sorted(
-            ((path, totals) for path, totals in per_file.items() if totals[4]),
-            key=lambda item: (item[1][3] / item[1][4], item[0])):
-        table.append(f"  branches {100.0 * br_hit / br_found:7.2f}%   lines "
-                     f"{100.0 * hit / (hit + partial + miss):6.2f}%   {path}")
-    print("\n" + "\n".join(table))
-    (build_dir / "report.txt").write_text("\n".join(table) + "\n")
-
-    hits, partials, misses, br_hit, br_found = lcov_totals(lcov)
-    functions = [int(line[4:]) for line in lcov.splitlines() if line.startswith(("FNF:", "FNH:"))]
-    fn_found, fn_hit = sum(functions[0::2]), sum(functions[1::2])
-    lines_pct = 100.0 * hits / (hits + partials + misses) if hits + partials + misses else 0.0
-    branch_pct = 100.0 * br_hit / br_found if br_found else 0.0
-    print("\n=== include/metl totals (gated, from the lcov file Codecov receives) ===")
-    print(f"  lines     {lines_pct:6.2f}%  ({hits} hit, {partials} partial, {misses} missed)"
-          f"   floor {args.min_lines:g}%")
-    print(f"  branches  {branch_pct:6.2f}%  ({br_hit}/{br_found})   floor {args.min_branches:g}%")
-    print("=== for reference ===")
-    print(f"  lines     {pct(hits + partials + misses, misses):6.2f}%  (a partial line counted "
-          f"as covered, as llvm-cov counts it)")
-    print(f"  functions {pct(fn_found, fn_found - fn_hit):6.2f}%  ({fn_hit}/{fn_found})")
-
-    failed = not records_checked(lcov, RECORDS_FILE.read_text())
+    failed = not records_checked(files, RECORDS_FILE.read_text())
     print("\n--- MC/DC build (-fcoverage-mcdc)")
     measured = measure(args.build_root.resolve() / "build-coverage-mcdc", "", profdata, cov, mcdc=True)
     if measured is None:
         print("FAIL: the MC/DC build did not build, run and export")
         failed = True
-    elif not print_mcdc(*mcdc_summary(measured[2]), mcdc_skipped(measured[3], "include/metl/")):
+    elif not print_mcdc(*mcdc_summary(measured.mcdc), mcdc_skipped(measured.build_output, "include/metl/")):
         failed = True
-    if args.configurations and not configurations_ran(lcov, profdata, cov):
+    if args.configurations and not configurations_ran(files, profdata, cov):
         failed = True
-    if lines_pct < args.min_lines:
-        print(f"\nFAIL: line coverage {lines_pct:.2f}% is below the {args.min_lines:g}% floor")
+    if totals.line_pct < args.min_lines:
+        print(f"\nFAIL: line coverage {totals.line_pct:.2f}% is below the {args.min_lines:g}% floor")
         failed = True
-    if branch_pct < args.min_branches:
-        print(f"\nFAIL: branch coverage {branch_pct:.2f}% is below the "
+    if totals.branch_pct < args.min_branches:
+        print(f"\nFAIL: branch coverage {totals.branch_pct:.2f}% is below the "
               f"{args.min_branches:g}% floor")
         failed = True
     return 1 if failed else 0

@@ -257,139 +257,123 @@ def scannable_files(root):
     return [p for p in paths if p.suffix in SIZE_SCANNED_SUFFIXES]
 
 
-def check(repo_root="."):
-    """Return a list of (rule, message)."""
-    root = pathlib.Path(repo_root)
-    problems = []
-
+def check_docs(root):
+    """D1 and D3 for each document: the names and the examples it mentions exist."""
     headers = public_header_text(root / "include" / "metl")
     registered = registered_examples(root / "examples" / "CMakeLists.txt")
     if registered is None:
-        problems.append(("D3", "could not find set(_metl_examples ...) in "
-                               "examples/CMakeLists.txt -- has it been renamed?"))
+        yield "D3", ("could not find set(_metl_examples ...) in examples/CMakeLists.txt -- has it "
+                     "been renamed?")
         registered = set()
-
     for doc in DOCS:
         path = root / doc
         if not path.exists():
-            problems.append(("D2", f"{doc}: listed in DOCS but does not exist"))
+            yield "D2", f"{doc}: listed in DOCS but does not exist"
             continue
         text = path.read_text(encoding="utf-8")
-
-        # D1
-        for name in sorted(set(QUALIFIED.findall(text))):
-            if name in NOT_A_SYMBOL:
-                continue
+        for name in sorted(set(QUALIFIED.findall(text)) - set(NOT_A_SYMBOL)):
             if not declares(name, headers):
-                problems.append(("D1", f"{doc}: uses `metl::{name}`, which no public "
-                                       f"header defines"))
+                yield "D1", f"{doc}: uses `metl::{name}`, which no public header defines"
+        for name in sorted(set(EXAMPLE_REF.findall(text)) - registered):
+            yield "D3", (f"{doc}: points at examples/{name}.cpp, which is not in "
+                         f"set(_metl_examples) -- CI neither builds nor runs it")
+    # The other direction: an example on disk that CI does not build.
+    for source in sorted((root / "examples").glob("*.cpp")):
+        if source.stem not in registered:
+            yield "D3", (f"examples/{source.name} exists but is not in set(_metl_examples) -- it is "
+                         f"neither built nor run")
 
-        # D3
-        for name in sorted(set(EXAMPLE_REF.findall(text))):
-            if name not in registered:
-                problems.append(("D3", f"{doc}: points at examples/{name}.cpp, which is not "
-                                       f"in set(_metl_examples) -- CI neither builds nor "
-                                       f"runs it"))
 
-    # D4: the two hand-maintained fuzz target lists, and what is actually there.
+def check_fuzz_targets(root):
+    """D4: the two hand-maintained fuzz target lists, and what is actually there."""
     targets = fuzz_targets(root)
     if targets is None:
-        problems.append(("D4", "could not read both fuzz target lists -- has "
-                               "set(_metl_fuzz_targets ...) or FUZZERS=\"...\" been renamed?"))
-    else:
-        cmake_targets, buildsh_targets, on_disk = targets
-        for name in sorted(on_disk - cmake_targets):
-            problems.append(("D4", f"fuzz/{name}.cpp is not in set(_metl_fuzz_targets) -- "
-                                   f"`fuzz-smoke` does not build it"))
-        for name in sorted(on_disk - buildsh_targets):
-            problems.append(("D4", f"fuzz/{name}.cpp is not in .clusterfuzzlite/build.sh -- "
-                                   f"no ClusterFuzzLite run will ever execute it"))
-        for name in sorted(cmake_targets - on_disk):
-            problems.append(("D4", f"set(_metl_fuzz_targets) names {name}, which has no "
-                                   f"fuzz/{name}.cpp"))
-        for name in sorted(buildsh_targets - on_disk):
-            problems.append(("D4", f".clusterfuzzlite/build.sh names {name}, which has no "
-                                   f"fuzz/{name}.cpp"))
+        yield "D4", ("could not read both fuzz target lists -- has set(_metl_fuzz_targets ...) or "
+                     "FUZZERS=\"...\" been renamed?")
+        return
+    in_cmake, in_build_sh, on_disk = targets
+    for listed, where, unlisted_means in (
+            (in_cmake, "set(_metl_fuzz_targets)", "`fuzz-smoke` does not build it"),
+            (in_build_sh, ".clusterfuzzlite/build.sh", "no ClusterFuzzLite run will ever execute it")):
+        for name in sorted(on_disk - listed):
+            yield "D4", f"fuzz/{name}.cpp is not in {where} -- {unlisted_means}"
+        for name in sorted(listed - on_disk):
+            yield "D4", f"{where} names {name}, which has no fuzz/{name}.cpp"
 
-    # D2: every relative link in every Markdown file resolves.
-    scanned = sorted(scannable_files(root))
-    for relative in (p for p in scanned if p.suffix == ".md"):
-        try:
-            prose = CODE.sub("", (root / relative).read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, OSError) as error:
-            problems.append(("D2", f"{relative.as_posix()}: cannot be read ({error})"))
+
+def check_links(root, texts):
+    """D2: every relative link in every Markdown file resolves."""
+    for relative, text in texts.items():
+        if relative.suffix != ".md":
             continue
-        links = (set(RELATIVE_LINK.findall(prose)) | set(REFERENCE_LINK.findall(prose))
-                 | set(HTML_LINK.findall(prose)))
+        prose = CODE.sub("", text)
+        links = {link for pattern in (RELATIVE_LINK, REFERENCE_LINK, HTML_LINK) for link in pattern.findall(prose)}
         for target in sorted(links):
             file = re.split(r"[#?]", target)[0]
             if file and not (root / relative.parent / file).resolve().exists():
-                problems.append(("D2", f"{relative.as_posix()}: links to `{target}`, which does not exist"))
+                yield "D2", f"{relative.as_posix()}: links to `{target}`, which does not exist"
 
-    # D5: the size budgets live in one file. Anywhere else is a copy, and a copy
-    # is a number waiting to go stale -- which is exactly what it did.
-    for relative in scanned:
+
+def check_size_figures(texts):
+    """D5: the size budgets live in one file. Anywhere else is a copy, and a copy
+    is a number waiting to go stale -- which is exactly what it did."""
+    for relative, text in texts.items():
         if relative.as_posix() in SIZE_BUDGET_EXEMPT:
             continue
-        try:
-            text = (root / relative).read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError) as error:
-            # A file this rule cannot read is a file it did not check.
-            problems.append(("D5", f"{relative.as_posix()}: cannot be read as UTF-8 text, so it "
-                                   f"cannot be checked for a size figure ({error})"))
-            continue
         lines = text.splitlines()
-        for number, line in enumerate(lines, 1):
-            following = lines[number] if number < len(lines) else ""
+        for number, (line, following) in enumerate(zip(lines, [*lines[1:], ""]), 1):
             match = SIZE_FIGURE.search(f"{line}\n{following}")
             if match and match.start() < len(line):
-                problems.append(("D5", f"{relative.as_posix()}:{number}: states a size figure "
-                                       f"`{match.group(0).strip()}` -- the budgets live in "
-                                       f"{SIZE_BUDGET_SOURCE}. Point at it; do not restate it."))
+                yield "D5", (f"{relative.as_posix()}:{number}: states a size figure "
+                             f"`{match.group(0).strip()}` -- the budgets live in "
+                             f"{SIZE_BUDGET_SOURCE}. Point at it; do not restate it.")
 
-    # D3, the other direction: an example on disk that CI does not build.
-    examples_dir = root / "examples"
-    if examples_dir.is_dir():
-        for source in sorted(examples_dir.glob("*.cpp")):
-            if source.stem not in registered:
-                problems.append(("D3", f"examples/{source.name} exists but is not in "
-                                       f"set(_metl_examples) -- it is neither built nor run"))
 
-    # D6: the gate table in SCOPE.md is complete in both directions. A new
-    # checker cannot ship without appearing there, and the table cannot name a
-    # tool that has been deleted or renamed.
+def check_gate_table(root):
+    """D6: the gate table in SCOPE.md is complete in both directions. A new
+    checker cannot ship without appearing there, and the table cannot name a
+    tool that has been deleted or renamed."""
     scope = root / "docs" / "SCOPE.md"
     if not scope.exists():
-        problems.append(("D6", "docs/SCOPE.md is missing; the gate table lives there"))
-    else:
-        scope_text = scope.read_text(encoding="utf-8")
-        on_disk = {path.name for path in sorted((root / "tools").glob("check_*.py"))}
-        if not on_disk:
-            problems.append(("D6", "no tools/check_*.py found at all -- a check over "
-                                   "nothing would report success"))
-        # Section 8 only: a link from elsewhere in SCOPE.md is not a table row.
-        table = re.search(r"^## 8\..*?(?=^## |\Z)", scope_text, re.M | re.S)
-        if table is None:
-            problems.append(("D6", "docs/SCOPE.md has no `## 8.` section; the gate table "
-                                   "lives there"))
-        listed = set(re.findall(r"\.\./tools/(check_[a-z_]+\.py)", table.group(0) if table else ""))
-        for tool in sorted(on_disk - listed):
-            problems.append(("D6", f"tools/{tool} is not in the gate table in "
-                                   f"docs/SCOPE.md section 8. A gate nobody lists is "
-                                   f"a gate a reader cannot know about, and the list "
-                                   f"is how a stale claim about measurement gets "
-                                   f"noticed."))
-        for tool in sorted(listed - on_disk):
-            problems.append(("D6", f"the gate table names tools/{tool}, which does "
-                                   f"not exist. Renamed or deleted?"))
+        yield "D6", "docs/SCOPE.md is missing; the gate table lives there"
+        return
+    on_disk = {path.name for path in (root / "tools").glob("check_*.py")}
+    if not on_disk:
+        yield "D6", ("no tools/check_*.py found at all -- a check over nothing would report success")
+    # Section 8 only: a link from elsewhere in SCOPE.md is not a table row.
+    table = re.search(r"^## 8\..*?(?=^## |\Z)", scope.read_text(encoding="utf-8"), re.M | re.S)
+    if table is None:
+        yield "D6", "docs/SCOPE.md has no `## 8.` section; the gate table lives there"
+    listed = set(re.findall(r"\.\./tools/(check_[a-z_]+\.py)", table.group(0) if table else ""))
+    for tool in sorted(on_disk - listed):
+        yield "D6", (f"tools/{tool} is not in the gate table in docs/SCOPE.md section 8. A gate "
+                     f"nobody lists is a gate a reader cannot know about, and the list is how a "
+                     f"stale claim about measurement gets noticed.")
+    for tool in sorted(listed - on_disk):
+        yield "D6", (f"the gate table names tools/{tool}, which does not exist. Renamed or deleted?")
 
-    # D7: the README states no test-suite size.
-    problems.extend(check_test_counts(root))
 
-    # D8: every test on disk is built by CMake.
-    problems.extend(check_test_registration(root))
+def scanned_texts(root):
+    """({relative path: text}, problems) for every tracked text file, each read
+    once. A file that cannot be read is one that was not checked."""
+    texts, problems = {}, []
+    for relative in sorted(scannable_files(root)):
+        try:
+            texts[relative] = (root / relative).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as error:
+            problems.append(("D2" if relative.suffix == ".md" else "D5",
+                             f"{relative.as_posix()}: cannot be read as UTF-8 text, so it cannot be "
+                             f"checked ({error})"))
+    return texts, problems
 
-    return problems
+
+def check(repo_root="."):
+    """[(rule, message)] for the tree at `repo_root`."""
+    root = pathlib.Path(repo_root)
+    texts, unreadable = scanned_texts(root)
+    return [*check_docs(root), *check_fuzz_targets(root), *unreadable, *check_links(root, texts),
+            *check_size_figures(texts), *check_gate_table(root), *check_test_counts(root),
+            *check_test_registration(root)]
 
 
 def check_test_counts(root):
