@@ -1383,7 +1383,7 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: tools/host/coverage.py --min-lines 97.4 --min-branches 97.0 --lcov build-coverage/metl.lcov --configurations
 
-      # Display only: the floors above are the gate, and codecov.yml makes
+      # Display only: the floors above are the gate, and .github/codecov.yml makes
       # Codecov's own statuses informational. A fork's pull request gets no OIDC
       # token, so its upload fails, and that must not fail this job.
       - name: Upload to Codecov
@@ -1691,12 +1691,13 @@ jobs:
           set -euo pipefail
           shopt -s globstar nullglob
           files=(tests/**/*.cpp fuzz/*.cpp examples/**/*.cpp)
-          # tests/embedded is cross-only and tests/compile_fail is SUPPOSED to
-          # fail; both are excluded deliberately and the exclusion is visible.
+          # tests/embedded is cross-only, tests/compile_fail is SUPPOSED to fail,
+          # and the Zephyr and ESP-IDF apps need their SDK's headers; all are
+          # excluded deliberately and the exclusion is visible.
           keep=()
           for f in "${files[@]}"; do
             case "$f" in
-              tests/embedded/*|tests/compile_fail/*) continue ;;
+              tests/embedded/*|tests/compile_fail/*|examples/zephyr/*|examples/esp-idf/*) continue ;;
             esac
             keep+=("$f")
           done
@@ -2371,7 +2372,7 @@ jobs:
   # Zephyr module — consume metl as a Zephyr module and build+run a sample.
   #
   # Proves metl is usable as an "interface-only" Zephyr module: the sample app
-  # (samples/zephyr/metl_hello) enables CONFIG_METL=y, finds <metl/...> via the
+  # (examples/zephyr/metl_hello) enables CONFIG_METL=y, finds <metl/...> via the
   # module's zephyr/CMakeLists.txt include hook, compiles as C++17 with no
   # exceptions/RTTI, and links against Zephyr's C++ runtime on a Cortex-M target.
   #
@@ -2622,7 +2623,7 @@ jobs:
           set -euo pipefail
           west build -b qemu_cortex_m3 \
             -d build-metl \
-            "$GITHUB_WORKSPACE/metl/samples/zephyr/metl_hello" \
+            "$GITHUB_WORKSPACE/metl/examples/zephyr/metl_hello" \
             -- -DEXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/metl" -DCONFIG_METL_HARDENING_DEBUG=y
           # The level chosen in Kconfig reaches the application's compiler.
           compiled="$(grep -E "metl_hello/src/main.cpp" build-metl/compile_commands.json)"
@@ -2640,7 +2641,7 @@ jobs:
           set -euo pipefail
           ./zephyr/scripts/twister -v --inline-logs \
             -p qemu_cortex_m3 \
-            -T "$GITHUB_WORKSPACE/metl/samples/zephyr/metl_hello" \
+            -T "$GITHUB_WORKSPACE/metl/examples/zephyr/metl_hello" \
             -x=EXTRA_ZEPHYR_MODULES="$GITHUB_WORKSPACE/metl"
 
       # Last, after both builds, as actions/cache's own post step saved it.
@@ -2667,7 +2668,7 @@ jobs:
   # build a sample app for ESP32 (Xtensa) and ESP32-C3 (RISC-V).
   #
   # Proves metl is usable as an interface-only IDF component: the sample app
-  # (samples/esp-idf/metl_hello) adds this repo's components/ dir via
+  # (examples/esp-idf/metl_hello) adds this repo's components/ dir via
   # EXTRA_COMPONENT_DIRS, its `main` component does `REQUIRES metl` to pull in
   # metl's include/ (registered by components/metl/CMakeLists.txt), and
   # main.cpp compiles as C++ (ESP-IDF builds .cpp as C++17+ by default, with
@@ -2741,12 +2742,12 @@ jobs:
         with:
           esp_idf_version: ${{ env.ESP_IDF_VERSION }}
           target: ${{ matrix.target }}
-          path: samples/esp-idf/metl_hello
+          path: examples/esp-idf/metl_hello
 
       # sdkconfig.defaults chooses DEBUG; `main` gets it by requiring metl.
       - name: The Kconfig hardening level reaches the sample
         run: |
-          compiled="$(grep -E "main/main.cpp" samples/esp-idf/metl_hello/build/compile_commands.json)"
+          compiled="$(grep -E "main/main.cpp" examples/esp-idf/metl_hello/build/compile_commands.json)"
           grep -q -- "-DMETL_PROJECT_HARDENING=2" <<< "${compiled}"
 
   # ---------------------------------------------------------------------------

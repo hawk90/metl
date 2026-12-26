@@ -511,7 +511,8 @@ def consumer_warnings():
     gcc = newest_gcc()
     files = sorted(str(p.relative_to(REPO)) for pattern in ("tests/**/*.cpp", "fuzz/*.cpp", "examples/**/*.cpp")
                    for p in REPO.glob(pattern)
-                   if not str(p.relative_to(REPO)).startswith(("tests/embedded/", "tests/compile_fail/")))
+                   if not str(p.relative_to(REPO)).startswith(
+                       ("tests/embedded/", "tests/compile_fail/", "examples/zephyr/", "examples/esp-idf/")))
     for cxx, std in cells:
         local = gcc if cxx == "g++" else cxx
         if local is None or shutil.which(local) is None:

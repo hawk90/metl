@@ -110,7 +110,7 @@ that is what everything else in this document and in CI is for.
   published for a few days before it is proposed. Non-major updates merge
   automatically once CI is green, except Zephyr and ESP-IDF minors, which —
   like every major — wait for approval on the dependency dashboard. Security
-  alerts arrive whenever they are published. `renovate.json` is the source of
+  alerts arrive whenever they are published. `.github/renovate.json` is the source of
   truth.
 - **CodeQL** runs on every push to `main`, on every PR that changes more than
   Markdown, and weekly so a newly published query finds the code without
