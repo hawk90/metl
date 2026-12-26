@@ -465,6 +465,73 @@ void check_swap_throw(Fill fill, bool clears_on_throw) {
   CHECK(false);  // still throwing after 64 steps
 }
 
+// erase_if whose predicate throws at each of its calls in turn (#874). What it
+// answered `true` for before that is gone, and every other element is still
+// found: the predicate is asked and obeyed one element at a time.
+template <typename C, typename Insert, typename KeyOf, typename Holds>
+void check_erase_if_predicate_throw(Insert insert, KeyOf key_of, Holds holds) {
+  constexpr int count = 6;
+  g_live = 0;
+  g_double_destroys = 0;
+  for (int throw_at = 0; throw_at < count; ++throw_at) {
+    C c;
+    for (int key = 0; key < count; ++key) {
+      insert(c, key);
+    }
+    bool erased[count] = {};
+    std::size_t erased_count = 0;
+    int calls = 0;
+    bool threw = false;
+    try {
+      (void)metl::erase_if(c, [&](const auto& element) {
+        if (calls == throw_at) {
+          throw 42;
+        }
+        ++calls;
+        const int key = key_of(element);
+        if (key % 3 == 2) {
+          return false;
+        }
+        erased[key] = true;
+        ++erased_count;
+        return true;
+      });
+    } catch (int) {
+      threw = true;
+    }
+    CHECK(threw);
+    CHECK_EQ(calls, throw_at);
+    CHECK_EQ(c.size(), count - erased_count);
+    for (int key = 0; key < count; ++key) {
+      CHECK_EQ(holds(c, key), !erased[key]);
+    }
+    // Still usable: the same call without the throw finishes the job.
+    CHECK_EQ(metl::erase_if(c, [&](const auto& element) { return key_of(element) % 3 != 2; }),
+             4 - erased_count);
+    CHECK_EQ(c.size(), 2u);
+    CHECK(holds(c, 2) && holds(c, 5));
+  }
+  CHECK_EQ(g_live, 0);
+  CHECK_EQ(g_double_destroys, 0);
+}
+
+template <typename Map>
+void check_map_erase_if_predicate_throw() {
+  check_erase_if_predicate_throw<Map>([](Map& m, int key) { CHECK(m.try_emplace(key, armed(key)).second); },
+                                      [](const auto& entry) { return entry.key; },
+                                      [](const Map& m, int key) {
+                                        const armed* const found = m.find_value(key);
+                                        return found != nullptr && found->value == key;
+                                      });
+}
+
+template <typename Set>
+void check_set_erase_if_predicate_throw() {
+  check_erase_if_predicate_throw<Set>([](Set& c, int key) { CHECK(c.try_emplace(armed(key)).second); },
+                                      [](const armed& element) { return element.value; },
+                                      [](const Set& c, int key) { return c.contains(armed(key)); });
+}
+
 }  // namespace
 
 int main() {
@@ -662,6 +729,12 @@ int main() {
       }
     }
   }
+
+  // ---- erase_if's predicate ----------------------------------------------
+  check_map_erase_if_predicate_throw<metl::flat_map<int, armed, 8>>();
+  check_map_erase_if_predicate_throw<metl::static_unordered_map<int, armed, 8>>();
+  check_set_erase_if_predicate_throw<metl::flat_set<armed, 8>>();
+  check_set_erase_if_predicate_throw<metl::static_unordered_set<armed, 8, armed_hash>>();
 
   // ---- fixed_priority_queue keeps its heap order or empties ----------
   {
