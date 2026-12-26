@@ -132,7 +132,7 @@ minor release" notice. The 1.0 Semantic Versioning promise does not cover it.
 Because `header-checks` verifies umbrella completeness and per-header
 self-containment *separately*, an opt-in header that a user must name
 explicitly (`#include <metl/exp/...>`) does not violate the
-"host and embedded parity" principle in the README: the user opted out of parity
+"host and embedded parity" principle in CONTRIBUTING.md: the user opted out of parity
 themselves. This is the extension space, and it already exists in the CI
 structure — no policy change needed to use it.
 
