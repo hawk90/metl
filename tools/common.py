@@ -32,6 +32,18 @@ def public_headers(root: pathlib.Path) -> list[str]:
     )
 
 
+def coverage_problems(subjects, covered, excused, uncovered: str) -> list[str]:
+    """What is wrong when each of `subjects` must be in exactly one of `covered`
+    and `excused`, and nothing else may be excused. `uncovered` ends the message
+    about a subject that is in neither."""
+    subjects, covered, excused = set(subjects), set(covered), set(excused)
+    return (
+        [f"{name}: {uncovered}" for name in sorted(subjects - covered - excused)]
+        + [f"{name}: covered, so remove its excuse" for name in sorted(subjects & covered & excused)]
+        + [f"{name}: excused, but the rule does not apply to it" for name in sorted(excused - subjects)]
+    )
+
+
 def clean_env(**extra: str) -> dict[str, str]:
     """The environment without GIT_*, plus `extra`. A git hook exports GIT_DIR,
     and with it git in any directory answers about the hook's repository."""

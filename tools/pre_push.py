@@ -133,6 +133,7 @@ GATES = [
     ["tools/check_tiers.py"],
     ["tools/check_progress_guarantee.py"],
     ["tools/check_conformance.py", "--base", "origin/main"],
+    ["tools/check_erase_if_registered.py"],
     ["tools/check_ci_gate.py"],
     ["tools/check_changelog.py", "--base", "origin/main"],
     # Step 5 finds the same thing only after three builds.

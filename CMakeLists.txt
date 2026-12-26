@@ -165,7 +165,7 @@ if(METL_BUILD_TESTS)
   set(_metl_tests
     # containers/
     containers/fixed_vector containers/fixed_vector_asan containers/fixed_string containers/fixed_string_literal containers/removal_reentrancy
-    containers/erase_if_reads_container
+   
     containers/reentrant_throw
     containers/fixed_deque containers/fixed_queue containers/fixed_stack
     containers/ring_buffer containers/flat_map containers/flat_set
@@ -189,7 +189,7 @@ if(METL_BUILD_TESTS)
     conformance/conformance_removal conformance/conformance_capacity conformance/conformance_move
     conformance/conformance_self conformance/conformance_copy conformance/conformance_throwing
     conformance/conformance_stability conformance/conformance_alias conformance/conformance_constinit
-    conformance/conformance_std_parity conformance/conformance_std_questions
+    conformance/conformance_std_parity conformance/conformance_std_questions conformance/conformance_erase_if
     # memory/
     memory/arena_allocator memory/monotonic_buffer
     memory/object_pool memory/allocator_overflow

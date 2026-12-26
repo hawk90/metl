@@ -4,7 +4,7 @@ MUTANT = {
     "name": "flat_map_erase_if_asks_before_erasing",
     "file": "include/metl/flat_map.hpp",
     "why": "erase_if asks its predicate about every element before it erases any, so a predicate that reads the container still finds what is on its way out (#897).",
-    "kills": "ctest:erase_if_reads_container",
+    "kills": "ctest:conformance_erase_if",
     "old": """  for (auto it = map.begin(); it != map.end();) {
     if (pred(*it)) {""",
     "new": """  bool asked_first[Capacity + 1] = {};
