@@ -1186,8 +1186,9 @@ def measure(build_dir, cxx_flags, profdata, cov, mcdc=False):
     # The binaries name their own profiles (CMakeLists.txt); an inherited
     # LLVM_PROFILE_FILE would send them all to one name again.
     env = {key: value for key, value in os.environ.items() if key != "LLVM_PROFILE_FILE"}
-    ctest = subprocess.run(["ctest", "--no-tests=error", "--test-dir", str(build_dir), "-j4",
-                            "--output-on-failure"], env=env, capture_output=True, text=True)
+    ctest = subprocess.run(["ctest", "--no-tests=error", "--test-dir", str(build_dir),
+                            "-j", str(os.cpu_count() or 2), "--output-on-failure"],
+                           env=env, capture_output=True, text=True)
     (build_dir / "ctest.log").write_text(ctest.stdout + ctest.stderr)
     if ctest.returncode != 0:
         # The whole log: the failing test's own output is what explains it.
