@@ -1,4 +1,5 @@
 #include "metl_check.hpp"
+#include "test_elements.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -68,31 +69,7 @@ inline bool cstr_equal(const char* a, const char* b) noexcept {
   return a[i] == b[i];
 }
 
-struct tracker {
-  static int constructions;
-  static int destructions;
-
-  tracker() : value(0) { ++constructions; }
-  explicit tracker(int input) : value(input) { ++constructions; }
-  tracker(const tracker& other) : value(other.value) { ++constructions; }
-  tracker(tracker&& other) noexcept : value(other.value) { ++constructions; }
-  ~tracker() { ++destructions; }
-
-  tracker& operator=(const tracker& other) {
-    value = other.value;
-    return *this;
-  }
-
-  tracker& operator=(tracker&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-
-  int value;
-};
-
-int tracker::constructions = 0;
-int tracker::destructions = 0;
+using metl_test::tracker;
 
 // Transparent hash + equality usable with both fixed_string and const char*.
 struct string_hash {

@@ -1,3 +1,5 @@
+#include "test_elements.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <type_traits>
@@ -27,12 +29,6 @@ bool spans_match(Ring& ring) {
   return true;
 }
 
-// Counts copies apart from moves, so an operation that copies where it should
-// move shows at run time (#776); `move_only_value` makes the same point at
-// compile time and has no default constructor.
-int g_copies = 0;
-int g_live = 0;
-
 // An element aligned to 64 bytes, exactly 64 bytes long so no compiler pads it.
 // Every slot must start on a 64-byte boundary, wherever it sits (#776).
 struct alignas(64) over_aligned {
@@ -44,62 +40,12 @@ inline bool on_64(const void* p) {
   return reinterpret_cast<std::uintptr_t>(p) % 64 == 0;
 }
 
-struct copy_counted {
-  int value;
-  copy_counted() noexcept : value(0) { ++g_live; }
-  explicit copy_counted(int input) noexcept : value(input) { ++g_live; }
-  copy_counted(const copy_counted& other) noexcept : value(other.value) {
-    ++g_live;
-    ++g_copies;
-  }
-  copy_counted(copy_counted&& other) noexcept : value(other.value) { ++g_live; }
-  copy_counted& operator=(const copy_counted& other) noexcept {
-    value = other.value;
-    ++g_copies;
-    return *this;
-  }
-  copy_counted& operator=(copy_counted&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-  ~copy_counted() { --g_live; }
-};
-
-struct move_only_value {
-  int value;
-  explicit move_only_value(int input) noexcept : value(input) {}
-  move_only_value(const move_only_value&) = delete;
-  move_only_value& operator=(const move_only_value&) = delete;
-  move_only_value(move_only_value&&) noexcept = default;
-  move_only_value& operator=(move_only_value&&) noexcept = default;
-  ~move_only_value() = default;
-};
-
-struct tracker {
-  static int constructions;
-  static int destructions;
-
-  tracker() : value(0) { ++constructions; }
-  explicit tracker(int input) : value(input) { ++constructions; }
-  tracker(const tracker& other) : value(other.value) { ++constructions; }
-  tracker(tracker&& other) noexcept : value(other.value) { ++constructions; }
-  ~tracker() { ++destructions; }
-
-  tracker& operator=(const tracker& other) {
-    value = other.value;
-    return *this;
-  }
-
-  tracker& operator=(tracker&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-
-  int value;
-};
-
-int tracker::constructions = 0;
-int tracker::destructions = 0;
+// `copy_counted` counts copies apart from moves, so an operation that copies where it should
+// move shows at run time (#776); `move_only_value` makes the same point at
+// compile time and has no default constructor.
+using metl_test::copy_counted;
+using metl_test::move_only_value;
+using metl_test::tracker;
 
 }  // namespace
 
@@ -208,12 +154,12 @@ int main() {
 
   // rvalue pushes at either end move (#776), and a move-only element goes through.
   {
-    g_copies = 0;
+    copy_counted::copies = 0;
     metl::fixed_deque<copy_counted, 3> d;
     (void)d.push_front(copy_counted(1));
     (void)d.push_back(copy_counted(2));
     (void)d.push_front(copy_counted(0));
-    if (g_copies != 0 || g_live != 3 || d.front().value != 0 || d.back().value != 2) {
+    if (copy_counted::copies != 0 || copy_counted::live != 3 || d.front().value != 0 || d.back().value != 2) {
       return 18;
     }
     metl::fixed_deque<move_only_value, 2> m;

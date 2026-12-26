@@ -1,4 +1,5 @@
 #include "metl_check.hpp"
+#include "test_elements.hpp"
 
 #include <string_view>
 #include <type_traits>
@@ -8,32 +9,7 @@
 
 namespace {
 
-struct tracker {
-  static int constructions;
-  static int destructions;
-
-  tracker() : value(0) { ++constructions; }
-  explicit tracker(int input) : value(input) { ++constructions; }
-  tracker(const tracker& other) : value(other.value) { ++constructions; }
-  tracker(tracker&& other) noexcept : value(other.value) { ++constructions; }
-
-  tracker& operator=(const tracker& other) {
-    value = other.value;
-    return *this;
-  }
-
-  tracker& operator=(tracker&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-
-  ~tracker() { ++destructions; }
-
-  int value;
-};
-
-int tracker::constructions = 0;
-int tracker::destructions = 0;
+using metl_test::tracker;
 
 // ---- Lifetime-counted value and error types --------------------------------
 // Two DISTINCT counters, so a path that builds the wrong member, or skips a
