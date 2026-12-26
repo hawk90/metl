@@ -7,30 +7,14 @@
 // No exceptions, no heap: runs on QEMU too.
 
 #include "metl_check.hpp"
+#include "test_elements.hpp"
 
 #include <metl/expected.hpp>
 #include <metl/optional.hpp>
 
 namespace {
 
-struct poisoned {
-  int value;
-  explicit poisoned(int v = 0) noexcept : value(v) {}
-  poisoned(const poisoned& o) noexcept : value(o.value) {}
-  poisoned(poisoned&& o) noexcept : value(o.value) { o.value = -2; }
-  poisoned& operator=(const poisoned& o) noexcept {
-    value = o.value;
-    return *this;
-  }
-  poisoned& operator=(poisoned&& o) noexcept {
-    value = o.value;
-    o.value = -2;
-    return *this;
-  }
-  // Volatile: a plain store to a dying object is a dead store GCC removes at
-  // -O2, and a use-after-destroy would then read the old value and pass.
-  ~poisoned() { *static_cast<volatile int*>(&value) = -1; }
-};
+using metl_test::poisoned;
 
 // A value whose subobject is the emplace argument.
 struct node {

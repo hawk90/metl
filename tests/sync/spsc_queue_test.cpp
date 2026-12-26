@@ -1,33 +1,10 @@
+#include "test_elements.hpp"
+
 #include <metl/spsc_queue.hpp>
 
 namespace {
 
-struct tracker {
-  static int constructions;
-  static int destructions;
-
-  tracker() : value(0) { ++constructions; }
-  explicit tracker(int input) : value(input) { ++constructions; }
-  tracker(const tracker& other) : value(other.value) { ++constructions; }
-  tracker(tracker&& other) noexcept : value(other.value) { ++constructions; }
-
-  tracker& operator=(const tracker& other) {
-    value = other.value;
-    return *this;
-  }
-
-  tracker& operator=(tracker&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-
-  ~tracker() { ++destructions; }
-
-  int value;
-};
-
-int tracker::constructions = 0;
-int tracker::destructions = 0;
+using metl_test::tracker;
 
 // Move-only, with no default constructor: try_pop must move the element out,
 // and the queue must not build a T it was not given (#770).

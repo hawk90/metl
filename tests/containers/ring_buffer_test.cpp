@@ -1,3 +1,5 @@
+#include "test_elements.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <type_traits>
@@ -73,31 +75,7 @@ static_assert(std::is_same_v<decltype(std::declval<const metl::ring_buffer<int, 
                              std::pair<metl::span<const int>, metl::span<const int>>>,
               "a const ring gives read-only spans");
 
-struct tracker {
-  static int constructions;
-  static int destructions;
-
-  tracker() : value(0) { ++constructions; }
-  explicit tracker(int input) : value(input) { ++constructions; }
-  tracker(const tracker& other) : value(other.value) { ++constructions; }
-  tracker(tracker&& other) noexcept : value(other.value) { ++constructions; }
-  ~tracker() { ++destructions; }
-
-  tracker& operator=(const tracker& other) {
-    value = other.value;
-    return *this;
-  }
-
-  tracker& operator=(tracker&& other) noexcept {
-    value = other.value;
-    return *this;
-  }
-
-  int value;
-};
-
-int tracker::constructions = 0;
-int tracker::destructions = 0;
+using metl_test::tracker;
 
 // A ring that has wrapped and is not full: head_ is not slot 0, so a copy or
 // move that walked the storage in physical order instead of from the front
