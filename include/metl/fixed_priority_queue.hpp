@@ -237,7 +237,8 @@ class fixed_priority_queue {
   ///       ordering to search by, so finding the victims is a full scan either way.
   ///       Still bounded at compile time, so I3 holds. Compacting first and
   ///       re-heapifying by Floyd's method keeps it O(n) moves.
-  /// @warning @p pred must not modify the queue.
+  /// @warning @p pred must neither modify nor read the queue: the elements are
+  ///          being moved together while it runs.
   template <typename Pred>
   size_type erase_if(Pred pred) {
     const size_type before = elements().size();
