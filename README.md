@@ -370,7 +370,7 @@ add_subdirectory(third_party/metl)
 include(FetchContent)
 FetchContent_Declare(metl
   GIT_REPOSITORY https://github.com/hawk90/metl.git
-  GIT_TAG        v2.0.0-alpha.5)
+  GIT_TAG        v2.0.0-rc.1)
 FetchContent_MakeAvailable(metl)
 
 # 3. Installed: cmake -B build && cmake --install build --prefix <dir>
@@ -725,8 +725,8 @@ METL is licensed under the [Apache License, Version 2.0](LICENSE).
 
 ## Status
 
-**2.0.0-alpha.5** — pre-release of 2.0. Every break planned for 2.0 is in, but
-the API and ABI may still change before 2.0.0
+**2.0.0-rc.1** — release candidate of 2.0. Every break planned for 2.0 is in;
+until 2.0.0 the API and ABI change only if a bug fix needs it
 ([CHANGELOG.md](CHANGELOG.md)). The last stable release is
 [1.15.0](https://github.com/hawk90/metl/releases/tag/v1.15.0); it gets no further
 fixes ([SECURITY.md](SECURITY.md#supported-versions)).

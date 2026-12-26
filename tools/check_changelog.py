@@ -20,8 +20,9 @@ Checks (the default):
   C3  with --base: a branch that changes code under include/ adds a fragment.
       Lines that are only comments do not count, so a documentation fix in a
       header does not need one. Nor does the release's bump of the
-      METL_VERSION_* macros in include/metl/detail/abi.hpp, when the same branch adds the
-      CHANGELOG section of that version (#401).
+      METL_VERSION_* macros or of the pre-release prefix in
+      include/metl/detail/abi.hpp, when the same branch adds the CHANGELOG
+      section of that version (#401).
 
 At release, `--assemble X.Y.Z` writes the fragments under `## [X.Y.Z] - <date>`
 in Keep a Changelog order and deletes them. The highlights and upgrade notes
@@ -56,6 +57,8 @@ UNRELEASED = "## [Unreleased]"
 # The release bumps these; see C3.
 VERSION_FILE = "include/metl/detail/abi.hpp"
 VERSION_LINE = re.compile(r"^#define METL_VERSION_(MAJOR|MINOR|PATCH) (\d+)$")
+# `rc1_` for 2.0.0-rc.1, nothing for 2.0.0; check_abi_tag.py compares it with the tag.
+PRERELEASE_LINE = re.compile(r"^#define METL_DETAIL_ABI_PRERELEASE( [a-z]+\d+_)?$")
 
 
 def git(root, *args):
@@ -113,8 +116,9 @@ def releases(root, merge_base):
 def code_lines_changed(root, base):
     """The added or removed lines under include/ that are not only comments.
 
-    A release PR's bump of the version constants is not counted, so it needs no
-    fragment, when the same branch adds that version's CHANGELOG section.
+    A release PR's bump of the version constants or the pre-release prefix is not
+    counted, so it needs no fragment, when the same branch adds that version's
+    CHANGELOG section.
     """
     merge_base = git(root, "merge-base", base, "HEAD").strip()
     # --no-renames: a moved header is a deletion plus an addition. With rename
@@ -133,7 +137,8 @@ def code_lines_changed(root, base):
             continue
         if not line.startswith(("+", "-")):
             continue
-        if released and path == VERSION_FILE and VERSION_LINE.match(line[1:]):
+        if (released and path == VERSION_FILE
+                and (VERSION_LINE.match(line[1:]) or PRERELEASE_LINE.match(line[1:]))):
             continue
         if not is_comment_or_blank(line[1:]):
             changed.append(line)
@@ -325,6 +330,36 @@ def self_test():
         config.write_text(version.format(1) + "int f();\n")
         if [rule for rule, _ in check(root, base="main")] != ["C3"]:
             failures.append(f"a release should still need a fragment for other code: {check(root, base='main')}")
+
+    # C3 and the pre-release prefix: a release candidate after an alpha renames
+    # it and the final release empties it, both in the release commit.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / FRAGMENTS).mkdir()
+        config = root / VERSION_FILE
+        config.parent.mkdir(parents=True)
+        tree = "#define METL_VERSION_MAJOR 2\n#define METL_VERSION_MINOR 0\n#define METL_VERSION_PATCH 0\n" \
+               "#define METL_DETAIL_ABI_PRERELEASE{}\n"
+        old = f"# Changelog\n\n{UNRELEASED}\n\n## [2.0.0-alpha.5] - 2026-01-01\n\n- old\n"
+        config.write_text(tree.format(" alpha6_"))
+        (root / CHANGELOG).write_text(old)
+        git(root, "init", "-q", "-b", "main")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "base")
+        git(root, "checkout", "-q", "-b", "release")
+        for prefix, section in ((" rc1_", "2.0.0-rc.1"), ("", "2.0.0")):
+            config.write_text(tree.format(prefix))
+            (root / CHANGELOG).write_text(old)
+            if [rule for rule, _ in check(root, base="main")] != ["C3"]:
+                failures.append(f"the prefix{prefix or ' (empty)'} without a section should need a fragment")
+            (root / CHANGELOG).write_text(old.replace("## [2.0.0-alpha.5]", f"## [{section}] - 2026-02-02\n\n- new\n\n"
+                                                                            "## [2.0.0-alpha.5]"))
+            if check(root, base="main"):
+                failures.append(f"the prefix of {section} with its section should need no fragment: "
+                                f"{check(root, base='main')}")
+            config.write_text(tree.format(prefix) + "int f();\n")
+            if [rule for rule, _ in check(root, base="main")] != ["C3"]:
+                failures.append(f"a release of {section} should still need a fragment for other code")
 
     # C3 and a moved header: renaming include/a.hpp changes every user's
     # #include line. git diff's rename detection reports it with no +/- lines
