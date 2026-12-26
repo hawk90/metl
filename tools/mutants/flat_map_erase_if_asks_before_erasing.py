@@ -1,0 +1,18 @@
+"""A mutant for tools/check_mutants.py: one behaviour change a named gate must reject."""
+
+MUTANT = {
+    "name": "flat_map_erase_if_asks_before_erasing",
+    "file": "include/metl/flat_map.hpp",
+    "why": "erase_if asks its predicate about every element before it erases any, so a predicate that reads the container still finds what is on its way out (#897).",
+    "kills": "ctest:erase_if_reads_container",
+    "old": """  for (auto it = map.begin(); it != map.end();) {
+    if (pred(*it)) {""",
+    "new": """  bool asked_first[Capacity + 1] = {};
+  std::size_t next = 0;
+  for (const auto& element : map) {
+    asked_first[next++] = pred(element);
+  }
+  next = 0;
+  for (auto it = map.begin(); it != map.end();) {
+    if (asked_first[next++]) {""",
+}
