@@ -287,6 +287,29 @@ void span_subspan_default_count() {
   CHECK_EQ(tail[0], 4);
   CHECK_EQ(tail[1], 5);
 }
+// A span from a container is noexcept only when both data() and size() are (#874).
+template <bool DataNoexcept, bool SizeNoexcept>
+struct maybe_throwing_container {
+  const int* data() const noexcept(DataNoexcept) { return nullptr; }
+  std::size_t size() const noexcept(SizeNoexcept) { return 0; }
+};
+// Each of the four ways in has a constructor of its own: an lvalue or a
+// temporary, to a dynamic or a fixed extent.
+template <typename Span, bool DataNoexcept, bool SizeNoexcept>
+inline constexpr bool nothrow_from =
+    std::is_nothrow_constructible_v<Span, maybe_throwing_container<DataNoexcept, SizeNoexcept>&> &&
+    std::is_nothrow_constructible_v<Span, maybe_throwing_container<DataNoexcept, SizeNoexcept>>;
+template <typename Span, bool DataNoexcept, bool SizeNoexcept>
+inline constexpr bool may_throw_from =
+    !std::is_nothrow_constructible_v<Span, maybe_throwing_container<DataNoexcept, SizeNoexcept>&> &&
+    !std::is_nothrow_constructible_v<Span, maybe_throwing_container<DataNoexcept, SizeNoexcept>>;
+static_assert(nothrow_from<metl::span<const int>, true, true>);
+static_assert(may_throw_from<metl::span<const int>, false, true>);
+static_assert(may_throw_from<metl::span<const int>, true, false>);
+static_assert(nothrow_from<metl::span<const int, 0>, true, true>);
+static_assert(may_throw_from<metl::span<const int, 0>, false, true>);
+static_assert(may_throw_from<metl::span<const int, 0>, true, false>);
+
 }  // namespace
 
 int main() {
