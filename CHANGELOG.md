@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-26
+
+**Highlights.** The first release candidate of 2.0: no further break is planned,
+and until 2.0.0 the library changes only to fix bugs. A container whose elements
+have trivial destructors now has one too, so a global container costs less flash
+and registers nothing to run at exit.
+
+**Upgrading from 2.0.0-alpha.5.** Rebuild everything: rc.1's ABI namespace is
+`metl::v2::rc1_...`, so an object built against alpha.5 does not link with one
+built against rc.1. No API was removed or renamed. Code that asks about a type can
+get another answer:
+
+- `std::is_trivially_destructible` is true for a container of trivially
+  destructible elements (some containers keep a destructor under AddressSanitizer
+  and at `METL_HARDENING_DEBUG`);
+- `std::is_trivially_copyable` is true for such a container that can be neither
+  copied nor moved, such as `spsc_queue<int, N>`;
+- a class derived from `flat_map` or `flat_set` can be larger, because its members
+  no longer reuse the base's tail padding.
+
+### Changed
+
+- A container whose elements have trivial destructors now has one too, so an
+  object at namespace scope no longer registers a destructor through
+  `__cxa_atexit`. That covers `fixed_vector`, `fixed_stack`,
+  `fixed_priority_queue`, `fixed_deque`, `fixed_queue`, `ring_buffer`, the flat
+  and unordered maps and sets, `spsc_queue` and `mpmc_queue`. Three such globals
+  in one Cortex-M3 image took 296 B less flash with ARM GCC 14.2. Copying and
+  passing a container work as before (#271).
+- `flat_map<Key, T, 0>` is now the size of its `size()` alone, as `flat_set` is:
+  8 B instead of 16 B on a 64-bit host (#271).
+- **Breaking (ABI):** the 2.0.0-rc.1 tree opens `metl::v2::rc1_h<level>_noexc<0|1>_tabi<0|1>` (#717). An object built against 2.0.0-alpha.5 no longer links with one built against this tree, so rebuild everything.
+
 ## [2.0.0-alpha.5] - 2026-12-25
 
 **Highlights.** The fifth 2.0 pre-release: one hardening level for a whole
