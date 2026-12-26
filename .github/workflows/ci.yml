@@ -643,7 +643,8 @@ jobs:
               riscv64-linux-gnu-g++ -std=c++17 -ffreestanding -fno-exceptions -fno-rtti \
                 -Wall -Wextra -Iinclude -fsyntax-only "$METL_SMOKE_SRC"
           - name: arm-cross-clang / cortex-m4
-            apt_pkgs: clang gcc-arm-none-eabi
+            apt_pkgs: clang
+            arm_toolchain: true
             compile_cmd: |
               set -euo pipefail
               arm_flags="-mcpu=cortex-m4 -mthumb -mfloat-abi=soft"
@@ -660,7 +661,8 @@ jobs:
                 "${ISYS[@]}" -Iinclude \
                 -fsyntax-only "$METL_SMOKE_SRC"
           - name: arm-cross-clang / cortex-m0
-            apt_pkgs: clang gcc-arm-none-eabi
+            apt_pkgs: clang
+            arm_toolchain: true
             compile_cmd: |
               set -euo pipefail
               arm_flags="-mcpu=cortex-m0 -mthumb -mfloat-abi=soft"
@@ -685,7 +687,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install cross toolchain
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
+        if: matrix.arm_toolchain
+        uses: ./.github/actions/apt-install
+        with:
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install ${{ matrix.apt_pkgs }}
         uses: ./.github/actions/apt-install
         with:
           packages: ${{ matrix.apt_pkgs }}
@@ -771,11 +782,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install the ARM, AArch64 and RISC-V toolchains
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi g++-aarch64-linux-gnu g++-riscv64-linux-gnu
-          cache-key: arm-aarch64-riscv64-gxx
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install the AArch64 and RISC-V toolchains
+        uses: ./.github/actions/apt-install
+        with:
+          packages: g++-aarch64-linux-gnu g++-riscv64-linux-gnu
+          cache-key: aarch64-riscv64-gxx
 
       - name: wait.hpp assembles, with the hints exactly where the core has them
         run: |
@@ -1039,11 +1058,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install ARM toolchain + picolibc + QEMU
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi picolibc-arm-none-eabi qemu-system-arm
-          cache-key: arm-picolibc-qemu
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install picolibc and QEMU
+        uses: ./.github/actions/apt-install
+        with:
+          packages: picolibc-arm-none-eabi qemu-system-arm
+          cache-key: picolibc-qemu
 
       - name: Link the smoke program against picolibc (semihosting)
         run: |
@@ -1125,11 +1152,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Install ARM toolchain + picolibc + QEMU
+      # Alone in its set, so every job shares one cache entry of it (G12 in
+      # tools/check_ci_gate.py).
+      - name: Install the ARM toolchain
         uses: ./.github/actions/apt-install
         with:
-          packages: gcc-arm-none-eabi picolibc-arm-none-eabi qemu-system-arm
-          cache-key: arm-picolibc-qemu
+          packages: gcc-arm-none-eabi
+          cache-key: gcc-arm-none-eabi
+
+      - name: Install picolibc and QEMU
+        uses: ./.github/actions/apt-install
+        with:
+          packages: picolibc-arm-none-eabi qemu-system-arm
+          cache-key: picolibc-qemu
 
       - name: Confirm the machine model exists in this QEMU
         run: |
