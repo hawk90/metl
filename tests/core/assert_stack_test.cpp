@@ -28,9 +28,12 @@ constexpr std::size_t kWords = 32;  // as many as the page saves
 std::jmp_buf g_jump;
 std::uint32_t g_stack[kWords];
 
+// From the linker script: the end of the stack, and often of the RAM.
+extern "C" std::uint32_t __stack[];
+
 void save_stack(const char*, const char*, int) noexcept {
   const auto* words = static_cast<const volatile std::uint32_t*>(__builtin_frame_address(0));
-  for (std::size_t i = 0; i < kWords; ++i) {
+  for (std::size_t i = 0; i < kWords && words + i < __stack; ++i) {
     g_stack[i] = words[i];
   }
   std::longjmp(g_jump, 1);

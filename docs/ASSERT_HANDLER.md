@@ -77,11 +77,16 @@ is left.
 The return addresses on the stack say it. Save some words in the handler itself:
 
 ```cpp
+extern "C" std::uint32_t __stack[];  // from the linker script; often called _estack
+
 const auto* words = static_cast<const std::uint32_t*>(__builtin_frame_address(0));
-for (std::size_t i = 0; i < 32; ++i) {
-  record.stack[i] = words[i];  // stop at the end of the stack
+for (std::size_t i = 0; i < 32 && words + i < __stack; ++i) {
+  record.stack[i] = words[i];
 }
 ```
+
+Do not leave out the comparison with the end of the stack. That is often the end of the
+RAM as well, and reading past it is a hard fault in the handler itself.
 
 With optimization 16 words were enough in every case we tried; at `-O0` it takes
 about 20.
