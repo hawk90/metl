@@ -126,8 +126,19 @@ METL_DETAIL_ABI_END
     return true;         \
   } while (0)
 
+// After a `for (;;)` the end of the body is unreachable, which MSVC reports (C4702).
+// There the `switch` leads a finished task to it. Not elsewhere: it costs code.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define METL_DETAIL_PT_FINISHED() \
+  [[fallthrough]];                \
+  case -1:;
+#else
+#define METL_DETAIL_PT_FINISHED()
+#endif
+
 /// @brief Close a protothread body: marks the task done and returns true.
-#define METL_PT_END()  \
-  }                    \
-  this->pt_line_ = -1; \
+#define METL_PT_END()       \
+  METL_DETAIL_PT_FINISHED() \
+  }                         \
+  this->pt_line_ = -1;      \
   return true
