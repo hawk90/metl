@@ -30,6 +30,8 @@ an untracked file would be tested here and be missing on CI.
      test for a core with compare-and-swap and one without, as
      `qemu-conformance` does before it runs them, and compares the fences of
      register_access.hpp (tools/target/check_barriers.py), as `arm-hints` does.
+     With the GCC version CI uses, also the flash of each type alone
+     (tools/target/check_type_sizes.py), as `invariants` does.
   3. Release + -Werror builds and ctest, once per compiler found:
        the default `c++` and the newest `g++-NN` on PATH. GCC and Clang
        disagree about warnings, and CI builds with both.
@@ -115,6 +117,7 @@ sys.path[:0] = [str(REPO / "tools" / folder) for folder in ("common", "host", "r
 import check_mutants  # it loads the mutants from tools/host/mutants/
 import clang_tidy_report
 import classify_change
+import check_type_sizes  # the cores whose sizes are recorded
 import run_qemu_tests  # which tests run on a target, and which must not build
 from common import clean_env, tool_file_at
 # macOS does not index a directory whose name ends in .noindex. Under the plain name
@@ -807,6 +810,13 @@ def arm_checks():
                             capture_output=True, text=True)
     if fences.returncode != 0:
         failures.append(fences.stderr.strip())
+    for cpu in check_type_sizes.CPUS:
+        sizes = subprocess.run([sys.executable, "tools/target/check_type_sizes.py", "--cxx", gxx, "--cpu", cpu,
+                                "--skip-other-compiler"], cwd=REPO, capture_output=True, text=True)
+        if sizes.returncode != 0:
+            failures.append(sizes.stderr.strip())
+        elif sizes.stdout.startswith("NOT CHECKED: ") and cpu == check_type_sizes.CPUS[0]:
+            NOT_CHECKED.append("the flash of each type (" + sizes.stdout.removeprefix("NOT CHECKED: ").strip() + ")")
     elapsed = time.monotonic() - started
     TIMES.append((elapsed, "ARM probes and tests"))
     if failures:

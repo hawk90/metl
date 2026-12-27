@@ -108,17 +108,17 @@ Keep the default, `METL_HARDENING_FAST`, in a product. If the flash is not enoug
 checks off last.
 
 How much either one saves depends on the types you use, because you pay only for
-those. Flash of a function that uses one type (Cortex-M3, Arm GCC 14.2, `-Os`):
+those. Flash of the common operations of one type (Cortex-M3, Arm GCC 14.2, `-Os`,
+printed by `tools/target/check_type_sizes.py --cpu cortex-m3 --variants`):
 
 | Type | Default | Without strings | `NONE` |
 |:--|--:|--:|--:|
-| `fixed_vector` | 299 B | 187 B | 244 B |
-| `ring_buffer` | 225 B | 147 B | 166 B |
-| `static_unordered_map` | 489 B | 393 B | 489 B |
-| `handle_pool` | 300 B | 261 B | 226 B |
-| `fixed_string` | 147 B | 91 B | 44 B |
-| `optional` | 92 B | 63 B | 24 B |
-| `spsc_queue` | 104 B | 104 B | 104 B |
+| `fixed_vector` | 273 B | 179 B | 194 B |
+| `ring_buffer` | 321 B | 225 B | 220 B |
+| `static_unordered_map` | 525 B | 421 B | 525 B |
+| `fixed_string` | 275 B | 195 B | 200 B |
+| `optional` | 116 B | 79 B | 36 B |
+| `spsc_queue` | 100 B | 100 B | 100 B |
 | [14 headers together](../tests/embedded/invariant_probe.cpp) | 4,440 B | 3,848 B | 4,220 B |
 
 - **With a single small type, the checks can cost more than their text.** With the 14
