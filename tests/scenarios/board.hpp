@@ -8,6 +8,7 @@
 // these are real interrupts. Elsewhere raise() calls the handler when a core would:
 // at once, or after the handler of the same or a higher priority has returned. So
 // a scenario runs on a host as well, under the sanitizers and with a debugger.
+// board::lock masks them; on the target it is metl::irq_lock.
 
 #include <cstddef>
 #include <cstdint>
@@ -88,6 +89,8 @@ inline void start(const handler_type (&to)[interrupt_count], unsigned timed) noe
   __asm__ __volatile__("cpsie i" ::: "memory");
 }
 
+using lock = metl::irq_lock;
+
 inline void stop() noexcept {
   reg(0xE000E180u) = 7u << first_irq;
   __asm__ __volatile__("dsb\n\tisb" ::: "memory");
@@ -99,21 +102,42 @@ namespace detail {
 inline handler_type handlers[interrupt_count];
 inline bool pending[interrupt_count];
 inline unsigned running = interrupt_count;  // the priority of the active handler
-}  // namespace detail
+inline bool masked = false;
 
-inline void raise(unsigned interrupt) {
-  detail::pending[interrupt] = true;
-  for (unsigned i = 0; i < detail::running; ++i) {
-    if (detail::pending[i]) {
-      detail::pending[i] = false;
-      const unsigned interrupted = detail::running;
-      detail::running = i;
-      detail::handlers[i]();
-      detail::running = interrupted;
+inline void run_pending() {
+  for (unsigned i = 0; !masked && i < running; ++i) {
+    if (pending[i]) {
+      pending[i] = false;
+      const unsigned interrupted = running;
+      running = i;
+      handlers[i]();
+      running = interrupted;
       i = static_cast<unsigned>(-1);  // it may have raised a more urgent one
     }
   }
 }
+}  // namespace detail
+
+inline void raise(unsigned interrupt) {
+  detail::pending[interrupt] = true;
+  detail::run_pending();
+}
+
+// What metl::irq_lock does on the target, for the interrupts that raise() makes.
+struct host_lock {
+  using state_type = bool;
+
+  METL_NODISCARD static state_type lock() noexcept {
+    const bool before = detail::masked;
+    detail::masked = true;
+    return before;
+  }
+  static void unlock(state_type before) {
+    detail::masked = before;
+    detail::run_pending();
+  }
+};
+using lock = host_lock;
 
 inline void start(const handler_type (&to)[interrupt_count], unsigned /*timed*/) noexcept {
   for (unsigned i = 0; i < interrupt_count; ++i) {

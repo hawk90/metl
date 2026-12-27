@@ -224,6 +224,8 @@ if(METL_BUILD_TESTS)
     control/coro_stepper control/coro_deadline_scheduler control/control_contracts
     control/intrusive_scheduler control/immovable control/firmware_irq
     # scenarios/  (small versions of real products; tests/scenarios/board.hpp)
+    scenarios/battery_pack
+    scenarios/printer
     scenarios/radio_gateway
     # core/  (assert/compiler + the METL_HARDENING level checks + smoke)
     core/metl_check core/assert core/compiler core/smoke core/ram_footprint core/version core/over_aligned
