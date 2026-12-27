@@ -8,6 +8,10 @@
 //
 // ARMv6-M has no VTOR. There qemu_runner_shim.cpp links a table whose every entry jumps
 // through metl_test_vectors, and this writes to that.
+//
+// Empty on a host, where the tests that include it report a skip.
+
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
 
 #include <cstddef>
 #include <cstdint>
@@ -58,4 +62,6 @@ inline void set_vector(std::size_t n, void (*handler)()) noexcept {
 }
 }  // namespace metl_test
 
-#endif
+#endif  // __ARM_ARCH_6M__
+
+#endif  // Cortex-M

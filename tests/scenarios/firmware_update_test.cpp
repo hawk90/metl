@@ -205,11 +205,8 @@ class unpacker : public metl::coro::protothread {
 
   bool run() noexcept {
     METL_PT_BEGIN();
-    for (;;) {
-      METL_PT_WAIT_UNTIL(next(control_));
-      if (control_ == 0) {
-        METL_PT_EXIT();
-      }
+    METL_PT_WAIT_UNTIL(next(control_));
+    while (control_ != 0) {
       if (control_ < 128) {
         for (left_ = control_; left_ > 0; --left_) {
           METL_PT_WAIT_UNTIL(next(value_));
@@ -221,6 +218,7 @@ class unpacker : public metl::coro::protothread {
           to_.write(value_);
         }
       }
+      METL_PT_WAIT_UNTIL(next(control_));
     }
     METL_PT_END();
   }
