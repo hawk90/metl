@@ -226,6 +226,7 @@ if(METL_BUILD_TESTS)
     # scenarios/  (small versions of real products; tests/scenarios/board.hpp)
     scenarios/battery_pack
     scenarios/black_box
+    scenarios/door_controller
     scenarios/motor_drive
     scenarios/printer
     scenarios/radio_gateway
