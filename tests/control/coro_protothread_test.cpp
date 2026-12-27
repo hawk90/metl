@@ -56,6 +56,22 @@ class restartable_thread : public metl::coro::protothread {
   }
 };
 
+// The usual task of a firmware. Not `while (true)`: MSVC calls only the code after a
+// `for (;;)` unreachable (#923), so this must build without a warning.
+class endless_thread : public metl::coro::protothread {
+ public:
+  int turns = 0;
+
+  bool run() noexcept {
+    METL_PT_BEGIN();
+    for (;;) {
+      ++turns;
+      METL_PT_YIELD();
+    }
+    METL_PT_END();
+  }
+};
+
 // Protothread that restarts itself twice before running past the restart.
 class self_restarting_thread : public metl::coro::protothread {
  public:
@@ -93,8 +109,10 @@ int main() {
     CHECK(t.is_done());
     CHECK_EQ(t.counter, 5);
 
-    // A finished task stays done.
+    // A finished task stays done, also when it is run again.
+    CHECK(t.run());
     CHECK(t.is_done());
+    CHECK_EQ(t.counter, 5);
 
     // Reset clears the done flag and restarts from the beginning.
     t.counter = 0;
@@ -151,6 +169,16 @@ int main() {
     CHECK(r.run());
     CHECK(r.is_done());
     CHECK_EQ(r.loops, 4);
+  }
+
+  // ---- endless_thread: never done ---------------------------------------
+  {
+    endless_thread e;
+    for (int i = 1; i <= 3; ++i) {
+      CHECK(!e.run());
+      CHECK(!e.is_done());
+      CHECK_EQ(e.turns, i);
+    }
   }
 
   // ---- self_restarting_thread: METL_PT_RESTART --------------------------
