@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -121,149 +123,86 @@ int main() {
   // ---- three_state: full happy path --------------------------------------
   {
     three_state t;
-    if (t.is_done()) {
-      return 1;
-    }
-    if (t.is_error()) {
-      return 2;
-    }
+    CHECK(!t.is_done());
+    CHECK(!t.is_error());
 
     // First poll: read -> yield. Still running.
-    if (!t.poll()) {
-      return 3;
-    }
-    if (t.read_count != 1) {
-      return 4;
-    }
-    if (t.process_count != 0) {
-      return 5;
-    }
+    CHECK(t.poll());
+    CHECK_EQ(t.read_count, 1);
+    CHECK_EQ(t.process_count, 0);
 
     // Second poll: process -> yield. Still running.
-    if (!t.poll()) {
-      return 6;
-    }
-    if (t.process_count != 1) {
-      return 7;
-    }
+    CHECK(t.poll());
+    CHECK_EQ(t.process_count, 1);
 
     // Third poll: finished -> done. Stops running.
-    if (t.poll()) {
-      return 8;
-    }
-    if (!t.is_done()) {
-      return 9;
-    }
-    if (t.is_error()) {
-      return 10;
-    }
+    CHECK(!t.poll());
+    CHECK(t.is_done());
+    CHECK(!t.is_error());
 
     // Further polls are no-ops: they do not even reach step().
-    if (t.poll()) {
-      return 11;
-    }
-    if (!t.is_done()) {
-      return 12;
-    }
-    if (t.steps != 3) {
-      return 20;
-    }
+    CHECK(!t.poll());
+    CHECK(t.is_done());
+    CHECK_EQ(t.steps, 3);
 
     // reset() returns to the initial state.
     t.reset();
-    if (t.is_done()) {
-      return 13;
-    }
-    if (t.is_error()) {
-      return 14;
-    }
-    if (t.read_count != 0 || t.process_count != 0) {
-      return 15;
-    }
+    CHECK(!t.is_done());
+    CHECK(!t.is_error());
+    CHECK_EQ(t.read_count, 0);
+    CHECK_EQ(t.process_count, 0);
 
     // Drive through once more after reset.
-    if (!t.poll()) {
-      return 16;
-    }
-    if (!t.poll()) {
-      return 17;
-    }
-    if (t.poll()) {
-      return 18;
-    }
-    if (!t.is_done()) {
-      return 19;
-    }
+    CHECK(t.poll());
+    CHECK(t.poll());
+    CHECK(!t.poll());
+    CHECK(t.is_done());
   }
 
   // ---- failing_stepper: error path ---------------------------------------
   {
     failing_stepper f;
-    if (!f.poll()) {  // first call yields
-      return 100;
-    }
-    if (f.is_done() || f.is_error()) {
-      return 101;
-    }
+    // The first call yields.
+    CHECK(f.poll());
+    CHECK(!f.is_done());
+    CHECK(!f.is_error());
 
-    if (f.poll()) {  // second call errors -> stops running
-      return 102;
-    }
-    if (!f.is_done()) {
-      return 103;
-    }
-    if (!f.is_error()) {
-      return 104;
-    }
+    // The second call errors, and the stepper stops running.
+    CHECK(!f.poll());
+    CHECK(f.is_done());
+    CHECK(f.is_error());
 
     // Once errored, further polls remain idle.
-    if (f.poll()) {
-      return 105;
-    }
-    if (f.steps != 2) {
-      return 106;
-    }
+    CHECK(!f.poll());
+    CHECK_EQ(f.steps, 2);
 
     // reset() clears both flags.
     f.reset();
-    if (f.is_done() || f.is_error()) {
-      return 107;
-    }
+    CHECK(!f.is_done());
+    CHECK(!f.is_error());
   }
 
   // ---- storage a stepper may live in (#548) --------------------------------
-  if (!heap_forms_rejected) {
-    return 203;  // delete or plain new of a stepper compiles (#548)
-  }
-  if (!placement_allowed) {
-    return 204;
-  }
-  if (!array_delete_rejected) {
-    return 205;  // delete[] of a stepper compiles (#742)
-  }
-  if (!array_new_rejected) {
-    return 206;  // new T[n] of a stepper compiles (#742)
-  }
+  CHECK(heap_forms_rejected);  // `delete` and plain `new`
+  CHECK(placement_allowed);
+  CHECK(array_delete_rejected);  // `delete[]` (#742)
+  CHECK(array_new_rejected);     // `new T[n]` (#742)
   // Its protected operator delete rejects `delete` and plain `new`; static,
   // automatic, pool and `::new` placement storage all still work.
   {
     static three_state in_static;
-    if (!in_static.poll()) {
-      return 200;
-    }
+    CHECK(in_static.poll());
     metl::object_pool<three_state, 1> pool;
     three_state* pooled = pool.try_emplace();
-    if (pooled == nullptr || !pooled->poll()) {
-      return 201;
+    if (CHECK(pooled != nullptr)) {
+      CHECK(pooled->poll());
+      pool.destroy(pooled);
     }
-    pool.destroy(pooled);
     alignas(three_state) unsigned char buffer[sizeof(three_state)];
     three_state* placed = ::new (static_cast<void*>(buffer)) three_state;
-    if (!placed->poll()) {
-      return 202;
-    }
+    CHECK(placed->poll());
     placed->~three_state();
   }
 
-  return 0;
+  return metl_test::exit_code();
 }

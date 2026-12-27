@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <metl/coro/protothread.hpp>
 
 namespace {
@@ -77,140 +79,78 @@ int main() {
   // ---- counter_thread: yield 5 times then exit. ------------------------
   {
     counter_thread t;
-    if (t.is_done()) {
-      return 1;
-    }
+    CHECK(!t.is_done());
 
     // First five polls should yield, counter advancing 1..5.
     for (int i = 1; i <= 5; ++i) {
-      const bool done = t.run();
-      if (done) {
-        return 10 + i;
-      }
-      if (t.counter != i) {
-        return 20 + i;
-      }
-      if (t.is_done()) {
-        return 30 + i;
-      }
+      CHECK(!t.run());
+      CHECK_EQ(t.counter, i);
+      CHECK(!t.is_done());
     }
 
     // Sixth poll exits the while-loop and completes.
-    if (!t.run()) {
-      return 40;
-    }
-    if (!t.is_done()) {
-      return 41;
-    }
-    if (t.counter != 5) {
-      return 42;
-    }
+    CHECK(t.run());
+    CHECK(t.is_done());
+    CHECK_EQ(t.counter, 5);
 
     // A finished task stays done.
-    if (!t.is_done()) {
-      return 43;
-    }
+    CHECK(t.is_done());
 
     // Reset clears the done flag and restarts from the beginning.
     t.counter = 0;
     t.reset();
-    if (t.is_done()) {
-      return 44;
-    }
-    if (t.run()) {
-      return 45;
-    }
-    if (t.counter != 1) {
-      return 46;
-    }
+    CHECK(!t.is_done());
+    CHECK(!t.run());
+    CHECK_EQ(t.counter, 1);
   }
 
   // ---- gated_thread: METL_PT_WAIT_UNTIL / METL_PT_WAIT_WHILE -----------
   {
     gated_thread g;
     // Gate closed, busy true: should stay at phase 0.
-    if (g.run()) {
-      return 100;
-    }
-    if (g.phase != 0) {
-      return 101;
-    }
-    if (g.run()) {
-      return 102;
-    }
-    if (g.phase != 0) {
-      return 103;
-    }
+    CHECK(!g.run());
+    CHECK_EQ(g.phase, 0);
+    CHECK(!g.run());
+    CHECK_EQ(g.phase, 0);
 
     // Open the gate. Next poll proceeds past WAIT_UNTIL, reaches WAIT_WHILE.
     g.gate_open = true;
-    if (g.run()) {
-      return 104;
-    }
-    if (g.phase != 1) {
-      return 105;
-    }
+    CHECK(!g.run());
+    CHECK_EQ(g.phase, 1);
 
     // Still busy: stays at phase 1.
-    if (g.run()) {
-      return 106;
-    }
-    if (g.phase != 1) {
-      return 107;
-    }
+    CHECK(!g.run());
+    CHECK_EQ(g.phase, 1);
 
     // Clear busy: next poll runs to completion.
     g.busy = false;
-    if (!g.run()) {
-      return 108;
-    }
-    if (!g.is_done()) {
-      return 109;
-    }
-    if (g.phase != 2) {
-      return 110;
-    }
+    CHECK(g.run());
+    CHECK(g.is_done());
+    CHECK_EQ(g.phase, 2);
   }
 
   // ---- restartable_thread: reset() / METL_PT_EXIT ----------------------
   {
     restartable_thread r;
-    if (r.run()) {  // loops -> 1, yield
-      return 200;
-    }
-    if (r.loops != 1) {
-      return 201;
-    }
-    if (r.run()) {  // loops -> 2, yield
-      return 202;
-    }
-    if (r.loops != 2) {
-      return 203;
-    }
+    // loops -> 1, yield
+    CHECK(!r.run());
+    CHECK_EQ(r.loops, 1);
+    // loops -> 2, yield
+    CHECK(!r.run());
+    CHECK_EQ(r.loops, 2);
 
     // External reset() rewinds.
     r.reset();
-    if (r.is_done()) {
-      return 204;
-    }
-    if (r.run()) {  // loops -> 3 (loops field not cleared), yield
-      return 205;
-    }
-    if (r.loops != 3) {
-      return 206;
-    }
+    CHECK(!r.is_done());
+    // loops -> 3 (loops field not cleared), yield
+    CHECK(!r.run());
+    CHECK_EQ(r.loops, 3);
 
     // Now ask for exit.
     r.should_exit = true;
-    if (!r.run()) {
-      return 207;
-    }
-    if (!r.is_done()) {
-      return 208;
-    }
-    if (r.loops != 4) {
-      return 209;
-    }
+    CHECK(r.run());
+    CHECK(r.is_done());
+    CHECK_EQ(r.loops, 4);
   }
 
   // ---- self_restarting_thread: METL_PT_RESTART --------------------------
@@ -219,20 +159,16 @@ int main() {
   {
     self_restarting_thread s;
     for (int i = 1; i <= 2; ++i) {
-      if (s.run() || s.is_done()) {
-        return 220 + i;
-      }
-      if (s.starts != i || s.past_restart != 0) {
-        return 230 + i;
-      }
+      CHECK(!s.run());
+      CHECK(!s.is_done());
+      CHECK_EQ(s.starts, i);
+      CHECK_EQ(s.past_restart, 0);
     }
-    if (!s.run() || !s.is_done()) {
-      return 240;
-    }
-    if (s.starts != 3 || s.past_restart != 1) {
-      return 241;
-    }
+    CHECK(s.run());
+    CHECK(s.is_done());
+    CHECK_EQ(s.starts, 3);
+    CHECK_EQ(s.past_restart, 1);
   }
 
-  return 0;
+  return metl_test::exit_code();
 }
