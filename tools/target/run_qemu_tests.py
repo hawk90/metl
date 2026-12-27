@@ -69,6 +69,9 @@ NO_CAS_CPUS = {"cortex-m0", "cortex-m0plus", "cortex-m1"}
 LINKER_SCRIPTS = {"microbit": REPO / "tests" / "embedded" / "microbit.ld"}
 MPS2_LINKER_SCRIPT = REPO / "tests" / "embedded" / "mps2-an385.ld"
 TIMEOUT_SECONDS = 20
+# The emulated time counts instructions, 32 ns each. By default it follows the clock of
+# this computer, so a busy moment here makes an interrupt late or a counter wrap unseen.
+CLOCK = ["-icount", "shift=5,sleep=off"]
 # The line terminator is part of the match: the log is read while QEMU writes
 # it a character at a time, and "METL_QEMU_EXIT 7" may be the first half of 77.
 SENTINEL = re.compile(r"^METL_QEMU_EXIT (\d+)\r?\n", re.MULTILINE)
@@ -209,7 +212,7 @@ def run_one(elf, machine, log):
         qemu = subprocess.Popen(
             ["qemu-system-arm", "-semihosting-config", "enable=on",
              "-monitor", "none", "-serial", "none", "-nographic",
-             "-machine", f"{machine},accel=tcg", "-kernel", str(elf)],
+             "-machine", f"{machine},accel=tcg", *CLOCK, "-kernel", str(elf)],
             stdout=out, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while time.monotonic() < deadline:
