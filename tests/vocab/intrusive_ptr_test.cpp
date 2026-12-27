@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <functional>
 #include <new>
@@ -76,52 +78,44 @@ struct derived : base {
 
 }  // namespace
 
-static int legacy_test() {
+static void legacy_test() {
   node::destructions = 0;
 
   static storage_for<node> node_storage;
   node* raw = node_storage.construct(7);
   metl::intrusive_ptr<node> first(raw, metl::retain_ref);
-  if (!first || first->value != 7 || raw->ref_count != 1) {
-    return 1;
+  if (CHECK(first)) {
+    CHECK_EQ(first->value, 7);
   }
+  CHECK_EQ(raw->ref_count, 1);
 
   {
     metl::intrusive_ptr<node> second(first);
-    if (raw->ref_count != 2 || second->value != 7) {
-      return 2;
+    CHECK_EQ(raw->ref_count, 2);
+    if (CHECK(second)) {
+      CHECK_EQ(second->value, 7);
     }
 
     metl::intrusive_ptr<node> third(static_cast<metl::intrusive_ptr<node>&&>(second));
-    if (!third || second.get() != nullptr || raw->ref_count != 2) {
-      return 3;
-    }
+    CHECK(third);
+    CHECK(second.get() == nullptr);
+    CHECK_EQ(raw->ref_count, 2);
 
     metl::intrusive_ptr<node> adopted(raw, metl::adopt_ref);
     intrusive_ptr_add_ref(raw);
-    if (raw->ref_count != 3) {
-      return 4;
-    }
+    CHECK_EQ(raw->ref_count, 3);
 
     adopted.reset();
-    if (raw->ref_count != 2) {
-      return 5;
-    }
+    CHECK_EQ(raw->ref_count, 2);
   }
 
-  if (raw->ref_count != 1) {
-    return 6;
-  }
+  CHECK_EQ(raw->ref_count, 1);
 
   first.reset();
-  if (node::destructions != 1) {
-    return 7;
-  }
-
-  return 0;
+  CHECK_EQ(node::destructions, 1);
 }
 
-static int crtp_non_atomic_test() {
+static void crtp_non_atomic_test() {
   non_atomic_obj::destruction_count = 0;
 
   storage_for<non_atomic_obj> store;
@@ -129,81 +123,63 @@ static int crtp_non_atomic_test() {
 
   {
     metl::intrusive_ptr<non_atomic_obj> p(raw, metl::retain_ref);
-    if (!p || p->value != 42 || raw->use_count() != 1) {
-      return 100;
+    if (CHECK(p)) {
+      CHECK_EQ(p->value, 42);
+      // operator* names the managed object itself: a write through it lands there.
+      CHECK_EQ(&*p, raw);
+      CHECK_EQ((*p).value, 42);
+      (*p).value = 43;
+      CHECK_EQ(raw->value, 43);
     }
-    // operator* names the managed object itself: a write through it lands there.
-    if (&*p != raw || (*p).value != 42) {
-      return 106;
-    }
-    (*p).value = 43;
-    if (raw->value != 43) {
-      return 107;
-    }
+    CHECK_EQ(raw->use_count(), 1u);
 
     {
       metl::intrusive_ptr<non_atomic_obj> q = p;
-      if (raw->use_count() != 2) {
-        return 101;
-      }
+      CHECK_EQ(raw->use_count(), 2u);
 
       metl::intrusive_ptr<non_atomic_obj> r;
       r = q;
-      if (raw->use_count() != 3) {
-        return 102;
-      }
+      CHECK_EQ(raw->use_count(), 3u);
     }
 
-    if (raw->use_count() != 1) {
-      return 103;
-    }
+    CHECK_EQ(raw->use_count(), 1u);
 
-    if (non_atomic_obj::destruction_count != 0) {
-      return 104;
-    }
+    CHECK_EQ(non_atomic_obj::destruction_count, 0);
   }
 
-  if (non_atomic_obj::destruction_count != 1) {
-    return 105;
-  }
-  return 0;
+  CHECK_EQ(non_atomic_obj::destruction_count, 1);
 }
 
 // Copying a counted object copies its value, not its count: the copy is a new
 // object that nothing refers to yet, and the original keeps its references.
-static int copy_construct_test() {
+static void copy_construct_test() {
   non_atomic_obj::destruction_count = 0;
 
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(9);
   metl::intrusive_ptr<non_atomic_obj> p(raw, metl::retain_ref);
   metl::intrusive_ptr<non_atomic_obj> q = p;
-  if (raw->use_count() != 2) {
-    return 200;
-  }
+  CHECK_EQ(raw->use_count(), 2u);
 
   storage_for<non_atomic_obj> copy_store;
   auto* copy = copy_store.construct(*raw);
-  if (copy->value != 9 || copy->use_count() != 0 || raw->use_count() != 2) {
-    return 201;
-  }
+  CHECK_EQ(copy->value, 9);
+  CHECK_EQ(copy->use_count(), 0u);
+  CHECK_EQ(raw->use_count(), 2u);
 
   // The copy is counted on its own from zero, and released to destruction.
   metl::intrusive_ptr<non_atomic_obj> c(copy, metl::retain_ref);
-  if (copy->use_count() != 1 || raw->use_count() != 2) {
-    return 202;
-  }
+  CHECK_EQ(copy->use_count(), 1u);
+  CHECK_EQ(raw->use_count(), 2u);
   c.reset();
-  if (non_atomic_obj::destruction_count != 1 || raw->use_count() != 2) {
-    return 203;
-  }
+  CHECK_EQ(non_atomic_obj::destruction_count, 1);
+  CHECK_EQ(raw->use_count(), 2u);
 
   q.reset();
   p.reset();
-  return 0;
 }
 
-static int comparison_test() {
+static void comparison_test() {
   storage_for<non_atomic_obj> a_store;
   storage_for<non_atomic_obj> b_store;
   auto* a_raw = a_store.construct(1);
@@ -215,87 +191,65 @@ static int comparison_test() {
   metl::intrusive_ptr<non_atomic_obj> null_p;
 
   // Self equality.
-  if (!(a == a2)) {
-    return 300;
-  }
-  if (a != a2) {
-    return 301;
-  }
+  CHECK(a == a2);
+  CHECK(!(a != a2));
   // Distinct pointers.
-  if (a == b) {
-    return 302;
-  }
-  if (!(a != b)) {
-    return 303;
-  }
+  CHECK(!(a == b));
+  CHECK(a != b);
 
   // Ordering must be consistent with std::less<void>.
   bool a_lt_b = std::less<void*>{}(static_cast<void*>(a_raw), static_cast<void*>(b_raw));
-  if ((a < b) != a_lt_b) {
-    return 304;
-  }
-  if ((b > a) != a_lt_b) {
-    return 305;
-  }
-  if (!(a <= a2) || !(a >= a2)) {
-    return 306;
-  }
+  CHECK_EQ((a < b), a_lt_b);
+  CHECK_EQ((b > a), a_lt_b);
+  CHECK(a <= a2);
+  CHECK(a >= a2);
 
   // Raw pointer comparisons.
-  if (!(a == a_raw) || !(a_raw == a)) {
-    return 307;
-  }
-  if (a != a_raw || a_raw != a) {
-    return 308;
-  }
-  if (a == b_raw) {
-    return 309;
-  }
+  CHECK(a == a_raw);
+  CHECK(a_raw == a);
+  CHECK(!(a != a_raw));
+  CHECK(!(a_raw != a));
+  CHECK(!(a == b_raw));
 
   // nullptr comparisons.
-  if (!(null_p == nullptr) || !(nullptr == null_p)) {
-    return 310;
-  }
-  if (null_p != nullptr || nullptr != null_p) {
-    return 311;
-  }
-  if (a == nullptr || nullptr == a) {
-    return 312;
-  }
-  if (!(a != nullptr) || !(nullptr != a)) {
-    return 313;
-  }
-  if (!(null_p <= nullptr) || !(null_p >= nullptr)) {
-    return 314;
-  }
+  CHECK(null_p == nullptr);
+  CHECK(nullptr == null_p);
+  CHECK(!(null_p != nullptr));
+  CHECK(!(nullptr != null_p));
+  CHECK(!(a == nullptr));
+  CHECK(!(nullptr == a));
+  CHECK(a != nullptr);
+  CHECK(nullptr != a);
+  CHECK(null_p <= nullptr);
+  CHECK(null_p >= nullptr);
 
   // Every ordering form between equal pointers (#770): `>` is false and `<=`,
   // `>=` are true whether the other side is an intrusive_ptr, a raw pointer or
   // nullptr, in both argument orders.
-  if (a > a2 || a < a2) {
-    return 315;
-  }
-  if (a > a_raw || a < a_raw || !(a <= a_raw) || !(a >= a_raw)) {
-    return 316;
-  }
-  if (a_raw > a || a_raw < a || !(a_raw <= a) || !(a_raw >= a)) {
-    return 317;
-  }
-  if (null_p > nullptr || null_p < nullptr || nullptr > null_p || nullptr < null_p) {
-    return 318;
-  }
-  if (!(nullptr <= null_p) || !(nullptr >= null_p)) {
-    return 319;
-  }
+  CHECK(!(a > a2));
+  CHECK(!(a < a2));
+  CHECK(!(a > a_raw));
+  CHECK(!(a < a_raw));
+  CHECK(a <= a_raw);
+  CHECK(a >= a_raw);
+  CHECK(!(a_raw > a));
+  CHECK(!(a_raw < a));
+  CHECK(a_raw <= a);
+  CHECK(a_raw >= a);
+  CHECK(!(null_p > nullptr));
+  CHECK(!(null_p < nullptr));
+  CHECK(!(nullptr > null_p));
+  CHECK(!(nullptr < null_p));
+  CHECK(nullptr <= null_p);
+  CHECK(nullptr >= null_p);
 
   // Release retained references so no dangling counters remain.
   a.reset();
   a2.reset();
   b.reset();
-  return 0;
 }
 
-static int hash_test() {
+static void hash_test() {
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(7);
 
@@ -306,22 +260,15 @@ static int hash_test() {
   std::hash<metl::intrusive_ptr<non_atomic_obj>> hasher;
   std::hash<non_atomic_obj*> raw_hasher;
 
-  if (hasher(p) != raw_hasher(raw)) {
-    return 400;
-  }
-  if (hasher(p) != hasher(q)) {
-    return 401;
-  }
-  if (hasher(empty) != raw_hasher(nullptr)) {
-    return 402;
-  }
+  CHECK_EQ(hasher(p), raw_hasher(raw));
+  CHECK_EQ(hasher(p), hasher(q));
+  CHECK_EQ(hasher(empty), raw_hasher(nullptr));
 
   p.reset();
   q.reset();
-  return 0;
 }
 
-static int swap_test() {
+static void swap_test() {
   storage_for<non_atomic_obj> a_store;
   storage_for<non_atomic_obj> b_store;
   auto* a_raw = a_store.construct(1);
@@ -331,101 +278,79 @@ static int swap_test() {
   metl::intrusive_ptr<non_atomic_obj> b(b_raw, metl::retain_ref);
 
   a.swap(b);
-  if (a.get() != b_raw || b.get() != a_raw) {
-    return 500;
-  }
-  if (a_raw->use_count() != 1 || b_raw->use_count() != 1) {
-    return 501;
-  }
+  CHECK_EQ(a.get(), b_raw);
+  CHECK_EQ(b.get(), a_raw);
+  CHECK_EQ(a_raw->use_count(), 1u);
+  CHECK_EQ(b_raw->use_count(), 1u);
 
   using std::swap;
   swap(a, b);
-  if (a.get() != a_raw || b.get() != b_raw) {
-    return 502;
-  }
+  CHECK_EQ(a.get(), a_raw);
+  CHECK_EQ(b.get(), b_raw);
 
   metl::swap(a, b);
-  if (a.get() != b_raw || b.get() != a_raw) {
-    return 503;
-  }
+  CHECK_EQ(a.get(), b_raw);
+  CHECK_EQ(b.get(), a_raw);
 
   a.reset();
   b.reset();
-  return 0;
 }
 
-static int converting_ctor_test() {
+static void converting_ctor_test() {
   storage_for<derived> store;
   auto* d_raw = store.construct(11, 22);
 
   metl::intrusive_ptr<derived> d(d_raw, metl::retain_ref);
-  if (d->use_count() != 1) {
-    return 600;
-  }
+  CHECK_EQ(d->use_count(), 1u);
 
   // Converting copy.
   metl::intrusive_ptr<base> b(d);
-  if (b.get() != static_cast<base*>(d_raw) || b->value != 11) {
-    return 601;
+  CHECK_EQ(b.get(), static_cast<base*>(d_raw));
+  if (CHECK(b)) {
+    CHECK_EQ(b->value, 11);
   }
-  if (d_raw->use_count() != 2) {
-    return 602;
-  }
+  CHECK_EQ(d_raw->use_count(), 2u);
 
   // Converting move.
   metl::intrusive_ptr<derived> d2(d_raw, metl::retain_ref);
-  if (d_raw->use_count() != 3) {
-    return 603;
-  }
+  CHECK_EQ(d_raw->use_count(), 3u);
   metl::intrusive_ptr<base> b2(static_cast<metl::intrusive_ptr<derived>&&>(d2));
-  if (d2.get() != nullptr || b2.get() != static_cast<base*>(d_raw)) {
-    return 604;
-  }
-  if (d_raw->use_count() != 3) {
-    return 605;  // moved: refcount unchanged
-  }
+  CHECK(d2.get() == nullptr);
+  CHECK_EQ(b2.get(), static_cast<base*>(d_raw));
+  // Moved: the count is unchanged.
+  CHECK_EQ(d_raw->use_count(), 3u);
 
   b.reset();
   b2.reset();
   d.reset();
-  return 0;
 }
 
-static int detach_test() {
+static void detach_test() {
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(5);
 
   metl::intrusive_ptr<non_atomic_obj> p(raw, metl::retain_ref);
-  if (raw->use_count() != 1) {
-    return 700;
-  }
+  CHECK_EQ(raw->use_count(), 1u);
   auto* detached = p.detach();
-  if (detached != raw || p.get() != nullptr) {
-    return 701;
-  }
-  if (raw->use_count() != 1) {
-    return 702;
-  }
+  CHECK_EQ(detached, raw);
+  CHECK(p.get() == nullptr);
+  CHECK_EQ(raw->use_count(), 1u);
   // Re-adopt to clean up.
   metl::intrusive_ptr<non_atomic_obj> reclaim(detached, metl::adopt_ref);
   reclaim.reset();
-  return 0;
 }
 
-static int bool_test() {
+static void bool_test() {
   metl::intrusive_ptr<non_atomic_obj> empty;
-  if (empty || empty.has_value()) {
-    return 800;
-  }
+  CHECK(!empty);
+  CHECK(!empty.has_value());
 
   storage_for<non_atomic_obj> store;
   auto* raw = store.construct(0);
   metl::intrusive_ptr<non_atomic_obj> p(raw, metl::retain_ref);
-  if (!p || !p.has_value()) {
-    return 801;
-  }
+  CHECK(p);
+  CHECK(p.has_value());
   p.reset();
-  return 0;
 }
 
 static_assert(noexcept(std::declval<metl::intrusive_ptr<non_atomic_obj>&>().swap(
@@ -437,23 +362,14 @@ static_assert(std::is_nothrow_move_assignable_v<metl::intrusive_ptr<non_atomic_o
               "move assignment must be noexcept");
 
 int main() {
-  if (int r = legacy_test())
-    return r;
-  if (int r = crtp_non_atomic_test())
-    return r;
-  if (int r = copy_construct_test())
-    return r;
-  if (int r = comparison_test())
-    return r;
-  if (int r = hash_test())
-    return r;
-  if (int r = swap_test())
-    return r;
-  if (int r = converting_ctor_test())
-    return r;
-  if (int r = detach_test())
-    return r;
-  if (int r = bool_test())
-    return r;
-  return 0;
+  legacy_test();
+  crtp_non_atomic_test();
+  copy_construct_test();
+  comparison_test();
+  hash_test();
+  swap_test();
+  converting_ctor_test();
+  detach_test();
+  bool_test();
+  return metl_test::exit_code();
 }

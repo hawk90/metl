@@ -143,94 +143,95 @@ static_assert(!can_emplace<umap, umap::iterator, umap::value_type>::value,
 
 int main() {
   metl::flat_map<int, int, 4> map;
-  if (!map.empty() || map.capacity() != 4) {
-    return 1;
-  }
+  CHECK(map.empty());
+  CHECK_EQ(map.capacity(), 4u);
 
-  if (!map.try_emplace(2, 20).second || !map.try_emplace(1, 10).second || !map.try_emplace(3, 30).second) {
-    return 2;
-  }
+  CHECK(map.try_emplace(2, 20).second);
+  CHECK(map.try_emplace(1, 10).second);
+  CHECK(map.try_emplace(3, 30).second);
 
-  if (map.size() != 3 || map.nth(0).key != 1 || map.nth(1).key != 2 || map.nth(2).key != 3) {
-    return 3;
+  if (CHECK_EQ(map.size(), 3u)) {
+    CHECK_EQ(map.nth(0).key, 1);
+    CHECK_EQ(map.nth(1).key, 2);
+    CHECK_EQ(map.nth(2).key, 3);
   }
 
   // The const overloads are separate functions (#442).
   const auto& cmap = map;
-  if (cmap.nth(1).value != 20 || cmap.nth(2).value != 30) {
-    return 48;
+  if (CHECK_EQ(cmap.size(), 3u)) {
+    CHECK_EQ(cmap.nth(1).value, 20);
+    CHECK_EQ(cmap.nth(2).value, 30);
   }
 
-  if (!map.contains(2) || map.contains(9)) {
-    return 4;
-  }
+  CHECK(map.contains(2));
+  CHECK(!map.contains(9));
 
   // The const find and find_value, on their own: contains goes through neither.
   // 9 is past every key (index == size), 0 is before the first (the comparator
   // rejects it).
   const auto const_it = cmap.find(2);
-  if (const_it == cmap.end() || const_it->value != 20 || cmap.find(9) != cmap.end() ||
-      cmap.find(0) != cmap.end()) {
-    return 49;
+  if (CHECK(const_it != cmap.end())) {
+    CHECK_EQ(const_it->value, 20);
   }
+  CHECK(cmap.find(9) == cmap.end());
+  CHECK(cmap.find(0) == cmap.end());
   const int* const_hit = cmap.find_value(2);
-  if (const_hit == nullptr || *const_hit != 20 || cmap.find_value(9) != nullptr ||
-      cmap.find_value(0) != nullptr) {
-    return 50;
+  if (CHECK(const_hit != nullptr)) {
+    CHECK_EQ(*const_hit, 20);
   }
+  CHECK(cmap.find_value(9) == nullptr);
+  CHECK(cmap.find_value(0) == nullptr);
 
   auto lower = map.lower_bound(2);
   auto upper = map.upper_bound(2);
-  if (lower == map.end() || lower->key != 2 || upper == map.end() || upper->key != 3) {
-    return 5;
+  if (CHECK(lower != map.end())) {
+    CHECK_EQ(lower->key, 2);
+  }
+  if (CHECK(upper != map.end())) {
+    CHECK_EQ(upper->key, 3);
   }
 
   auto missing_lower = map.lower_bound(4);
   auto missing_upper = map.upper_bound(0);
-  if (missing_lower != map.end() || missing_upper != map.begin()) {
-    return 6;
-  }
+  CHECK(missing_lower == map.end());
+  CHECK(missing_upper == map.begin());
 
   const auto found = map.find(3);
-  if (found == map.end() || found->value != 30) {
-    return 7;
+  if (CHECK(found != map.end())) {
+    CHECK_EQ(found->value, 30);
   }
 
-  if (map.try_emplace(2, 99).second) {
-    return 8;
-  }
+  CHECK(!map.try_emplace(2, 99).second);
 
   // An existing key is assigned, not inserted: {iterator to it, false}.
   const auto assigned = map.try_insert_or_assign(2, 25);
-  if (assigned.second || assigned.first == map.end() || assigned.first->value != 25) {
-    return 9;
+  CHECK(!assigned.second);
+  if (CHECK(assigned.first != map.end())) {
+    CHECK_EQ(assigned.first->value, 25);
   }
 
-  if (!map.erase(1) || map.contains(1) || map.nth(0).key != 2) {
-    return 10;
+  CHECK(map.erase(1));
+  CHECK(!map.contains(1));
+  if (CHECK_EQ(map.size(), 2u)) {
+    CHECK_EQ(map.nth(0).key, 2);
   }
 
-  if (map.erase(8)) {
-    return 11;
-  }
+  CHECK(!map.erase(8));
 
   // equal_range tests on default-compared map.
-  if (!map.try_emplace(1, 11).second) {
-    return 12;
-  }
+  CHECK(map.try_emplace(1, 11).second);
   // map keys are now {1, 2, 3}
   {
     auto rng = map.equal_range(2);
-    if (rng.first == map.end() || rng.first->key != 2) {
-      return 13;
+    if (CHECK(rng.first != map.end())) {
+      CHECK_EQ(rng.first->key, 2);
     }
-    if (rng.second == map.end() || rng.second->key != 3) {
-      return 14;
+    if (CHECK(rng.second != map.end())) {
+      CHECK_EQ(rng.second->key, 3);
     }
     auto missing = map.equal_range(9);
-    if (missing.first != map.end() || missing.second != map.end()) {
-      return 15;
-    }
+    CHECK(missing.first == map.end());
+    CHECK(missing.second == map.end());
   }
 
   tracker::constructions = 0;
@@ -241,118 +242,107 @@ int main() {
     tracked.emplace(2, tracker(20));
     tracked.emplace(1, tracker(10));
 
-    if (tracked.nth(0).key != 1 || tracked.nth(0).value.value != 10 || tracked.nth(1).value.value != 20) {
-      return 16;
+    if (CHECK_EQ(tracked.size(), 2u)) {
+      CHECK_EQ(tracked.nth(0).key, 1);
+      CHECK_EQ(tracked.nth(0).value.value, 10);
+      CHECK_EQ(tracked.nth(1).value.value, 20);
     }
 
     tracked.clear();
   }
 
-  if (tracker::constructions != tracker::destructions) {
-    return 17;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // --- Custom non-transparent Compare (reverse order) ---
   {
     metl::flat_map<int, int, 4, int_greater> rmap;
-    if (!rmap.try_emplace(1, 100).second || !rmap.try_emplace(3, 300).second ||
-        !rmap.try_emplace(2, 200).second) {
-      return 46;
-    }
+    CHECK(rmap.try_emplace(1, 100).second);
+    CHECK(rmap.try_emplace(3, 300).second);
+    CHECK(rmap.try_emplace(2, 200).second);
 
     // Stored in descending order.
-    if (rmap.nth(0).key != 3 || rmap.nth(1).key != 2 || rmap.nth(2).key != 1) {
-      return 18;
+    if (CHECK_EQ(rmap.size(), 3u)) {
+      CHECK_EQ(rmap.nth(0).key, 3);
+      CHECK_EQ(rmap.nth(1).key, 2);
+      CHECK_EQ(rmap.nth(2).key, 1);
     }
 
-    if (!rmap.contains(2) || rmap.contains(99)) {
-      return 19;
-    }
+    CHECK(rmap.contains(2));
+    CHECK(!rmap.contains(99));
 
     const auto p = rmap.find(2);
-    if (p == rmap.end() || p->value != 200) {
-      return 20;
+    if (CHECK(p != rmap.end())) {
+      CHECK_EQ(p->value, 200);
     }
 
     // lower_bound with reverse: first element NOT > key.
     auto lb = rmap.lower_bound(2);
-    if (lb == rmap.end() || lb->key != 2) {
-      return 21;
+    if (CHECK(lb != rmap.end())) {
+      CHECK_EQ(lb->key, 2);
     }
 
-    if (!rmap.erase(3) || rmap.contains(3) || rmap.nth(0).key != 2) {
-      return 22;
+    CHECK(rmap.erase(3));
+    CHECK(!rmap.contains(3));
+    if (CHECK_EQ(rmap.size(), 2u)) {
+      CHECK_EQ(rmap.nth(0).key, 2);
     }
   }
 
   // --- Heterogeneous lookup with const char* + cstr_less ---
   {
     metl::flat_map<const char*, int, 4, cstr_less> smap;
-    if (!smap.try_emplace("banana", 2).second || !smap.try_emplace("apple", 1).second ||
-        !smap.try_emplace("cherry", 3).second) {
-      return 47;
-    }
+    CHECK(smap.try_emplace("banana", 2).second);
+    CHECK(smap.try_emplace("apple", 1).second);
+    CHECK(smap.try_emplace("cherry", 3).second);
 
     // Sorted in strcmp order: apple, banana, cherry.
-    if (std::strcmp(smap.nth(0).key, "apple") != 0) {
-      return 23;
-    }
-    if (std::strcmp(smap.nth(1).key, "banana") != 0) {
-      return 24;
-    }
-    if (std::strcmp(smap.nth(2).key, "cherry") != 0) {
-      return 25;
+    if (CHECK_EQ(smap.size(), 3u)) {
+      CHECK_EQ(std::strcmp(smap.nth(0).key, "apple"), 0);
+      CHECK_EQ(std::strcmp(smap.nth(1).key, "banana"), 0);
+      CHECK_EQ(std::strcmp(smap.nth(2).key, "cherry"), 0);
     }
 
     // Heterogeneous lookup via cstr_view (a different type than const char*).
     cstr_view vb{"banana"};
     const auto pb = smap.find(vb);
-    if (pb == smap.end() || pb->value != 2) {
-      return 26;
+    if (CHECK(pb != smap.end())) {
+      CHECK_EQ(pb->value, 2);
     }
 
     cstr_view va{"apple"};
     cstr_view vmissing{"kiwi"};
-    if (!smap.contains(va) || smap.contains(vmissing)) {
-      return 27;
-    }
+    CHECK(smap.contains(va));
+    CHECK(!smap.contains(vmissing));
 
     // Heterogeneous lower_bound / upper_bound.
     cstr_view vc{"cherry"};
     auto lb = smap.lower_bound(vc);
-    if (lb == smap.end() || std::strcmp(lb->key, "cherry") != 0) {
-      return 28;
+    if (CHECK(lb != smap.end())) {
+      CHECK_EQ(std::strcmp(lb->key, "cherry"), 0);
     }
     auto ub = smap.upper_bound(va);
-    if (ub == smap.end() || std::strcmp(ub->key, "banana") != 0) {
-      return 29;
+    if (CHECK(ub != smap.end())) {
+      CHECK_EQ(std::strcmp(ub->key, "banana"), 0);
     }
 
     // Heterogeneous equal_range.
     auto rng = smap.equal_range(vc);
-    if (rng.first == smap.end() || std::strcmp(rng.first->key, "cherry") != 0) {
-      return 30;
+    if (CHECK(rng.first != smap.end())) {
+      CHECK_EQ(std::strcmp(rng.first->key, "cherry"), 0);
     }
-    if (rng.second != smap.end()) {
-      return 31;
-    }
+    CHECK(rng.second == smap.end());
 
     // Heterogeneous erase.
-    if (!smap.erase(vb)) {
-      return 32;
-    }
-    if (smap.contains(vb)) {
-      return 33;
-    }
+    CHECK(smap.erase(vb));
+    CHECK(!smap.contains(vb));
   }
 
   // --- key_comp accessor ---
   {
     metl::flat_map<int, int, 4> dmap;
     auto kc = dmap.key_comp();
-    if (kc(2, 1) || !kc(1, 2)) {
-      return 34;
-    }
+    CHECK(!kc(2, 1));
+    CHECK(kc(1, 2));
   }
 
   // ---- relational operators -------------------------------------------------
@@ -363,48 +353,43 @@ int main() {
     metl::flat_map<int, int, 4> b;
     metl::flat_map<int, int, 8> wide;  // same entries, different capacity
     for (int i = 1; i <= 2; ++i) {
-      if (!a.try_emplace(i, i * 10).second || !b.try_emplace(i, i * 10).second ||
-          !wide.try_emplace(i, i * 10).second) {
-        return 35;
-      }
+      CHECK(a.try_emplace(i, i * 10).second);
+      CHECK(b.try_emplace(i, i * 10).second);
+      CHECK(wide.try_emplace(i, i * 10).second);
     }
 
-    if (!(a == b) || (a != b)) {
-      return 36;
-    }
-    if (!(a == wide) || (a != wide)) {
-      return 37;  // capacity must not affect equality
-    }
-    if (!(a <= b) || !(a >= b) || (a < b) || (a > b)) {
-      return 38;
-    }
+    CHECK(a == b);
+    CHECK(!(a != b));
+    // The capacity must not affect equality.
+    CHECK(a == wide);
+    CHECK(!(a != wide));
+    CHECK(a <= b);
+    CHECK(a >= b);
+    CHECK(!(a < b));
+    CHECK(!(a > b));
 
     // Same keys, one differing value: ordering falls through to the value.
     metl::flat_map<int, int, 4> higher_value;
-    if (!higher_value.try_emplace(1, 10).second || !higher_value.try_emplace(2, 21).second) {
-      return 39;
-    }
-    if ((a == higher_value) || !(a < higher_value) || !(higher_value > a)) {
-      return 40;
-    }
+    CHECK(higher_value.try_emplace(1, 10).second);
+    CHECK(higher_value.try_emplace(2, 21).second);
+    CHECK(!(a == higher_value));
+    CHECK(a < higher_value);
+    CHECK(higher_value > a);
 
     // A prefix orders before the longer sequence.
     metl::flat_map<int, int, 4> prefix;
-    if (!prefix.try_emplace(1, 10).second) {
-      return 41;
-    }
-    if (!(prefix < a) || !(a > prefix) || !(prefix <= a) || (prefix >= a)) {
-      return 42;
-    }
+    CHECK(prefix.try_emplace(1, 10).second);
+    CHECK(prefix < a);
+    CHECK(a > prefix);
+    CHECK(prefix <= a);
+    CHECK(!(prefix >= a));
 
     // A differing KEY outranks the value comparison.
     metl::flat_map<int, int, 4> higher_key;
-    if (!higher_key.try_emplace(1, 10).second || !higher_key.try_emplace(3, 0).second) {
-      return 43;
-    }
-    if (!(a < higher_key)) {
-      return 44;  // key 2 < key 3 decides it, whatever the values are
-    }
+    CHECK(higher_key.try_emplace(1, 10).second);
+    CHECK(higher_key.try_emplace(3, 0).second);
+    // Key 2 < key 3 decides it, whatever the values are.
+    CHECK(a < higher_key);
 
     // The lhs-greater branches, called as operator< directly (operator> only
     // ever reaches them with the operands swapped). A greater key or value
@@ -421,9 +406,9 @@ int main() {
     // Empty compares equal to empty and below anything non-empty.
     const metl::flat_map<int, int, 4> empty_a;
     const metl::flat_map<int, int, 8> empty_b;
-    if (!(empty_a == empty_b) || !(empty_a < a) || (a < empty_a)) {
-      return 45;
-    }
+    CHECK(empty_a == empty_b);
+    CHECK(empty_a < a);
+    CHECK(!(a < empty_a));
   }
 
   // A heterogeneous equal_range returns every element the key matches, not
