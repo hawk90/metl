@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Fail when a public header is outside the I1/I2 symbol audit (docs/SCOPE.md section 8).
+"""Fail when a public header is outside the I1/I2 symbol audit (docs/SCOPE.md section 8)
+or in none of the products in tests/scenarios/.
 
 The audit proves only what its probe images link. Every public header must be
 either used by one of PROBES or a SUPPORT header (tools/common/header_facts.py). A header used
 means both an #include and a name from it: an #include alone instantiates nothing.
+
+The scenarios are held to the same rule, with NOT_IN_A_SCENARIO as further excuses.
 
 A SUPPORT header that a probe now uses, or that is gone, is an error.
 
@@ -41,13 +44,30 @@ NAME_IN_HEADER = {
     "wait.hpp": "cpu_relax",
 }
 
+# The same for the scenarios, where they use another name of the header.
+NAME_IN_SCENARIO = {
+    "bitfield.hpp": "bitfield_u32",
+    "endian.hpp": "to_big_endian",
+    "format.hpp": "format_hex",
+    "hash.hpp": "hash_combine_all",
+    "lock.hpp": "scoped_lock",
+    "lookup_table.hpp": "make_lookup_table",
+    "parse.hpp": "try_parse_hex",
+    "wait.hpp": "wait_for_event",
+}
+
+NOT_IN_A_SCENARIO = {
+    "mpmc_queue.hpp": "for several cores; the scenarios have one (#890)",
+}
+
 def used(header: str, probe_text: str, names: dict[str, str]) -> bool:
     return names_header(header, strip_comments(probe_text), names)
 
 
-def check(headers: list[str], probe_text: str, names: dict[str, str], not_linked: dict[str, str]) -> list[str]:
+def check(headers: list[str], probe_text: str, names: dict[str, str], not_linked: dict[str, str],
+          problem: str = "no probe includes and uses it. Add it to a probe") -> list[str]:
     linked = {header for header in headers if used(header, probe_text, names)}
-    errors = coverage_problems(headers, linked, not_linked, "no probe includes and uses it. Add it to a probe")
+    errors = coverage_problems(headers, linked, not_linked, problem)
     return errors + [f"{header}: named in NAME_IN_HEADER, but there is no such public header"
                      for header in sorted(set(names) - set(headers))]
 
@@ -102,11 +122,15 @@ def main() -> int:
         return 2
     probe_text = "".join((REPO / probe).read_text() for probe in PROBES)
     errors = check(headers, probe_text, NAME_IN_HEADER, SUPPORT)
+    scenarios = "".join(path.read_text() for path in sorted((REPO / "tests" / "scenarios").iterdir()))
+    errors += check(headers, scenarios, NAME_IN_HEADER | NAME_IN_SCENARIO, SUPPORT | NOT_IN_A_SCENARIO,
+                    "no scenario includes and uses it. Add it to one in tests/scenarios/")
     for error in errors:
         print(f"error: {error}", file=sys.stderr)
     if errors:
         return 1
-    print(f"Probe coverage OK: {len(headers) - len(SUPPORT)} of {len(headers)} headers linked, {len(SUPPORT)} listed with a reason")
+    print(f"Probe coverage OK: {len(headers) - len(SUPPORT)} of {len(headers)} headers linked, {len(SUPPORT)} listed with a reason; "
+          f"{len(headers) - len(SUPPORT) - len(NOT_IN_A_SCENARIO)} in a scenario")
     return 0
 
 

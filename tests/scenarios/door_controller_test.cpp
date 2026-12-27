@@ -240,6 +240,7 @@ struct event {
   std::uint8_t door;
 };
 using counters = std::array<std::uint32_t, kKinds>;
+using listener = metl::delegate<void(const event&)>;
 using events = metl::event_dispatcher<void(const event&), 4>;
 
 counters g_shown{};
@@ -276,9 +277,9 @@ class controller {
       doors_[d].self = this;
       doors_[d].index = d;
     }
-    siren_id_ = on_event.subscribe(events::delegate_type::bind<controller, &controller::sound_siren>(*this));
-    static_cast<void>(on_event.subscribe(events::delegate_type::bind<controller, &controller::log>(*this)));
-    static_cast<void>(on_event.subscribe(events::delegate_type::from_function<&display>()));
+    siren_id_ = on_event.subscribe(listener::bind<controller, &controller::sound_siren>(*this));
+    static_cast<void>(on_event.subscribe(listener::bind<controller, &controller::log>(*this)));
+    static_cast<void>(on_event.subscribe(listener::from_function<&display>()));
   }
   controller(const controller&) = delete;
   controller& operator=(const controller&) = delete;
@@ -337,8 +338,7 @@ class controller {
     CHECK(on_event.unsubscribe(siren_id_));
     timers_.after(kSirenFor, [this] {
       siren = false;
-      siren_id_ =
-          on_event.subscribe(events::delegate_type::bind<controller, &controller::sound_siren>(*this));
+      siren_id_ = on_event.subscribe(listener::bind<controller, &controller::sound_siren>(*this));
     });
   }
 
