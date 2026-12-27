@@ -321,56 +321,43 @@ int main() {
   metl::span<int> writable(values);
   metl::span<const int> readable(writable);
 
-  if (readable.size_bytes() != sizeof(values)) {
-    return 1;
-  }
+  CHECK_EQ(readable.size_bytes(), sizeof(values));
 
   writable[1] = 99;
 
-  if (values[1] != 99) {
-    return 2;
-  }
+  CHECK_EQ(values[1], 99);
 
   std::size_t sum = 0;
   for (int value : readable) {
     sum += static_cast<std::size_t>(value);
   }
 
-  if (sum != 139) {
-    return 3;
-  }
+  CHECK_EQ(sum, 139u);
 
   // Fixed-extent runtime use.
   int fixed_values[] = {1, 2, 3, 4, 5};
   metl::span<int, 5> fixed(fixed_values);
 
-  if (fixed.size() != 5 || fixed.extent != 5) {
-    return 4;
-  }
+  CHECK_EQ(fixed.size(), 5u);
+  CHECK_EQ(fixed.extent, 5u);
 
   // Reverse iterators.
   int reverse_sum = 0;
   for (auto it = fixed.rbegin(); it != fixed.rend(); ++it) {
     reverse_sum = reverse_sum * 10 + *it;
   }
-  if (reverse_sum != 54321) {
-    return 5;
-  }
+  CHECK_EQ(reverse_sum, 54321);
 
   // as_bytes.
   auto bytes = metl::as_bytes(fixed);
-  if (bytes.size() != sizeof(fixed_values)) {
-    return 6;
-  }
+  CHECK_EQ(bytes.size(), sizeof(fixed_values));
   static_assert(std::is_same<decltype(bytes)::element_type, const std::byte>::value,
                 "as_bytes yields const byte");
   static_assert(decltype(bytes)::extent == sizeof(int) * 5, "as_bytes preserves fixed extent");
 
   // as_writable_bytes.
   auto wbytes = metl::as_writable_bytes(fixed);
-  if (wbytes.size() != sizeof(fixed_values)) {
-    return 7;
-  }
+  CHECK_EQ(wbytes.size(), sizeof(fixed_values));
   static_assert(std::is_same<decltype(wbytes)::element_type, std::byte>::value,
                 "as_writable_bytes yields mutable byte");
 
@@ -378,43 +365,37 @@ int main() {
   for (std::size_t i = 0; i < sizeof(int); ++i) {
     wbytes[i] = std::byte{0};
   }
-  if (fixed_values[0] != 0) {
-    return 8;
-  }
+  CHECK_EQ(fixed_values[0], 0);
 
   // Templated subspan returning fixed extent on dynamic source.
   metl::span<int> dyn_view(fixed_values);
   auto sub = dyn_view.subspan<1, 2>();
   static_assert(decltype(sub)::extent == 2, "subspan<1,2> on dynamic still yields fixed extent 2");
-  if (sub.size() != 2 || sub[0] != 2 || sub[1] != 3) {
-    return 9;
+  if (CHECK_EQ(sub.size(), 2u)) {
+    CHECK_EQ(sub[0], 2);
+    CHECK_EQ(sub[1], 3);
   }
 
   // From std::array.
   std::array<int, 4> stdarr{100, 200, 300, 400};
   metl::span<int> from_array(stdarr);
-  if (from_array.size() != 4 || from_array[3] != 400) {
-    return 10;
+  if (CHECK_EQ(from_array.size(), 4u)) {
+    CHECK_EQ(from_array[3], 400);
   }
 
   // as_bytes on dynamic-extent span yields dynamic-extent.
   auto dyn_bytes = metl::as_bytes(metl::span<int>(fixed_values));
   static_assert(decltype(dyn_bytes)::extent == metl::dynamic_extent, "dynamic span -> dynamic bytes");
-  if (dyn_bytes.size() != sizeof(fixed_values)) {
-    return 11;
-  }
+  CHECK_EQ(dyn_bytes.size(), sizeof(fixed_values));
 
   // Default ctor for Extent==0.
   metl::span<int, 0> empty_fixed;
-  if (!empty_fixed.empty() || empty_fixed.size() != 0) {
-    return 12;
-  }
+  CHECK(empty_fixed.empty());
+  CHECK_EQ(empty_fixed.size(), 0u);
 
   // Default ctor for dynamic_extent.
   metl::span<int> empty_dyn;
-  if (!empty_dyn.empty()) {
-    return 13;
-  }
+  CHECK(empty_dyn.empty());
 
   // --- runtime subview API ---------------------------------------------------
   // The constexpr checks above run these only in constant evaluation, which does
@@ -423,56 +404,55 @@ int main() {
   int rt[] = {1, 2, 3, 4, 5};
   metl::span<int> rt_view(rt);
 
-  if (rt_view.front() != 1 || rt_view.back() != 5) {
-    return 14;
-  }
+  CHECK_EQ(rt_view.front(), 1);
+  CHECK_EQ(rt_view.back(), 5);
 
   metl::span<int, 5> rt_fixed(rt);
-  if (rt_fixed.front() != 1 || rt_fixed.back() != 5) {
-    return 15;
-  }
+  CHECK_EQ(rt_fixed.front(), 1);
+  CHECK_EQ(rt_fixed.back(), 5);
 
   const auto head = rt_view.first(2);
-  if (head.size() != 2 || head[0] != 1 || head[1] != 2) {
-    return 16;
+  if (CHECK_EQ(head.size(), 2u)) {
+    CHECK_EQ(head[0], 1);
+    CHECK_EQ(head[1], 2);
   }
 
   const auto tail = rt_view.last(2);
-  if (tail.size() != 2 || tail[0] != 4 || tail[1] != 5) {
-    return 17;
+  if (CHECK_EQ(tail.size(), 2u)) {
+    CHECK_EQ(tail[0], 4);
+    CHECK_EQ(tail[1], 5);
   }
 
   // Both subspan overloads: with an explicit count, and with the default
   // dynamic_extent count that makes it run to the end.
   const auto mid = rt_view.subspan(1, 3);
-  if (mid.size() != 3 || mid[0] != 2 || mid[2] != 4) {
-    return 18;
+  if (CHECK_EQ(mid.size(), 3u)) {
+    CHECK_EQ(mid[0], 2);
+    CHECK_EQ(mid[2], 4);
   }
 
   const auto rest = rt_view.subspan(2);
-  if (rest.size() != 3 || rest[0] != 3 || rest[2] != 5) {
-    return 19;
+  if (CHECK_EQ(rest.size(), 3u)) {
+    CHECK_EQ(rest[0], 3);
+    CHECK_EQ(rest[2], 5);
   }
 
   // Degenerate but legal edges: empty results at both ends.
-  if (!rt_view.first(0).empty() || !rt_view.last(0).empty()) {
-    return 20;
-  }
-  if (!rt_view.subspan(rt_view.size()).empty()) {
-    return 21;
-  }
-  if (!rt_view.subspan(1, 0).empty()) {
-    return 22;
-  }
+  CHECK(rt_view.first(0).empty());
+  CHECK(rt_view.last(0).empty());
+  CHECK(rt_view.subspan(rt_view.size()).empty());
+  CHECK(rt_view.subspan(1, 0).empty());
 
   // Template first<N>/last<N> are separate functions from the overloads above.
   const auto head_t = rt_view.first<2>();
-  if (head_t.size() != 2 || head_t[0] != 1 || head_t[1] != 2) {
-    return 24;
+  if (CHECK_EQ(head_t.size(), 2u)) {
+    CHECK_EQ(head_t[0], 1);
+    CHECK_EQ(head_t[1], 2);
   }
   const auto tail_t = rt_view.last<2>();
-  if (tail_t.size() != 2 || tail_t[0] != 4 || tail_t[1] != 5) {
-    return 25;
+  if (CHECK_EQ(tail_t.size(), 2u)) {
+    CHECK_EQ(tail_t[0], 4);
+    CHECK_EQ(tail_t[1], 5);
   }
   static_assert(decltype(head_t)::extent == 2, "first<2> yields a fixed extent");
   static_assert(decltype(tail_t)::extent == 2, "last<2> yields a fixed extent");
@@ -481,15 +461,17 @@ int main() {
   // those functions guards.
   const auto fixed_head = rt_fixed.first<3>();
   const auto fixed_tail = rt_fixed.last<3>();
-  if (fixed_head.size() != 3 || fixed_head[0] != 1 || fixed_tail[2] != 5) {
-    return 26;
+  if (CHECK_EQ(fixed_head.size(), 3u)) {
+    CHECK_EQ(fixed_head[0], 1);
   }
+  CHECK_EQ(fixed_tail[2], 5);
 
   // The whole span through subspan, so offset 0 with an explicit full count is
   // exercised as well as the default.
   const auto whole = rt_view.subspan(0, rt_view.size());
-  if (whole.size() != rt_view.size() || whole.front() != 1 || whole.back() != 5) {
-    return 23;
+  if (CHECK_EQ(whole.size(), rt_view.size())) {
+    CHECK_EQ(whole.front(), 1);
+    CHECK_EQ(whole.back(), 5);
   }
 
   // Nothing taken from nothing.

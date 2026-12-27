@@ -67,19 +67,18 @@ struct move_only_owner {
 
 int main() {
   metl::arena_allocator<256> arena;
-  if (!arena.empty() || arena.capacity() != 256 || arena.used() != 0) {
-    return 1;
-  }
+  CHECK(arena.empty());
+  CHECK_EQ(arena.capacity(), 256u);
+  CHECK_EQ(arena.used(), 0u);
 
   void* raw = arena.try_allocate(3, 1);
-  if (raw == nullptr || arena.used() == 0) {
-    return 2;
-  }
+  CHECK(raw != nullptr);
+  CHECK(!(arena.used() == 0));
 
   const auto first_mark = arena.mark();
   aligned_value* aligned = arena.try_emplace<aligned_value>(1u, 2u);
-  if (aligned == nullptr || (reinterpret_cast<std::uintptr_t>(aligned) % alignof(aligned_value)) != 0u) {
-    return 3;
+  if (CHECK(aligned != nullptr)) {
+    CHECK_EQ((reinterpret_cast<std::uintptr_t>(aligned) % alignof(aligned_value)), 0u);
   }
 
   tracker::constructions = 0;
@@ -87,43 +86,38 @@ int main() {
 
   const auto object_mark = arena.mark();
   tracker* value = arena.try_emplace<tracker>(4, 5);
-  if (value == nullptr || value->lhs != 4 || value->rhs != 5 || tracker::constructions != 1) {
-    return 4;
+  if (CHECK(value != nullptr)) {
+    CHECK_EQ(value->lhs, 4);
+    CHECK_EQ(value->rhs, 5);
   }
+  CHECK_EQ(tracker::constructions, 1);
 
   arena.rewind(object_mark);
-  if (tracker::destructions != 1) {
-    return 5;
-  }
+  CHECK_EQ(tracker::destructions, 1);
 
   tracker* reused = arena.try_emplace<tracker>(7, 8);
-  if (reused == nullptr || reused->lhs != 7 || reused->rhs != 8) {
-    return 6;
+  if (CHECK(reused != nullptr)) {
+    CHECK_EQ(reused->lhs, 7);
+    CHECK_EQ(reused->rhs, 8);
   }
 
   const std::size_t used_before_fail = arena.used();
-  if (arena.try_allocate(1024, 1) != nullptr || arena.used() != used_before_fail) {
-    return 7;
-  }
+  CHECK(arena.try_allocate(1024, 1) == nullptr);
+  CHECK_EQ(arena.used(), used_before_fail);
 
   arena.rewind(first_mark);
-  if (arena.used() > first_mark.offset || tracker::destructions != 2) {
-    return 8;
-  }
+  CHECK(!(arena.used() > first_mark.offset));
+  CHECK_EQ(tracker::destructions, 2);
 
   void* reused_raw = arena.try_allocate(8, alignof(std::uint32_t));
-  if (reused_raw == nullptr) {
-    return 9;
-  }
+  CHECK(reused_raw != nullptr);
 
   arena.reset();
-  if (!arena.empty() || arena.used() != 0 || arena.remaining() != 256) {
-    return 10;
-  }
+  CHECK(arena.empty());
+  CHECK_EQ(arena.used(), 0u);
+  CHECK_EQ(arena.remaining(), 256u);
 
-  if (tracker::constructions != tracker::destructions) {
-    return 11;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // Raw allocate + rewind scenario: interleave raw allocations with typed
   // emplacements, ensure rewind walks back through both kinds safely without
@@ -133,64 +127,44 @@ int main() {
 
   const auto stage0 = arena.mark();
   void* raw_a = arena.try_allocate(4, 1);
-  if (raw_a == nullptr) {
-    return 12;
-  }
+  CHECK(raw_a != nullptr);
 
   tracker* typed_a = arena.try_emplace<tracker>(10, 11);
-  if (typed_a == nullptr || tracker::constructions != 1) {
-    return 13;
-  }
+  CHECK(typed_a != nullptr);
+  CHECK_EQ(tracker::constructions, 1);
 
   void* raw_b = arena.try_allocate(7, 1);
-  if (raw_b == nullptr) {
-    return 14;
-  }
+  CHECK(raw_b != nullptr);
 
   tracker* typed_b = arena.try_emplace<tracker>(20, 21);
-  if (typed_b == nullptr || tracker::constructions != 2) {
-    return 15;
-  }
+  CHECK(typed_b != nullptr);
+  CHECK_EQ(tracker::constructions, 2);
 
   void* raw_c = arena.try_allocate(2, alignof(std::uint16_t));
-  if (raw_c == nullptr) {
-    return 16;
-  }
+  CHECK(raw_c != nullptr);
 
   // Rewind across mixed raw + typed records. Both typed objects must be
   // destroyed exactly once. Raw allocations must not invoke any destroy hook.
   arena.rewind(stage0);
-  if (tracker::destructions != 2) {
-    return 17;
-  }
-  if (arena.used() != stage0.offset) {
-    return 18;
-  }
+  CHECK_EQ(tracker::destructions, 2);
+  CHECK_EQ(arena.used(), stage0.offset);
 
   // Allocate raw memory after rewind to confirm the offset state is clean.
   void* fresh_raw = arena.try_allocate(8, alignof(std::uint64_t));
-  if (fresh_raw == nullptr) {
-    return 19;
-  }
-  if ((reinterpret_cast<std::uintptr_t>(fresh_raw) % alignof(std::uint64_t)) != 0u) {
-    return 20;
-  }
+  CHECK(fresh_raw != nullptr);
+  CHECK_EQ((reinterpret_cast<std::uintptr_t>(fresh_raw) % alignof(std::uint64_t)), 0u);
 
   arena.reset();
-  if (!arena.empty() || arena.used() != 0) {
-    return 21;
-  }
+  CHECK(arena.empty());
+  CHECK_EQ(arena.used(), 0u);
 
   // Final balance check: no typed object was leaked across the mixed scenario.
-  if (tracker::constructions != tracker::destructions) {
-    return 22;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // Zero-byte raw allocate returns nullptr without consuming any space.
   const std::size_t used_before_zero = arena.used();
-  if (arena.try_allocate(0, 1) != nullptr || arena.used() != used_before_zero) {
-    return 23;
-  }
+  CHECK(arena.try_allocate(0, 1) == nullptr);
+  CHECK_EQ(arena.used(), used_before_zero);
 
   // used() is exactly payload + padding + one record per allocation, and each
   // payload starts where the previous record ended (rounded up to alignment).

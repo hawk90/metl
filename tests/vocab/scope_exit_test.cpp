@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <type_traits>
 #include <utility>
 
@@ -61,24 +63,19 @@ constexpr bool guard_movable = std::is_move_constructible_v<metl::scope_exit<F>>
 template <typename F>
 constexpr bool guard_nothrow_movable = std::is_nothrow_move_constructible_v<metl::scope_exit<F>>;
 
-// Returns 0, or the failed step.
-int move_copies_a_throwing_move() {
+void move_copies_a_throwing_move() {
   int runs = 0;
   {
     metl::scope_exit<copy_cleanup> source(copy_cleanup(&runs, 5));
     copy_cleanup::copies = 0;
     copy_cleanup::moves = 0;
     metl::scope_exit<copy_cleanup> target(std::move(source));
-    if (copy_cleanup::copies != 1 || copy_cleanup::moves != 0) {
-      return 1;
-    }
-    if (source.active() || !target.active()) {
-      return 2;
-    }
+    CHECK_EQ(copy_cleanup::copies, 1);
+    CHECK_EQ(copy_cleanup::moves, 0);
+    CHECK(!source.active());
+    CHECK(target.active());
   }
-  if (runs != 5) {
-    return 3;
-  }
+  CHECK_EQ(runs, 5);
 #if !METL_NO_EXCEPTIONS
   // The copy throws: the source keeps its callable and stays armed.
   runs = 0;
@@ -92,34 +89,26 @@ int move_copies_a_throwing_move() {
       threw = true;
     }
     copy_cleanup::throw_on_copy = false;
-    if (!threw || !source.active()) {
-      return 4;
-    }
+    CHECK(threw);
+    CHECK(source.active());
   }
-  if (runs != 7) {
-    return 5;
-  }
+  CHECK_EQ(runs, 7);
 #else
   runs = 7;
 #endif
-  if (!guard_movable<move_only_nothrow> || !guard_nothrow_movable<move_only_nothrow> ||
-      guard_movable<move_only_throwing> || !guard_movable<copy_cleanup> ||
-      guard_nothrow_movable<copy_cleanup>) {
-    return 6;
-  }
+  CHECK(guard_movable<move_only_nothrow>);
+  CHECK(guard_nothrow_movable<move_only_nothrow>);
+  CHECK(!guard_movable<move_only_throwing>);
+  CHECK(guard_movable<copy_cleanup>);
+  CHECK(!guard_nothrow_movable<copy_cleanup>);
   // A released guard stays released when moved.
   {
     auto released = metl::make_scope_exit([&runs]() noexcept { ++runs; });
     released.release();
     auto moved = std::move(released);
-    if (moved.active()) {
-      return 7;
-    }
+    CHECK(!moved.active());
   }
-  if (runs != 7) {
-    return 8;
-  }
-  return 0;
+  CHECK_EQ(runs, 7);
 }
 
 }  // namespace
@@ -132,21 +121,15 @@ int main() {
     auto guard = metl::make_scope_exit([]() noexcept { ++g_cleanup_count; });
     (void)guard;
   }
-  if (g_cleanup_count != 1) {
-    return 1;
-  }
+  CHECK_EQ(g_cleanup_count, 1);
 
   // release() disarms the guard.
   {
     auto guard = metl::make_scope_exit([]() noexcept { ++g_cleanup_count; });
     guard.release();
-    if (guard.active()) {
-      return 2;
-    }
+    CHECK(!guard.active());
   }
-  if (g_cleanup_count != 1) {
-    return 3;
-  }
+  CHECK_EQ(g_cleanup_count, 1);
 
   // A callable returning a [[nodiscard]] type (metl::expected is one) runs, and
   // its result is dropped without a warning inside the guard; this file builds
@@ -158,9 +141,7 @@ int main() {
     });
     (void)guard;
   }
-  if (g_cleanup_count != 2) {
-    return 40;
-  }
+  CHECK_EQ(g_cleanup_count, 2);
   g_cleanup_count = 1;
 
   // CTAD deduction works on a stack-built guard with function pointer.
@@ -168,50 +149,34 @@ int main() {
     metl::scope_exit guard(&increment_cleanup);
     (void)guard;
   }
-  if (g_cleanup_count != 2) {
-    return 4;
-  }
+  CHECK_EQ(g_cleanup_count, 2);
 
   // Move transfers ownership; only one fires.
   {
     auto guard_a = metl::make_scope_exit([]() noexcept { ++g_cleanup_count; });
     auto guard_b = static_cast<decltype(guard_a)&&>(guard_a);
-    if (guard_a.active()) {
-      return 5;
-    }
-    if (!guard_b.active()) {
-      return 6;
-    }
+    CHECK(!guard_a.active());
+    CHECK(guard_b.active());
   }
-  if (g_cleanup_count != 3) {
-    return 7;
-  }
+  CHECK_EQ(g_cleanup_count, 3);
 
   // Macro form fires exactly once when the scope exits.
   {
     int local = 0;
     METL_SCOPE_EXIT(local = 42);
-    if (local != 0) {
-      return 8;
-    }
+    CHECK_EQ(local, 0);
     METL_SCOPE_EXIT(++g_cleanup_count);
   }
-  if (g_cleanup_count != 4) {
-    return 9;
-  }
+  CHECK_EQ(g_cleanup_count, 4);
 
   // Two macros in same scope should both fire (each named after its own line, __LINE__).
   {
     METL_SCOPE_EXIT(++g_cleanup_count);
     METL_SCOPE_EXIT(++g_cleanup_count);
   }
-  if (g_cleanup_count != 6) {
-    return 10;
-  }
+  CHECK_EQ(g_cleanup_count, 6);
 
-  if (const int step = move_copies_a_throwing_move(); step != 0) {
-    return 50 + step;
-  }
+  move_copies_a_throwing_move();
 
-  return 0;
+  return metl_test::exit_code();
 }

@@ -1,3 +1,4 @@
+#include "metl_check.hpp"
 #include "test_elements.hpp"
 
 #include <metl/spsc_queue.hpp>
@@ -26,55 +27,44 @@ struct move_only_value {
 int main() {
   // Basic push/pop on a small queue.
   metl::spsc_queue<int, 4> queue;
-  if (!queue.empty() || queue.full() || queue.size_approx() != 0 || queue.capacity() != 4) {
-    return 1;
-  }
+  CHECK(queue.empty());
+  CHECK(!queue.full());
+  CHECK_EQ(queue.size_approx(), 0u);
+  CHECK_EQ(queue.capacity(), 4u);
 
-  if (!queue.try_push(1) || !queue.try_push(2) || !queue.try_push(3) || !queue.try_push(4)) {
-    return 2;
-  }
+  CHECK(queue.try_push(1));
+  CHECK(queue.try_push(2));
+  CHECK(queue.try_push(3));
+  CHECK(queue.try_push(4));
 
-  if (!queue.full() || queue.empty() || queue.size_approx() != 4) {
-    return 3;
-  }
+  CHECK(queue.full());
+  CHECK(!queue.empty());
+  CHECK_EQ(queue.size_approx(), 4u);
 
   // Pushing into a full queue must fail.
-  if (queue.try_push(5)) {
-    return 4;
-  }
+  CHECK(!queue.try_push(5));
 
   // FIFO order on pop.
   int out = -1;
-  if (!queue.try_pop(out) || out != 1) {
-    return 5;
-  }
-  if (!queue.try_pop(out) || out != 2) {
-    return 6;
-  }
-  if (!queue.try_pop(out) || out != 3) {
-    return 7;
-  }
-  if (!queue.try_pop(out) || out != 4) {
-    return 8;
-  }
+  CHECK(queue.try_pop(out));
+  CHECK_EQ(out, 1);
+  CHECK(queue.try_pop(out));
+  CHECK_EQ(out, 2);
+  CHECK(queue.try_pop(out));
+  CHECK_EQ(out, 3);
+  CHECK(queue.try_pop(out));
+  CHECK_EQ(out, 4);
 
   // Now empty: pop fails.
-  if (queue.try_pop(out)) {
-    return 9;
-  }
-  if (!queue.empty()) {
-    return 10;
-  }
+  CHECK(!queue.try_pop(out));
+  CHECK(queue.empty());
 
   // Wrap-around exercise: push/pop many times across the bitmask boundary.
   for (int i = 0; i < 100; ++i) {
-    if (!queue.try_push(i)) {
-      return 11;
-    }
+    CHECK(queue.try_push(i));
     int popped = -1;
-    if (!queue.try_pop(popped) || popped != i) {
-      return 12;
-    }
+    CHECK(queue.try_pop(popped));
+    CHECK_EQ(popped, i);
   }
 
   // try_emplace constructs in place. Use an inner scope so all tracker
@@ -83,65 +73,47 @@ int main() {
   tracker::destructions = 0;
   {
     metl::spsc_queue<tracker, 2> tq;
-    if (!tq.try_emplace(7)) {
-      return 13;
-    }
-    if (!tq.try_emplace(11)) {
-      return 14;
-    }
-    if (tq.try_emplace(99)) {
-      return 15;
-    }
+    CHECK(tq.try_emplace(7));
+    CHECK(tq.try_emplace(11));
+    CHECK(!tq.try_emplace(99));
 
     tracker out_t;
-    if (!tq.try_pop(out_t) || out_t.value != 7) {
-      return 16;
-    }
-    if (!tq.try_pop(out_t) || out_t.value != 11) {
-      return 17;
-    }
+    CHECK(tq.try_pop(out_t));
+    CHECK_EQ(out_t.value, 7);
+    CHECK(tq.try_pop(out_t));
+    CHECK_EQ(out_t.value, 11);
   }
 
   // Destructor of remaining elements: push two, do not pop, let queue dtor clean up.
   {
     metl::spsc_queue<tracker, 2> dq;
-    if (!dq.try_emplace(1)) {
-      return 18;
-    }
-    if (!dq.try_emplace(2)) {
-      return 19;
-    }
+    CHECK(dq.try_emplace(1));
+    CHECK(dq.try_emplace(2));
     // dq goes out of scope here; both elements must be destructed.
   }
 
-  if (tracker::constructions != tracker::destructions) {
-    return 20;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // Move-only push path via try_push(T&&).
   metl::spsc_queue<int, 2> mq;
   int v = 42;
-  if (!mq.try_push(static_cast<int&&>(v))) {
-    return 21;
-  }
+  CHECK(mq.try_push(static_cast<int&&>(v)));
   int popped_mq = 0;
-  if (!mq.try_pop(popped_mq) || popped_mq != 42) {
-    return 22;
-  }
+  CHECK(mq.try_pop(popped_mq));
+  CHECK_EQ(popped_mq, 42);
 
   {
     metl::spsc_queue<move_only_value, 4> move_only_queue;
     move_only_value pushed_value(7);
-    if (!move_only_queue.try_push(static_cast<move_only_value&&>(pushed_value)) ||
-        !move_only_queue.try_emplace(8)) {
-      return 23;
-    }
+    CHECK(move_only_queue.try_push(static_cast<move_only_value&&>(pushed_value)));
+    CHECK(move_only_queue.try_emplace(8));
     move_only_value popped(0);
-    if (!move_only_queue.try_pop(popped) || popped.value != 7 || !move_only_queue.try_pop(popped) ||
-        popped.value != 8 || move_only_queue.try_pop(popped)) {
-      return 24;
-    }
+    CHECK(move_only_queue.try_pop(popped));
+    CHECK_EQ(popped.value, 7);
+    CHECK(move_only_queue.try_pop(popped));
+    CHECK_EQ(popped.value, 8);
+    CHECK(!move_only_queue.try_pop(popped));
   }
 
-  return 0;
+  return metl_test::exit_code();
 }
