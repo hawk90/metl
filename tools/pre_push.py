@@ -14,7 +14,9 @@ an untracked file would be tested here and be missing on CI.
 
   1. every script's --self-test     -- the checkers can still fail
   2. the source gates               -- docs, API contract, progress guarantees,
-                                       the CI merge boundary, and the compile-fail
+                                       the CI merge boundary, the include paths of
+                                       the test sources that workflows compile
+                                       without CMake, and the compile-fail
                                        cases with each compiler and standard ci.yml
                                        runs them with
   2b. the compile-only jobs: `mixed-abi` (intrusive_ptr across GCC and Clang
@@ -590,6 +592,41 @@ for command in ([lib, "-std=c++17", "-O2", "-Iinclude", "-c", "tests/abi/intrusi
 """
 
 
+def direct_compiles():
+    """Each workflow command that compiles a tests/ source without CMake finds
+    that source's quoted includes with the -I flags it passes. No compiler: most
+    of those commands name one this machine lacks (big-endian, #912)."""
+    failures, checked = [], 0
+    for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8").replace("\\\n", " ")
+        for command in text.splitlines():
+            directories = [REPO / flag for flag in re.findall(r"\s-I([\w./-]+)", command)]
+            if not directories or command.lstrip().startswith("#"):
+                continue
+            named = [workflow_env(workflow.name, name) for name in re.findall(r"\$\{?(METL_\w+)", command)]
+            sources = {word for word in [*named, *command.split()] if re.fullmatch(r"tests/[\w./-]+\.cpp", word)}
+            for source in sorted(sources):
+                checked += 1
+                todo, seen = [REPO / source], set()
+                while todo:
+                    path = todo.pop()
+                    seen.add(path)
+                    for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', path.read_text(encoding="utf-8"), re.MULTILINE):
+                        found = next((d / name for d in (path.parent, *directories) if (d / name).is_file()), None)
+                        if found is None:
+                            failures.append(f"{workflow.name}: {source} is compiled without the -I that finds "
+                                            f'"{name}" ({path.relative_to(REPO)})')
+                        elif found not in seen:
+                            todo.append(found)
+    if not checked:
+        failures.append("no workflow command compiles a tests/ source; update direct_compiles() in tools/pre_push.py")
+    for failure in failures:
+        print(f"  FAILED: {failure}")
+    if not failures:
+        print(f"  includes of the {checked} tests/ sources that workflows compile directly ... ok")
+    return not failures
+
+
 def mixed_abi(python):
     """The `mixed-abi` job (#740): intrusive_ptr built by one compiler and used
     from the other, both ways, and each check_abi_tag.py run the job makes."""
@@ -797,7 +834,8 @@ def self_tests(python):
 
 
 def source_gates(python):
-    return steps([(gate[0], [python, *gate]) for gate in GATES]) and compile_fail(python)
+    return (steps([(gate[0], [python, *gate]) for gate in GATES]) and direct_compiles()
+            and compile_fail(python))
 
 
 def release_builds():
