@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+**Highlights.** METL 2.0. The API now uses the standard library's words and rules
+wherever they fit: `find` returns an iterator, `try_emplace` returns a pair, and
+`optional`, `expected` and `span` convert and compare as std's do. Everything
+1.15.0 deprecated is gone. On ARM the containers and the lock-free queues need less
+memory, and small `optional` and `expected` values return in a register. A program
+and a library built with different METL settings no longer link, instead of
+quietly running with the wrong checks. For the final step, seven small versions of
+real products, from a battery pack to a firmware update, run on four Cortex-M cores
+under QEMU.
+
+**No release is tested on a physical board.** QEMU does not show caches, DMA, bus
+timing or power: check those on your hardware.
+
+**Upgrading from 2.0.0-rc.1.** Rebuild everything: the ABI namespace is now
+`metl::v2::h...`, without `rc1_`. Nothing else changes.
+
+**Upgrading from 1.15.0.** First build on 1.15.0 without deprecation warnings: each
+one names its replacement. Then most changes stop the compiler or the linker, and the
+sections of the pre-releases below describe each one. These compile and run
+differently, so look for them:
+
+- *Checks.* A build that does not set `METL_HARDENING` is FAST even without `NDEBUG`.
+  Set `METL_HARDENING_LEVEL=2` in CMake to keep the Debug checks.
+- *Checks.* `arena_allocator::allocate` and `monotonic_buffer::allocate` assert where
+  they returned null. Use `try_allocate` to test for failure.
+- *Checks.* An element constructor that inserts into the container it is being inserted
+  into stops the program. It corrupted memory before.
+- *Order.* The unordered containers iterate in another order, and their
+  `bucket_count` is half what it was.
+- *Order.* `handle_pool` reuses freed slots oldest first.
+- *Moves.* A container that was moved from is valid, but do not count on it being
+  empty: call `clear()` or assign to it. Moving a whole `flat_set`,
+  `static_unordered_set` or `fixed_priority_queue` empties the source if it throws
+  part-way.
+- *Types.* `metl::span(array)` of a `std::array` has a fixed extent.
+- *Types.* An `unexpected` assigned to an `expected` whose value can be built from
+  anything stores the error.
+- *Types.* `fsm` reads its tables by reference, so they must live as long as it does.
+- *Types.* A comparator, hasher or key equality with a const and a non-const call
+  operator has the const one called.
+- *Memory.* On Cortex-M, `spsc_queue`, `spsc_byte_ring` and `mpmc_queue` are aligned
+  to 8, not 64. A ring that feeds DMA on a Cortex-M7 should name its line size:
+  `spsc_byte_ring<N, 32>`.
+- *Memory.* A set of one- or two-byte keys can take more memory. Use a `metl::bitset`.
+- *Build.* Under `add_subdirectory` or `FetchContent`, METL's tests and docs are not
+  built.
+
+### Fixed
+
+- MSVC no longer warns about unreachable code (C4702) in a protothread that loops
+  with `for (;;)` and never ends. Other compilers get the same code as before (#923).
+
 ## [2.0.0-rc.1] - 2026-12-26
 
 **Highlights.** The first release candidate of 2.0: no further break is planned,

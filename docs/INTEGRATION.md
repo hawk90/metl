@@ -16,7 +16,7 @@ add_subdirectory(third_party/metl)
 include(FetchContent)
 FetchContent_Declare(metl
   GIT_REPOSITORY https://github.com/hawk90/metl.git
-  GIT_TAG        v2.0.0-rc.1)
+  GIT_TAG        v2.0.0)
 FetchContent_MakeAvailable(metl)
 
 # 3. Installed: cmake -B build && cmake --install build --prefix <dir>
