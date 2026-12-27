@@ -10,13 +10,12 @@ memory-corruption path is treated as a security issue.
 ## Supported versions
 
 metl ships from a single line of development, which is 2.0: security fixes land
-on `main` and in the next 2.x release. Until 2.0.0 is out, that is the next
-pre-release.
+on `main` and in the next 2.x release.
 
 | Version          | Supported                                    |
 | ---------------- | -------------------------------------------- |
 | `main` (HEAD)    | ✅ Yes — fixes land here first               |
-| latest `2.x`     | ✅ Yes — a pre-release until 2.0.0 is out     |
+| latest `2.x`     | ✅ Yes                                       |
 | older `2.x`      | ❌ No — upgrade to the latest                |
 | `1.x` and `0.x`  | ❌ No — upgrade to 2.x                       |
 

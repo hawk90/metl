@@ -54,7 +54,7 @@ Add METL to a CMake project:
 include(FetchContent)
 FetchContent_Declare(metl
   GIT_REPOSITORY https://github.com/hawk90/metl.git
-  GIT_TAG        v2.0.0-rc.1)
+  GIT_TAG        v2.0.0)
 FetchContent_MakeAvailable(metl)
 
 target_link_libraries(app PRIVATE metl::metl)
@@ -258,11 +258,9 @@ checklist. With CMake older than 3.20, run `ctest` inside the build directory.
 
 ## Status
 
-**2.0.0-rc.1** — release candidate of 2.0. Every break planned for 2.0 is in;
-until 2.0.0 the API and ABI change only if a bug fix needs it
-([CHANGELOG.md](CHANGELOG.md)). The last stable release is
-[1.15.0](https://github.com/hawk90/metl/releases/tag/v1.15.0); it gets no further
-fixes ([SECURITY.md](SECURITY.md#supported-versions)).
+**2.0.0** — stable ([CHANGELOG.md](CHANGELOG.md)). It is tested under QEMU, not on a
+physical board ([docs/PLATFORMS.md](docs/PLATFORMS.md)). 1.x gets no further fixes
+([SECURITY.md](SECURITY.md#supported-versions)).
 METL follows [Semantic Versioning](https://semver.org/): the
 public API changes incompatibly only in a new major version. "Public" means every
 header under `include/metl/` except `detail/` and `exp/`, everything in namespace
@@ -273,8 +271,8 @@ removed in a minor release ([docs/SCOPE.md](docs/SCOPE.md) section 3); hash
 *values* (they may change in a minor release -- do not persist them); exact code
 size; and the wording of assert messages.
 
-Coming from 1.15.0? Read the "Upgrading" list of every 2.0.0 pre-release in
-[CHANGELOG.md](CHANGELOG.md), from alpha.1 up. Each covers only its own changes.
+Coming from 1.15.0? Read "Upgrading from 1.15.0" under 2.0.0 in
+[CHANGELOG.md](CHANGELOG.md).
 
 <br>
 
