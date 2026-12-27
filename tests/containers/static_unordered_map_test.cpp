@@ -104,40 +104,35 @@ int value_of(Map& map, const Key& key) {
 
 int main() {
   metl::static_unordered_map<int, int, 4> map;
-  if (!map.empty() || map.capacity() != 4) {
-    return 1;
-  }
+  CHECK(map.empty());
+  CHECK_EQ(map.capacity(), 4u);
 
-  if (!map.try_emplace(1, 10).second || !map.try_emplace(5, 50).second || !map.try_emplace(9, 90).second) {
-    return 2;
-  }
+  CHECK(map.try_emplace(1, 10).second);
+  CHECK(map.try_emplace(5, 50).second);
+  CHECK(map.try_emplace(9, 90).second);
 
-  if (map.size() != 3 || !map.contains(5) || map.contains(2)) {
-    return 3;
-  }
+  CHECK_EQ(map.size(), 3u);
+  CHECK(map.contains(5));
+  CHECK(!map.contains(2));
 
   const auto found = map.find(9);
-  if (found == map.end() || found->value != 90) {
-    return 4;
+  if (CHECK(found != map.end())) {
+    CHECK_EQ(found->value, 90);
   }
 
-  if (map.try_emplace(5, 55).second) {
-    return 5;
-  }
+  CHECK(!map.try_emplace(5, 55).second);
 
   // An existing key is assigned, not inserted: {iterator to it, false}.
   const auto assigned = map.try_insert_or_assign(5, 55);
-  if (assigned.second || assigned.first == map.end() || value_of(map, 5) != 55) {
-    return 6;
-  }
+  CHECK(!assigned.second);
+  CHECK(assigned.first != map.end());
+  CHECK_EQ(value_of(map, 5), 55);
 
-  if (!map.erase(5) || map.contains(5)) {
-    return 7;
-  }
+  CHECK(map.erase(5));
+  CHECK(!map.contains(5));
 
-  if (!map.try_emplace(13, 130).second || value_of(map, 13) != 130) {
-    return 8;
-  }
+  CHECK(map.try_emplace(13, 130).second);
+  CHECK_EQ(value_of(map, 13), 130);
 
   int sum = 0;
   int count = 0;
@@ -146,17 +141,11 @@ int main() {
     ++count;
   }
 
-  if (count != 3 || sum != 230) {
-    return 9;
-  }
+  CHECK_EQ(count, 3);
+  CHECK_EQ(sum, 230);
 
-  if (!map.erase(42)) {
-    if (map.size() != 3) {
-      return 10;
-    }
-  } else {
-    return 10;
-  }
+  CHECK(!map.erase(42));
+  CHECK_EQ(map.size(), 3u);
 
   tracker::constructions = 0;
   tracker::destructions = 0;
@@ -166,20 +155,13 @@ int main() {
     tracked.emplace(1, tracker(10));
     tracked.emplace(2, tracker(20));
 
-    if (tracked.full()) {
-      if (tracked.try_emplace(3, tracker(30)).second) {
-        return 11;
-      }
-    } else {
-      return 11;
-    }
+    CHECK(tracked.full());
+    CHECK(!tracked.try_emplace(3, tracker(30)).second);
 
     tracked.clear();
   }
 
-  if (tracker::constructions != tracker::destructions) {
-    return 12;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // 13: bucket_count is Capacity rounded up to a power of two.
   {
@@ -198,77 +180,62 @@ int main() {
   {
     metl::static_unordered_map<int, int, 4> m;
     int& slot = m[7];
-    if (slot != 0 || m.size() != 1 || !m.contains(7)) {
-      return 14;
-    }
+    CHECK_EQ(slot, 0);
+    CHECK_EQ(m.size(), 1u);
+    CHECK(m.contains(7));
     slot = 42;
-    if (value_of(m, 7) != 42) {
-      return 14;
-    }
+    CHECK_EQ(value_of(m, 7), 42);
 
     // operator[] on existing key just returns the reference, no growth.
     int& again = m[7];
-    if (again != 42 || m.size() != 1) {
-      return 14;
-    }
+    CHECK_EQ(again, 42);
+    CHECK_EQ(m.size(), 1u);
   }
 
   // 15: find returns an iterator, or end().
   {
     metl::static_unordered_map<int, int, 4> m;
-    if (!m.try_emplace(1, 11).second || !m.try_emplace(2, 22).second) {
-      return 20;
-    }
+    CHECK(m.try_emplace(1, 11).second);
+    CHECK(m.try_emplace(2, 22).second);
 
     auto it = m.find(2);
-    if (it == m.end() || it->key != 2 || it->value != 22) {
-      return 15;
+    if (CHECK(it != m.end())) {
+      CHECK_EQ(it->key, 2);
+      CHECK_EQ(it->value, 22);
     }
 
     auto miss = m.find(99);
-    if (miss != m.end()) {
-      return 15;
-    }
+    CHECK(miss == m.end());
 
     const auto& cm = m;
-    if (cm.find(2) == cm.end() || cm.find(99) != cm.end()) {
-      return 15;
-    }
+    CHECK(cm.find(2) != cm.end());
+    CHECK(cm.find(99) == cm.end());
   }
 
   // 16: Heterogeneous lookup with transparent hasher / equal_to.
   {
     metl::static_unordered_map<test_string, int, 8, string_hash, string_equal> m;
-    if (!m.try_emplace(test_string("alpha"), 1).second || !m.try_emplace(test_string("beta"), 2).second) {
-      return 21;
-    }
+    CHECK(m.try_emplace(test_string("alpha"), 1).second);
+    CHECK(m.try_emplace(test_string("beta"), 2).second);
 
     const char* lookup = "alpha";
-    if (!m.contains(lookup)) {
-      return 16;
-    }
+    CHECK(m.contains(lookup));
 
     const auto found_het = m.find(lookup);
-    if (found_het == m.end() || found_het->value != 1) {
-      return 16;
+    if (CHECK(found_het != m.end())) {
+      CHECK_EQ(found_het->value, 1);
     }
 
     auto it = m.find(static_cast<const char*>("beta"));
-    if (it == m.end() || it->value != 2) {
-      return 16;
+    if (CHECK(it != m.end())) {
+      CHECK_EQ(it->value, 2);
     }
     const auto& cm = m;
-    if (cm.find(static_cast<const char*>("beta")) == cm.end() ||
-        cm.find(static_cast<const char*>("gamma")) != cm.end()) {
-      return 16;
-    }
+    CHECK(cm.find(static_cast<const char*>("beta")) != cm.end());
+    CHECK(cm.find(static_cast<const char*>("gamma")) == cm.end());
 
-    if (!m.erase(static_cast<const char*>("alpha"))) {
-      return 16;
-    }
-    if (m.contains(test_string("alpha"))) {
-      return 16;
-    }
+    CHECK(m.erase(static_cast<const char*>("alpha")));
+    CHECK(!m.contains(test_string("alpha")));
 
     // Heterogeneous erase of a key that is not there reports false and leaves
     // the map alone -- including one that was there and is already gone.
@@ -287,19 +254,19 @@ int main() {
     // Multiples of 8, twice the bucket_count, which the identity hash alone would
     // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
     // bucket 0 with a 64-bit size_t; 16 goes to bucket 1).
-    if (!m.try_emplace(0, 100).second || !m.try_emplace(8, 108).second || !m.try_emplace(16, 116).second ||
-        !m.try_emplace(24, 124).second) {
-      return 22;
-    }
-    if (m.size() != 4 || !m.full()) {
-      return 17;
-    }
-    if (value_of(m, 0) != 100 || value_of(m, 8) != 108 || value_of(m, 16) != 116 || value_of(m, 24) != 124) {
-      return 17;
-    }
-    if (!m.erase(8) || !m.try_emplace(32, 132).second || value_of(m, 32) != 132) {
-      return 17;
-    }
+    CHECK(m.try_emplace(0, 100).second);
+    CHECK(m.try_emplace(8, 108).second);
+    CHECK(m.try_emplace(16, 116).second);
+    CHECK(m.try_emplace(24, 124).second);
+    CHECK_EQ(m.size(), 4u);
+    CHECK(m.full());
+    CHECK_EQ(value_of(m, 0), 100);
+    CHECK_EQ(value_of(m, 8), 108);
+    CHECK_EQ(value_of(m, 16), 116);
+    CHECK_EQ(value_of(m, 24), 124);
+    CHECK(m.erase(8));
+    CHECK(m.try_emplace(32, 132).second);
+    CHECK_EQ(value_of(m, 32), 132);
   }
 
   // 18: strided / power-of-two-aligned keys must all be findable under the default
@@ -310,30 +277,23 @@ int main() {
     metl::static_unordered_map<int, int, 64> m;  // bucket_count == 64
     constexpr int stride = 128;
     for (int i = 0; i < 64; ++i) {
-      if (!m.try_emplace(i * stride, i).second) {
-        return 18;
-      }
+      CHECK(m.try_emplace(i * stride, i).second);
     }
-    if (m.size() != 64 || !m.full()) {
-      return 18;
-    }
+    CHECK_EQ(m.size(), 64u);
+    CHECK(m.full());
     for (int i = 0; i < 64; ++i) {
       const auto v = m.find(i * stride);
-      if (v == m.end() || v->value != i) {
-        return 18;
+      if (CHECK(v != m.end())) {
+        CHECK_EQ(v->value, i);
       }
     }
     // A key that was never inserted must not be found.
-    if (m.contains(64 * stride)) {
-      return 18;
-    }
+    CHECK(!m.contains(64 * stride));
     // Erase then reinsert to use freed slots again on the mixed buckets.
-    if (!m.erase(10 * stride) || m.contains(10 * stride)) {
-      return 18;
-    }
-    if (!m.try_emplace(10 * stride, 999).second || value_of(m, 10 * stride) != 999) {
-      return 18;
-    }
+    CHECK(m.erase(10 * stride));
+    CHECK(!m.contains(10 * stride));
+    CHECK(m.try_emplace(10 * stride, 999).second);
+    CHECK_EQ(value_of(m, 10 * stride), 999);
   }
 
   // 19: churn stress — sustained erase+insert of ever-new keys must keep the map
@@ -346,9 +306,7 @@ int main() {
     metl::static_unordered_map<int, int, window, identity_hash> m;
 
     for (int k = 0; k < window; ++k) {
-      if (!m.try_emplace(k, k * 7).second) {
-        return 19;
-      }
+      CHECK(m.try_emplace(k, k * 7).second);
     }
 
     int base = 0;
@@ -356,35 +314,30 @@ int main() {
       const int evicted = base;
       const int inserted = base + window;
 
-      if (!m.erase(evicted)) {
-        return 19;
-      }
-      if (!m.try_emplace(inserted, inserted * 7).second) {
-        return 19;
-      }
+      CHECK(m.erase(evicted));
+      CHECK(m.try_emplace(inserted, inserted * 7).second);
       ++base;
 
       // Size is stable and the just-evicted key is gone.
-      if (m.size() != static_cast<std::size_t>(window) || m.contains(evicted)) {
-        return 19;
-      }
+      CHECK_EQ(m.size(), static_cast<std::size_t>(window));
+      CHECK(!m.contains(evicted));
       // A key never inserted must remain absent (bounded negative lookup).
-      if (m.contains(base + window)) {
-        return 19;
+      CHECK(!m.contains(base + window));
+      if (metl_test::failure_count() != 0) {
+        break;  // the later rounds would only repeat it, thousands of times
       }
     }
 
     // Every currently-live key [base, base + window) must be findable with its value.
     for (int k = base; k < base + window; ++k) {
       const auto v = m.find(k);
-      if (v == m.end() || v->value != k * 7) {
-        return 19;
+      if (CHECK(v != m.end())) {
+        CHECK_EQ(v->value, k * 7);
       }
     }
     // And no straggler outside the live window survives.
-    if (m.contains(base - 1) || m.contains(base + window)) {
-      return 19;
-    }
+    CHECK(!m.contains(base - 1));
+    CHECK(!m.contains(base + window));
   }
 
   // Copy assignment carries the source's hasher across, as the copy

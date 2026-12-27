@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -129,39 +131,34 @@ struct throwing_move_key_hash {
 
 int main() {
   metl::static_unordered_set<int, 4> set;
-  if (!set.empty() || set.capacity() != 4) {
-    return 1;
-  }
+  CHECK(set.empty());
+  CHECK_EQ(set.capacity(), 4u);
 
-  if (!set.try_emplace(1).second || !set.try_emplace(5).second || !set.try_emplace(9).second) {
-    return 2;
-  }
+  CHECK(set.try_emplace(1).second);
+  CHECK(set.try_emplace(5).second);
+  CHECK(set.try_emplace(9).second);
 
-  if (set.size() != 3 || !set.contains(5) || set.contains(2)) {
-    return 3;
-  }
+  CHECK_EQ(set.size(), 3u);
+  CHECK(set.contains(5));
+  CHECK(!set.contains(2));
 
   const auto found = set.find(9);
-  if (found == set.end() || *found != 9) {
-    return 4;
+  if (CHECK(found != set.end())) {
+    CHECK_EQ(*found, 9);
   }
 
   auto found_it = set.find(5);
-  if (found_it == set.end() || *found_it != 5) {
-    return 5;
+  if (CHECK(found_it != set.end())) {
+    CHECK_EQ(*found_it, 5);
   }
 
-  if (set.try_emplace(5).second) {
-    return 6;
-  }
+  CHECK(!set.try_emplace(5).second);
 
-  if (!set.erase(5) || set.contains(5)) {
-    return 7;
-  }
+  CHECK(set.erase(5));
+  CHECK(!set.contains(5));
 
-  if (!set.try_emplace(13).second || !set.contains(13)) {
-    return 8;
-  }
+  CHECK(set.try_emplace(13).second);
+  CHECK(set.contains(13));
 
   int sum = 0;
   int count = 0;
@@ -170,13 +167,10 @@ int main() {
     ++count;
   }
 
-  if (count != 3 || sum != 23) {
-    return 9;
-  }
+  CHECK_EQ(count, 3);
+  CHECK_EQ(sum, 23);
 
-  if (set.erase(42)) {
-    return 10;
-  }
+  CHECK(!set.erase(42));
 
   tracker::constructions = 0;
   tracker::destructions = 0;
@@ -186,16 +180,13 @@ int main() {
     tracked.emplace(tracker(10));
     tracked.emplace(tracker(20));
 
-    if (!tracked.full() || tracked.try_emplace(tracker(30)).second) {
-      return 11;
-    }
+    CHECK(tracked.full());
+    CHECK(!tracked.try_emplace(tracker(30)).second);
 
     tracked.clear();
   }
 
-  if (tracker::constructions != tracker::destructions) {
-    return 12;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // 13: bucket_count is Capacity rounded up to a power of two.
   {
@@ -210,50 +201,38 @@ int main() {
   // 14: find returns an iterator, or end().
   {
     metl::static_unordered_set<int, 4> s;
-    if (!s.try_emplace(7).second || !s.try_emplace(11).second) {
-      return 21;
-    }
+    CHECK(s.try_emplace(7).second);
+    CHECK(s.try_emplace(11).second);
     auto it = s.find(11);
-    if (it == s.end() || *it != 11) {
-      return 14;
+    if (CHECK(it != s.end())) {
+      CHECK_EQ(*it, 11);
     }
-    if (s.find(99) != s.end()) {
-      return 14;
-    }
+    CHECK(s.find(99) == s.end());
     const auto& cs = s;
-    if (cs.find(11) == cs.end() || cs.find(99) != cs.end()) {
-      return 14;
-    }
+    CHECK(cs.find(11) != cs.end());
+    CHECK(cs.find(99) == cs.end());
   }
 
   // 15: Heterogeneous lookup.
   {
     metl::static_unordered_set<test_string, 8, string_hash, string_equal> s;
-    if (!s.try_emplace(test_string("alpha")).second || !s.try_emplace(test_string("beta")).second) {
-      return 19;
-    }
+    CHECK(s.try_emplace(test_string("alpha")).second);
+    CHECK(s.try_emplace(test_string("beta")).second);
 
     const char* lookup = "alpha";
-    if (!s.contains(lookup)) {
-      return 15;
-    }
-    if (!s.contains(lookup)) {
-      return 15;
-    }
+    CHECK(s.contains(lookup));
+    CHECK(s.contains(lookup));
 
     auto it = s.find(static_cast<const char*>("beta"));
-    if (it == s.end() || !cstr_equal(it->c_str(), "beta")) {
-      return 15;
+    if (CHECK(it != s.end())) {
+      CHECK(cstr_equal(it->c_str(), "beta"));
     }
     const auto& cs = s;
-    if (cs.find(static_cast<const char*>("beta")) == cs.end() ||
-        cs.find(static_cast<const char*>("gamma")) != cs.end()) {
-      return 15;
-    }
+    CHECK(cs.find(static_cast<const char*>("beta")) != cs.end());
+    CHECK(cs.find(static_cast<const char*>("gamma")) == cs.end());
 
-    if (!s.erase(static_cast<const char*>("alpha")) || s.contains(test_string("alpha"))) {
-      return 15;
-    }
+    CHECK(s.erase(static_cast<const char*>("alpha")));
+    CHECK(!s.contains(test_string("alpha")));
   }
 
   // 16: keys that share a bucket, with an identity hash.
@@ -265,19 +244,19 @@ int main() {
     // Multiples of 8, twice the bucket_count, which the identity hash alone would
     // all send to bucket 0. After hash_mix most still collide (0, 8 and 24 in
     // bucket 0 with a 64-bit size_t; 16 goes to bucket 1).
-    if (!s.try_emplace(0).second || !s.try_emplace(8).second || !s.try_emplace(16).second ||
-        !s.try_emplace(24).second) {
-      return 20;
-    }
-    if (s.size() != 4 || !s.full()) {
-      return 16;
-    }
-    if (!s.contains(0) || !s.contains(8) || !s.contains(16) || !s.contains(24)) {
-      return 16;
-    }
-    if (!s.erase(8) || !s.try_emplace(32).second || !s.contains(32)) {
-      return 16;
-    }
+    CHECK(s.try_emplace(0).second);
+    CHECK(s.try_emplace(8).second);
+    CHECK(s.try_emplace(16).second);
+    CHECK(s.try_emplace(24).second);
+    CHECK_EQ(s.size(), 4u);
+    CHECK(s.full());
+    CHECK(s.contains(0));
+    CHECK(s.contains(8));
+    CHECK(s.contains(16));
+    CHECK(s.contains(24));
+    CHECK(s.erase(8));
+    CHECK(s.try_emplace(32).second);
+    CHECK(s.contains(32));
   }
 
   // 17: strided / power-of-two-aligned keys must all be findable under the default
@@ -288,29 +267,20 @@ int main() {
     metl::static_unordered_set<int, 64> s;  // bucket_count == 64
     constexpr int stride = 128;
     for (int i = 0; i < 64; ++i) {
-      if (!s.try_emplace(i * stride).second) {
-        return 17;
-      }
+      CHECK(s.try_emplace(i * stride).second);
     }
-    if (s.size() != 64 || !s.full()) {
-      return 17;
-    }
+    CHECK_EQ(s.size(), 64u);
+    CHECK(s.full());
     for (int i = 0; i < 64; ++i) {
-      if (!s.contains(i * stride)) {
-        return 17;
-      }
+      CHECK(s.contains(i * stride));
     }
     // A key that was never inserted must not be found.
-    if (s.contains(64 * stride)) {
-      return 17;
-    }
+    CHECK(!s.contains(64 * stride));
     // Erase then reinsert to use freed slots again on the mixed buckets.
-    if (!s.erase(10 * stride) || s.contains(10 * stride)) {
-      return 17;
-    }
-    if (!s.try_emplace(10 * stride).second || !s.contains(10 * stride)) {
-      return 17;
-    }
+    CHECK(s.erase(10 * stride));
+    CHECK(!s.contains(10 * stride));
+    CHECK(s.try_emplace(10 * stride).second);
+    CHECK(s.contains(10 * stride));
   }
 
   // 18: churn stress — sustained erase+insert of ever-new keys must keep the set
@@ -323,9 +293,7 @@ int main() {
     metl::static_unordered_set<int, window, identity_hash> s;
 
     for (int k = 0; k < window; ++k) {
-      if (!s.try_emplace(k).second) {
-        return 18;
-      }
+      CHECK(s.try_emplace(k).second);
     }
 
     int base = 0;
@@ -333,34 +301,27 @@ int main() {
       const int evicted = base;
       const int inserted = base + window;
 
-      if (!s.erase(evicted)) {
-        return 18;
-      }
-      if (!s.try_emplace(inserted).second) {
-        return 18;
-      }
+      CHECK(s.erase(evicted));
+      CHECK(s.try_emplace(inserted).second);
       ++base;
 
       // Size is stable and the just-evicted key is gone.
-      if (s.size() != static_cast<std::size_t>(window) || s.contains(evicted)) {
-        return 18;
-      }
+      CHECK_EQ(s.size(), static_cast<std::size_t>(window));
+      CHECK(!s.contains(evicted));
       // A key never inserted must remain absent (bounded negative lookup).
-      if (s.contains(base + window)) {
-        return 18;
+      CHECK(!s.contains(base + window));
+      if (metl_test::failure_count() != 0) {
+        break;  // the later rounds would only repeat it, thousands of times
       }
     }
 
     // Every currently-live key [base, base + window) must be findable.
     for (int k = base; k < base + window; ++k) {
-      if (!s.contains(k)) {
-        return 18;
-      }
+      CHECK(s.contains(k));
     }
     // And no straggler outside the live window survives.
-    if (s.contains(base - 1) || s.contains(base + window)) {
-      return 18;
-    }
+    CHECK(!s.contains(base - 1));
+    CHECK(!s.contains(base + window));
   }
 
   // emplace of a duplicate returns the stored element, as documented and as
@@ -369,17 +330,17 @@ int main() {
     metl::static_unordered_set<int, 8> dup_set;
     const auto first = dup_set.emplace(5);
     const auto again = dup_set.emplace(5);
-    if (!first.second || again.second || &*first.first != &*again.first || dup_set.size() != 1) {
-      return 19;
-    }
+    CHECK(first.second);
+    CHECK(!again.second);
+    CHECK_EQ(&*first.first, &*again.first);
+    CHECK_EQ(dup_set.size(), 1u);
   }
 
   // A zero-capacity set finds nothing.
   {
     metl::static_unordered_set<int, 0> zero;
-    if (zero.contains(3) || zero.contains(3)) {
-      return 22;
-    }
+    CHECK(!zero.contains(3));
+    CHECK(!zero.contains(3));
   }
 
   // A key whose move may throw: an insert after erases moves as many keys as
@@ -390,36 +351,25 @@ int main() {
 
     move_set fresh;
     for (int k = 4; k < 8; ++k) {
-      if (!fresh.try_emplace(throwing_move_key(k)).second) {
-        return 23;
-      }
+      CHECK(fresh.try_emplace(throwing_move_key(k)).second);
     }
     g_moves = 0;
-    if (!fresh.try_emplace(throwing_move_key(100)).second) {
-      return 24;
-    }
+    CHECK(fresh.try_emplace(throwing_move_key(100)).second);
     const int moves_without_erases = g_moves;
 
     move_set reused;
     for (int k = 0; k < 8; ++k) {
-      if (!reused.try_emplace(throwing_move_key(k)).second) {
-        return 25;
-      }
+      CHECK(reused.try_emplace(throwing_move_key(k)).second);
     }
     for (int k = 0; k < 4; ++k) {
-      if (!reused.erase(throwing_move_key(k))) {
-        return 26;
-      }
+      CHECK(reused.erase(throwing_move_key(k)));
     }
     g_moves = 0;
-    if (!reused.try_emplace(throwing_move_key(100)).second || g_moves != moves_without_erases ||
-        reused.size() != 5) {
-      return 27;
-    }
+    CHECK(reused.try_emplace(throwing_move_key(100)).second);
+    CHECK_EQ(g_moves, moves_without_erases);
+    CHECK_EQ(reused.size(), 5u);
     for (int k = 4; k < 8; ++k) {
-      if (!reused.contains(throwing_move_key(k))) {
-        return 28;
-      }
+      CHECK(reused.contains(throwing_move_key(k)));
     }
   }
 
@@ -429,14 +379,14 @@ int main() {
     metl::static_unordered_set<int, 8> a;
     metl::static_unordered_set<int, 8> b;
     for (int k = 1; k <= 3; ++k) {
-      if (!a.try_emplace(k).second || !b.try_emplace(k).second) {
-        return 29;
-      }
+      CHECK(a.try_emplace(k).second);
+      CHECK(b.try_emplace(k).second);
     }
-    if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() || a.find(2) == b.find(2) ||
-        !(a.begin() != b.begin())) {
-      return 30;
-    }
+    CHECK(a.begin() == a.begin());
+    CHECK(!(a.begin() == b.begin()));
+    CHECK(!(a.end() == b.end()));
+    CHECK(!(a.find(2) == b.find(2)));
+    CHECK(a.begin() != b.begin());
   }
 
   // A hasher that may throw: the rest stays where a lookup finds it after half
@@ -445,22 +395,17 @@ int main() {
     static_assert(!noexcept(may_throw_hash{}(0)));
     metl::static_unordered_set<int, 16, may_throw_hash> s;
     for (int k = 0; k < 12; ++k) {
-      if (!s.try_emplace(k).second) {
-        return 31;
-      }
+      CHECK(s.try_emplace(k).second);
     }
     for (int k = 0; k < 6; ++k) {
-      if (s.erase(k) != 1u) {
-        return 32;
-      }
+      CHECK(s.erase(k));
     }
-    if (!s.try_emplace(100).second || s.size() != 7u || s.contains(0) || !s.contains(100)) {
-      return 33;
-    }
+    CHECK(s.try_emplace(100).second);
+    CHECK_EQ(s.size(), 7u);
+    CHECK(!s.contains(0));
+    CHECK(s.contains(100));
     for (int k = 6; k < 12; ++k) {
-      if (!s.contains(k)) {
-        return 34;
-      }
+      CHECK(s.contains(k));
     }
   }
 
@@ -469,16 +414,12 @@ int main() {
     // Static: 64-byte slots would crowd the 4 KiB QEMU stack.
     static metl::static_unordered_set<over_aligned, 4, over_aligned_hash> s;
     for (int k = 0; k < 4; ++k) {
-      if (!s.try_emplace(over_aligned{k, {}}).second) {
-        return 35;
-      }
+      CHECK(s.try_emplace(over_aligned{k, {}}).second);
     }
     for (const over_aligned& e : s) {
-      if (!on_64(&e)) {
-        return 36;
-      }
+      CHECK(on_64(&e));
     }
   }
 
-  return 0;
+  return metl_test::exit_code();
 }
