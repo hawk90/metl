@@ -62,8 +62,9 @@ changes more than Markdown, and nightly on `main`. A failed nightly run opens an
 **No release is tested on a physical board.** Target tests run under QEMU, with real
 interrupts: `tests/control/firmware_irq_test.cpp` is a small firmware with nested
 interrupts, a queue that overflows, deadlines, `WFI` sleep and a reset by the assert
-handler. QEMU does not model caches, DMA, bus timing, power or a second core, so
-check those on your hardware.
+handler. The tests in `tests/scenarios/` are small versions of real products, each with
+the trouble such a product meets. QEMU does not model caches, DMA, bus timing, power or
+the order in which another core sees memory, so check those on your hardware.
 
 ### CI-verified
 
@@ -75,7 +76,7 @@ check those on your hardware.
 | Sanitizers | Linux / clang — ASan+UBSan (Debug; again at `METL_HARDENING=0`; again optimized), TSan (Debug, `-Werror`) | build + `ctest` (incl. threaded tests) | `sanitizers` |
 | ARM Cortex-M (gcc) | Cortex-M0/M3/M4/M7, freestanding | cross-compile + code size | `arm-cross` |
 | **ARM Cortex-M (run)** | **Cortex-M3 / M4 / M7 under qemu-system-arm** (mps2-an385 / an386 / an500) | **cross-compile + RUN the test suite** — every test except the deny-list in [`tools/target/run_qemu_tests.py`](../tools/target/run_qemu_tests.py), each entry with its reason (threads, exceptions, host runtime) | `qemu-conformance` |
-| ARM Cortex-M0 (run) | an **ARMv6-M build** executed on the AN385's ARMv7-M core — QEMU has no M0 board | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. Proves the M0 **build** runs, **not** that an M0 **core** runs it: core-level differences (unaligned access, absent VTOR) are out of scope, which is why the interrupt tests skip themselves there | `qemu-conformance` |
+| ARM Cortex-M0 (run) | an **ARMv6-M build** executed on the AN385's ARMv7-M core — QEMU's only M0 board, the micro:bit, has 16 KB of RAM, too little for the suite | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. Proves the M0 **build** runs, **not** that an M0 **core** runs it: core-level differences (unaligned access, absent VTOR) are out of scope, which is why the interrupt tests skip themselves there | `qemu-conformance` |
 | ARM Cortex-M (clang) | cortex-m4, `arm-none-eabi` target | second frontend, `-fsyntax-only` | `cross-syntax` (`arm-cross-clang / cortex-m4`) |
 | ARM Cortex-M0 (clang) | cortex-m0, `arm-none-eabi` target | builds the ISR-facing index operations at `-O2`; a call to any `__atomic_*` library function fails | `cross-syntax` (`arm-cross-clang / cortex-m0`) |
 | RISC-V | rv64 (linux-gnu g++) | freestanding `-fsyntax-only` | `cross-syntax` (`riscv-cross / rv64`) |
