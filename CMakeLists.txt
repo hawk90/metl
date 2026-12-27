@@ -223,6 +223,14 @@ if(METL_BUILD_TESTS)
     control/coro_protothread control/coro_protothread_nested_switch control/coro_scheduler control/coro_scheduler_reentrancy
     control/coro_stepper control/coro_deadline_scheduler control/control_contracts
     control/intrusive_scheduler control/immovable control/firmware_irq
+    # scenarios/  (small versions of real products; tests/scenarios/board.hpp)
+    scenarios/battery_pack
+    scenarios/black_box
+    scenarios/door_controller
+    scenarios/firmware_update
+    scenarios/motor_drive
+    scenarios/printer
+    scenarios/radio_gateway
     # core/  (assert/compiler + the METL_HARDENING level checks + smoke)
     core/metl_check core/assert core/compiler core/smoke core/ram_footprint core/version core/over_aligned
     core/hardening_none core/hardening_fast core/hardening_debug core/hostile_types

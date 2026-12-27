@@ -17,7 +17,65 @@
 // The absence of the line is a failure, so an early abort cannot be mistaken for
 // a pass no matter what it printed on the way out.
 
+#include "vectors.hpp"
+
 #include <cstdio>
+
+#if defined(__ARM_ARCH_6M__)
+// The vector table of an ARMv6-M build, in place of picolibc's: see vectors.hpp.
+extern "C" {
+extern std::uint32_t __stack[];
+void _start();
+void arm_hardfault_isr();
+
+static void unexpected() {
+  std::printf("an interrupt without a handler\n");
+  for (;;) {
+  }
+}
+
+void (*volatile metl_test_vectors[metl_test::vector_count])() = {};
+
+static void through_the_table() {
+  std::uint32_t number = 0;
+  __asm__ __volatile__("mrs %0, ipsr" : "=r"(number));
+  void (*const handler)() = metl_test_vectors[number & 0x3Fu];
+  if (handler != nullptr) {
+    handler();
+  } else if (number == 3) {
+    arm_hardfault_isr();
+  } else {
+    unexpected();
+  }
+}
+
+union vector {
+  const void* stack;
+  void (*handler)();
+};
+
+#define METL_VECTOR_4                                                                                  \
+  {.handler = &through_the_table}, {.handler = &through_the_table}, {.handler = &through_the_table}, { \
+    .handler = &through_the_table                                                                      \
+  }
+__attribute__((used, section(".data.init.enter"))) extern const vector __interrupt_vector[];
+const vector __interrupt_vector[metl_test::vector_count] = {{.stack = __stack},
+                                                            {.handler = &_start},
+                                                            {.handler = &through_the_table},
+                                                            {.handler = &through_the_table},
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4,
+                                                            METL_VECTOR_4};
+}
+#endif
 
 extern "C" int __real_main(void);
 
