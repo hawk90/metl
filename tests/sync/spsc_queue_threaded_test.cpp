@@ -6,6 +6,8 @@
 // wrong result. Bounded and deterministic: fixed iteration counts, exact
 // sum/order assertions.
 
+#include "metl_check.hpp"
+
 #include <cstdint>
 #include <thread>
 
@@ -18,7 +20,7 @@ namespace {
 // order and the running sum. Because only the producer touches try_push and
 // only the consumer touches try_pop, this is the exact single-producer /
 // single-consumer contract spsc_queue supports.
-int test_spsc() {
+void test_spsc() {
   constexpr int kN = 100000;
   metl::spsc_queue<int, 1024> queue;
 
@@ -52,19 +54,14 @@ int test_spsc() {
   consumer.join();
 
   const std::uint64_t expected_sum = static_cast<std::uint64_t>(kN - 1) * static_cast<std::uint64_t>(kN) / 2u;
-  if (!order_ok) {
-    return 1;
-  }
-  if (consumed_sum != expected_sum) {
-    return 2;
-  }
-  return 0;
+  CHECK(order_ok);
+  CHECK_EQ(consumed_sum, expected_sum);
 }
 
 // Several threads concurrently fetch_add a shared integer through atomic_ref.
 // The final value must equal the total number of increments; TSAN additionally
 // verifies the accesses are genuinely atomic.
-int test_atomic_ref() {
+void test_atomic_ref() {
   constexpr int kThreads = 4;
   // static: MSVC 19.29 makes a lambda capture even a constexpr local.
   static constexpr int kIncrements = 25000;
@@ -85,20 +82,13 @@ int test_atomic_ref() {
   }
 
   metl::atomic_ref<int> ref(counter);
-  if (ref.load() != kThreads * kIncrements) {
-    return 3;
-  }
-  return 0;
+  CHECK_EQ(ref.load(), kThreads * kIncrements);
 }
 
 }  // namespace
 
 int main() {
-  if (int rc = test_spsc()) {
-    return rc;
-  }
-  if (int rc = test_atomic_ref()) {
-    return rc;
-  }
-  return 0;
+  test_spsc();
+  test_atomic_ref();
+  return metl_test::exit_code();
 }

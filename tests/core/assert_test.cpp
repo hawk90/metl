@@ -77,15 +77,15 @@ int main() {
   if (metl_test::asserts_active) {
     if (setjmp(g_assert_jmp) == 0) {
       METL_ASSERT(false);
-      // Unreachable: the assert path must never fall through.
-      return 3;
+      CHECK(false && "METL_ASSERT must never fall through");
     }
 
-    if (!assert_capture::called || assert_capture::expression == nullptr ||
-        assert_capture::expression[0] != 'f' || assert_capture::line <= 0 ||
-        assert_capture::file == nullptr) {
-      return 1;
+    CHECK(assert_capture::called);
+    if (CHECK(assert_capture::expression != nullptr)) {
+      CHECK_EQ(assert_capture::expression[0], 'f');
     }
+    CHECK(assert_capture::line > 0);
+    CHECK(assert_capture::file != nullptr);
   }
 
   if (setjmp(g_panic_jmp) == 0) {
@@ -94,12 +94,14 @@ int main() {
     // unreachable statement a fall-through guard here would be (C4702).
   }
 
-  if (!panic_capture::called || panic_capture::message == nullptr || panic_capture::message[0] != 'b' ||
-      panic_capture::line <= 0 || panic_capture::file == nullptr) {
-    return 2;
+  CHECK(panic_capture::called);
+  if (CHECK(panic_capture::message != nullptr)) {
+    CHECK_EQ(panic_capture::message[0], 'b');
   }
+  CHECK(panic_capture::line > 0);
+  CHECK(panic_capture::file != nullptr);
 
   metl::set_assert_handler(g_previous_assert);
   metl::set_panic_handler(g_previous_panic);
-  return 0;
+  return metl_test::exit_code();
 }

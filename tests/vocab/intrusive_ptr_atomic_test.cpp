@@ -6,6 +6,8 @@
 //
 // qemu: needs-cas
 
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <new>
 
@@ -33,7 +35,7 @@ int atomic_obj::destruction_count = 0;
 
 }  // namespace
 
-static int crtp_atomic_test() {
+static void crtp_atomic_test() {
   atomic_obj::destruction_count = 0;
 
   storage_for<atomic_obj> store;
@@ -41,25 +43,20 @@ static int crtp_atomic_test() {
 
   {
     metl::intrusive_ptr<atomic_obj> p(raw, metl::retain_ref);
-    if (!p || p->value != 99 || raw->use_count() != 1) {
-      return 200;
+    if (CHECK(p)) {
+      CHECK_EQ(p->value, 99);
     }
+    CHECK_EQ(raw->use_count(), 1u);
     metl::intrusive_ptr<atomic_obj> q(p);
-    if (raw->use_count() != 2) {
-      return 201;
-    }
+    CHECK_EQ(raw->use_count(), 2u);
     q.reset();
-    if (raw->use_count() != 1) {
-      return 202;
-    }
+    CHECK_EQ(raw->use_count(), 1u);
   }
 
-  if (atomic_obj::destruction_count != 1) {
-    return 203;
-  }
-  return 0;
+  CHECK_EQ(atomic_obj::destruction_count, 1);
 }
 
 int main() {
-  return crtp_atomic_test();
+  crtp_atomic_test();
+  return metl_test::exit_code();
 }

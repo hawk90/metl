@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <metl/compiler.hpp>
 
 namespace {
@@ -33,19 +35,13 @@ static_assert(static_checks(), "compiler constexpr checks failed");
 }  // namespace
 
 int main() {
-  if (force_inline_identity(9) != 9) {
-    return 1;
-  }
+  CHECK_EQ(force_inline_identity(9), 9);
 
-  if ((METL_COMPILER_CLANG + METL_COMPILER_GCC + METL_COMPILER_MSVC) == 0) {
-    return 2;
-  }
+  CHECK(!((METL_COMPILER_CLANG + METL_COMPILER_GCC + METL_COMPILER_MSVC) == 0));
 
   if (METL_COMPILER_MSVC) {
-    if (METL_COMPILER_MSVC_VERSION <= 0) {
-      return 3;
-    }
+    CHECK(!(METL_COMPILER_MSVC_VERSION <= 0));
   }
 
-  return 0;
+  return metl_test::exit_code();
 }

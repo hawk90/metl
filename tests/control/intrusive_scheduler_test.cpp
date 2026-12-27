@@ -105,7 +105,7 @@ void a_null_poll_traps() {
 
 int main() {
   namespace contract = metl_test::scheduler_contract;
-  CHECK_EQ(contract::basic_contract<intrusive_policy>(), 0);
+  contract::basic_contract<intrusive_policy>();
   contract::reentrancy_contract<intrusive_policy>();
 
   destroying_an_attached_task_traps();

@@ -9,6 +9,8 @@
 // fallback a compile error. C++17 constant-initializes only some of these (see
 // constant_init.hpp), so the check is C++20's.
 
+#include "metl_check.hpp"
+
 #include <cstdint>
 
 #include <metl/arena_allocator.hpp>
@@ -43,10 +45,17 @@ constinit metl::monotonic_buffer<262145> g_monotonic;
 
 int main() {
   // Constant-initialized means empty before any code ran.
-  const bool empty = g_bytes.empty() && g_deque.empty() && g_map.empty() && g_ring.empty() &&
-                     g_queue.empty() && g_pool.empty() && g_set.empty() && !g_function &&
-                     g_arena.used() == 0 && g_monotonic.empty();
-  return empty ? 0 : 1;
+  CHECK(g_bytes.empty());
+  CHECK(g_deque.empty());
+  CHECK(g_map.empty());
+  CHECK(g_ring.empty());
+  CHECK(g_queue.empty());
+  CHECK(g_pool.empty());
+  CHECK(g_set.empty());
+  CHECK(!g_function);
+  CHECK_EQ(g_arena.used(), 0u);
+  CHECK(g_monotonic.empty());
+  return metl_test::exit_code();
 }
 #else
 int main() {

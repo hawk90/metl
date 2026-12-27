@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -52,33 +54,19 @@ static_assert(static_checks(), "endian constexpr checks failed");
 }  // namespace
 
 int main() {
-  if (metl::byteswap<std::uint64_t>(0x0102030405060708ull) != 0x0807060504030201ull) {
-    return 1;
-  }
+  CHECK_EQ(metl::byteswap<std::uint64_t>(0x0102030405060708ull), 0x0807060504030201ull);
 
-  if (metl::from_little_endian<std::int32_t>(metl::to_little_endian<std::int32_t>(0x12345678)) !=
-      0x12345678) {
-    return 2;
-  }
+  CHECK_EQ(metl::from_little_endian<std::int32_t>(metl::to_little_endian<std::int32_t>(0x12345678)),
+           0x12345678);
 
-  if (metl::from_big_endian<std::int16_t>(metl::to_big_endian<std::int16_t>(0x1234)) != 0x1234) {
-    return 3;
-  }
+  CHECK_EQ(metl::from_big_endian<std::int16_t>(metl::to_big_endian<std::int16_t>(0x1234)), 0x1234);
 
   if constexpr (metl::endian::native == metl::endian::little) {
-    if (metl::to_little_endian<std::uint32_t>(0x01020304u) != 0x01020304u) {
-      return 4;
-    }
-    if (metl::to_big_endian<std::uint32_t>(0x01020304u) != 0x04030201u) {
-      return 5;
-    }
+    CHECK_EQ(metl::to_little_endian<std::uint32_t>(0x01020304u), 0x01020304u);
+    CHECK_EQ(metl::to_big_endian<std::uint32_t>(0x01020304u), 0x04030201u);
   } else {
-    if (metl::to_big_endian<std::uint32_t>(0x01020304u) != 0x01020304u) {
-      return 6;
-    }
-    if (metl::to_little_endian<std::uint32_t>(0x01020304u) != 0x04030201u) {
-      return 7;
-    }
+    CHECK_EQ(metl::to_big_endian<std::uint32_t>(0x01020304u), 0x01020304u);
+    CHECK_EQ(metl::to_little_endian<std::uint32_t>(0x01020304u), 0x04030201u);
   }
 
   // Byte-representation check — independent of the host's native endianness.
@@ -90,22 +78,22 @@ int main() {
     const std::uint32_t be = metl::to_big_endian<std::uint32_t>(0x01020304u);
     unsigned char bytes[sizeof(be)];
     std::memcpy(bytes, &be, sizeof(be));
-    if (bytes[0] != 0x01 || bytes[1] != 0x02 || bytes[2] != 0x03 || bytes[3] != 0x04) {
-      return 8;
-    }
+    CHECK_EQ(bytes[0], 0x01);
+    CHECK_EQ(bytes[1], 0x02);
+    CHECK_EQ(bytes[2], 0x03);
+    CHECK_EQ(bytes[3], 0x04);
 
     const std::uint32_t le = metl::to_little_endian<std::uint32_t>(0x01020304u);
     std::memcpy(bytes, &le, sizeof(le));
-    if (bytes[0] != 0x04 || bytes[1] != 0x03 || bytes[2] != 0x02 || bytes[3] != 0x01) {
-      return 9;
-    }
+    CHECK_EQ(bytes[0], 0x04);
+    CHECK_EQ(bytes[1], 0x03);
+    CHECK_EQ(bytes[2], 0x02);
+    CHECK_EQ(bytes[3], 0x01);
   }
 
   // A one-byte swap at run time: the only other one is inside static_assert.
   volatile std::uint8_t one_byte = 0xa5u;
-  if (metl::byteswap<std::uint8_t>(one_byte) != 0xa5u) {
-    return 10;
-  }
+  CHECK_EQ(metl::byteswap<std::uint8_t>(one_byte), 0xa5u);
 
-  return 0;
+  return metl_test::exit_code();
 }

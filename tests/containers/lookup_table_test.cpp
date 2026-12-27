@@ -23,28 +23,25 @@ static_assert(constexpr_checks(), "lookup_table constexpr checks failed");
 }  // namespace
 
 int main() {
-  if (commands.empty() || commands.nth(0).key != 1 || commands.nth(1).value[1] != 't') {
-    return 1;
+  if (CHECK(commands.size() >= 2)) {
+    CHECK_EQ(commands.nth(0).key, 1);
+    CHECK_EQ(commands.nth(1).value[1], 't');
   }
+  CHECK(!commands.empty());
 
   const auto* found = commands.find_value(2);
-  if (found == nullptr || (*found)[0] != 's') {
-    return 2;
+  if (CHECK(found != nullptr)) {
+    CHECK_EQ((*found)[0], 's');
   }
 
   const auto* missing = commands.find_value(7);
-  if (missing != nullptr) {
-    return 3;
-  }
+  CHECK(missing == nullptr);
 
-  if (commands.value_or(7, "fallback")[0] != 'f') {
-    return 4;
-  }
+  CHECK_EQ(commands.value_or(7, "fallback")[0], 'f');
 
   constexpr auto empty = metl::make_lookup_table<int, int, 0>(std::array<metl::lookup_entry<int, int>, 0>{});
-  if (!empty.empty() || empty.size() != 0) {
-    return 5;
-  }
+  CHECK(empty.empty());
+  CHECK_EQ(empty.size(), 0u);
 
   // The same queries at run time. Everything above is a constant expression,
   // so the compiler folds it and none of these functions ever executes; a

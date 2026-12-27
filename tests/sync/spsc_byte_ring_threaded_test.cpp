@@ -11,6 +11,8 @@
 // Bounded and deterministic: fixed byte counts, exact sequence assertions, no
 // sleeps or timeouts.
 
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <thread>
@@ -29,7 +31,7 @@ std::uint8_t expected_byte(std::size_t index) noexcept {
 
 /// Producer fills through the span protocol; consumer drains through it and
 /// verifies every byte. This is the zero-copy path, the reason the type exists.
-int test_span_protocol() {
+void test_span_protocol() {
   metl::spsc_byte_ring<64> ring;
   bool order_ok = true;
 
@@ -70,19 +72,15 @@ int test_span_protocol() {
   }
 
   consumer.join();
-  if (!order_ok) {
-    return 1;
-  }
-  if (!ring.empty() || ring.readable_size() != 0) {
-    return 2;
-  }
-  return 0;
+  CHECK(order_ok);
+  CHECK(ring.empty());
+  CHECK_EQ(ring.readable_size(), 0u);
 }
 
 /// The copying helpers carry the same ordering, on their own code paths --
 /// try_write publishes with its own release store and read() releases with its
 /// own, so they need their own exercise rather than inheriting the coverage above.
-int test_copy_helpers() {
+void test_copy_helpers() {
   metl::spsc_byte_ring<32> ring;
   bool order_ok = true;
 
@@ -123,23 +121,14 @@ int test_copy_helpers() {
   }
 
   consumer.join();
-  if (!order_ok) {
-    return 3;
-  }
-  if (!ring.empty()) {
-    return 4;
-  }
-  return 0;
+  CHECK(order_ok);
+  CHECK(ring.empty());
 }
 
 }  // namespace
 
 int main() {
-  if (const int rc = test_span_protocol(); rc != 0) {
-    return rc;
-  }
-  if (const int rc = test_copy_helpers(); rc != 0) {
-    return rc;
-  }
-  return 0;
+  test_span_protocol();
+  test_copy_helpers();
+  return metl_test::exit_code();
 }

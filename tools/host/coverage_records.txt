@@ -13,15 +13,6 @@ include/metl/assert.hpp
         [[noreturn]] inline void default_panic_handler(const char*, const char*, int) noexcept {
         std::abort();
 
-include/metl/bit.hpp
-    compile-time: Clang folds these calls; a run-time-only wrong result fails bit_test (bit_floor, bit_ceil)
-        METL_NODISCARD constexpr T bit_floor(T value) noexcept {
-        if (value == 0) {
-        return 0;
-        return static_cast<T>(T{1} << (bit_width(value) - 1));
-        if (value <= 1) {
-        return 1;
-
 include/metl/bitfield.hpp
     unreachable: the too-wide check is taken only in a constant evaluation, where the call to the non-constexpr function is the compile error; at run time in_constant_evaluation() is false and the value is masked
         inline void bitfield_value_too_wide() noexcept {}
@@ -38,9 +29,6 @@ include/metl/coro/stepper.hpp
         static void operator delete(void*) noexcept {}
     unreachable: the array form exists only so `delete[]` through a stepper does not reach the global one; being protected, it rejects that at compile time, so nothing calls it (#742)
         static void operator delete[](void*) noexcept {}
-include/metl/coro/scheduler.hpp
-    compile-time: Clang folds the static constexpr call; coro_scheduler_test checks the value
-        METL_NODISCARD static constexpr size_type capacity() noexcept { return Capacity; }
 
 include/metl/detail/atomic_ref_ops.hpp
     unreachable: the switch's no-match branch: every std::memory_order value has a case
@@ -92,29 +80,10 @@ include/metl/detail/ring_core.hpp
         (void)index;
         return 0;
 
-include/metl/endian.hpp
-    compile-time: Clang folds these calls; a run-time-only wrong result fails endian_test
-        METL_NODISCARD constexpr T to_little_endian(T value) noexcept {
-        if constexpr (sizeof(T) == 1 || endian::native == endian::little) {
-        return value;
-        } else {
-        return byteswap(value);
-        METL_NODISCARD constexpr T to_big_endian(T value) noexcept {
-        if constexpr (sizeof(T) == 1 || endian::native == endian::big) {
-        return value;
-        } else {
-        return byteswap(value);
-        METL_NODISCARD constexpr T from_little_endian(T value) noexcept {
-        return to_little_endian(value);
-        METL_NODISCARD constexpr T from_big_endian(T value) noexcept {
-        return to_big_endian(value);
-
 include/metl/event_dispatcher.hpp
     unreachable: the id counter wraps only after 2^64 subscriptions, and it is private
         if (next_id_ == 0) {
         next_id_ = 1;  // wrapped: keep 0 unissued, it marks a free slot
-    compile-time: Clang folds the constexpr capacity() call; the tests check the value
-        METL_NODISCARD constexpr size_type capacity() const noexcept { return Capacity; }
     unreachable: the zero-capacity dispatcher's try_subscribe always gives nullopt, so its subscribe never takes the id (#155)
         METL_ASSERT(id.has_value());
         return id.has_value() ? *id : listener_id{};
