@@ -99,7 +99,9 @@ template <typename P>
 bool poll_hand_off(void* p) noexcept {
   auto* step = static_cast<hand_off<P>*>(p);
   ++step->polls;
-  if (step->next != nullptr) {
+  // Bounded: a scheduler that polls the successor in the same round would let two
+  // tasks that name each other go on for ever, and the test hang instead of fail.
+  if (step->next != nullptr && step->polls < 100) {
     (void)P::attach(*step->sched, *step->next, &poll_hand_off<P>);
   }
   return false;

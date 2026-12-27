@@ -219,6 +219,15 @@ jobs:
             --cpu ${{ matrix.cpu }} \
             --record "$METL_MEASUREMENTS" --flags "$METL_LINK_FLAGS"
 
+      # The two budgets above say that the probe grew, not which type did, and most
+      # headers are not in it. Here every type is compiled and compared alone (#917).
+      - name: The per-type size check must still bite (canary)
+        run: tools/target/check_type_sizes.py --self-test
+
+      - name: Flash of each type alone against its record
+        if: matrix.cpu == 'cortex-m0' || matrix.cpu == 'cortex-m3'
+        run: tools/target/check_type_sizes.py --cpu ${{ matrix.cpu }}
+
       # Stack-depth ratchet. The size ratchet above measures FLASH; this
       # measures what METL puts on the stack while it runs, which nothing here
       # has ever looked at. See tests/embedded/stack_probe.cpp for why it needs

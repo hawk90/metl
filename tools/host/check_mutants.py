@@ -56,6 +56,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 # Per-test ceiling while a mutant is applied; see run_gate.
 CTEST_TIMEOUT_SECONDS = 120
+CTEST_TIMED_OUT = "***Timeout"
 
 
 # Each mutant is a single, minimal edit that changes BEHAVIOUR and keeps the code
@@ -376,10 +377,8 @@ def run_ctest(build_dir, regex):
     """Runs the tests `regex` selects. Selecting none is an error, not a pass:
     a regex that matches nothing would otherwise read as a gate that did not
     notice -- or, on the unmutated tree, as a gate that passes."""
-    # A mutant can make a test loop forever. ctest's default timeout is 1500 s,
-    # so one such mutant cost 25 minutes and stalled pre_push.py; a timed-out
-    # test fails, which is a kill, but a gate should not need half an hour to
-    # say so. The slowest target here runs in seconds.
+    # For a test without a TIMEOUT of its own; metl_cc_test gives each one 300 s,
+    # and that wins. Either way run_gate reports a test that ran into it.
     return subprocess.run(["ctest", "--test-dir", build_dir, "-R", regex, "-j",
                            "--timeout", str(CTEST_TIMEOUT_SECONDS), "--no-tests=error"],
                           capture_output=True, text=True, cwd=REPO)
@@ -419,7 +418,14 @@ def run_gate(spec, build_dir, build=True):
                 # the compiler noticed, not that a test did.
                 return None, f"the tree did not build: {first_error(built)}"
         result = run_ctest(build_dir, rest)
-        return result.returncode != 0, (result.stdout + result.stderr)[-800:]
+        output = result.stdout + result.stderr
+        # A test that loops for ever under the mutant does fail in the end, but it
+        # names nothing and holds its shard for minutes: one cost 301 s of a CI
+        # run, unnoticed, because it still read as killed.
+        if CTEST_TIMED_OUT in output:
+            return None, (f"{rest} ran into its time limit instead of failing. Bound the loop in the "
+                          f"test, so that a check fails: {output.strip()[-300:]}")
+        return result.returncode != 0, output[-800:]
     if kind == "qemu":
         result = run_qemu_gate(rest)
         if result.returncode == QEMU_NOT_RUN:
@@ -687,6 +693,13 @@ def self_test():
                     # Only the judging test, before, on the mutant and after.
                     if builds != [["fixture"]] * 3:
                         failures.append(f"{label} built {builds}")
+                # A test that hangs on the mutant is not a kill.
+                globals()["cmake_build"] = fake_build
+                globals()["run_ctest"] = lambda _b, _r: subprocess.CompletedProcess(
+                    [], *((8, "1/1 Test #1: fixture ...***Timeout 300.01 sec")
+                          if fake.read_text() != "int marker = 1;\n" else (0, "")), "")
+                if attempt("a ctest: gate that times out", [ctest_mutant]) != 1:
+                    failures.append("a test that ran into its time limit counted as a kill")
             finally:
                 globals()["cmake_build"], globals()["run_ctest"] = original_build, original_ctest
                 globals()["ctest_targets"] = original_targets

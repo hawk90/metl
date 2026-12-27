@@ -220,6 +220,7 @@ others your change touches:
 | `tools/host/check_compile_fail.py` | every user-facing `static_assert` is pinned by a case in `tests/compile_fail/` | a new `static_assert` outside `detail::` |
 | `tools/source/check_docs.py` | `metl::` names, links and examples are real, and the README states no test count | docs edits; write the rule ("every test except the deny-list"), never a figure |
 | `tools/host/check_mutants.py --build-dir <dir>` | the test suite still kills planted bugs | changing a function the mutants anchor on (e.g. a signature); a new mutant is a new file, `tools/host/mutants/<name>.py` |
+| `tools/target/check_type_sizes.py --cpu cortex-m3` | the flash of each public type alone is exactly the recorded one | a new public header needs a block in `tests/embedded/type_size_probe.cpp`; after a change that is meant to move a size, run it with `--update` for both cores and say why in the commit |
 | `tools/repo/check_ci_gate.py` | `ci-gate` fans in every CI job, and `main-gate` every `main.yml` job | a new CI job |
 
 A new header under `include/metl/detail/` must also be added to

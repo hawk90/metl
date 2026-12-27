@@ -194,6 +194,8 @@ Copy into the PR description:
 - [ ] I5  new header added to the umbrella, or explicitly Tier 2 opt-in
 - [ ] new public type exercised in tests/embedded/invariant_api_probe.cpp
       (the gate only proves what the probes link; `check_probe_coverage.py` fails otherwise)
+- [ ] new public header has a block in tests/embedded/type_size_probe.cpp
+      (`check_type_sizes.py` fails otherwise)
 - [ ] tier declared (0/1/2); if 1 or 2, the CI job is in THIS PR
 - [ ] single-core ISR safety: lock policy documented or `irq_lock` default
 - [ ] R1 (§9): every capacity-failing operation has BOTH an asserting form and a
@@ -325,6 +327,7 @@ enforced: `tools/source/check_docs.py` rule **D6** fails the build if a
 |---|---|---|
 | [`check_invariants.py`](../tools/target/check_invariants.py) | I1/I2: no `malloc`, no throw path, no RTTI, in a linked ARM image | a canary TU that must FAIL the audit, **and** `--self-test` — the canary is built `-fno-exceptions -fno-rtti` alongside the probe, so it can only violate `heap`; the self-test is what proves the other two categories still bite |
 | [`check_size.py`](../tools/target/check_size.py) | code, constants, and static RAM including TLS against per-target budgets, with sections classified by ELF type and flags rather than name; writes the measurement record each release attaches | `--self-test` |
+| [`check_type_sizes.py`](../tools/target/check_type_sizes.py) | flash of each public type compiled alone, for Cortex-M0 and M3, exactly as recorded in `type_sizes.txt`; a public header without a block fails | `--self-test` |
 | [`check_stack.py`](../tools/target/check_stack.py) | deepest stack frame; rejects any `dynamic` frame outright | `--self-test` |
 | [`check_instructions.py`](../tools/target/check_instructions.py) | instructions executed per benchmark, via cachegrind | `--self-test` |
 | [`check_qemu_probes.py`](../tools/target/check_qemu_probes.py) | under QEMU: the runtime stack high-water mark without and with LTO, and guest instructions per benchmark region on each Cortex-M; a missing, saturated or unparseable measurement fails, and a canary must raise the mark | `--self-test` |
