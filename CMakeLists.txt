@@ -227,6 +227,7 @@ if(METL_BUILD_TESTS)
     scenarios/battery_pack
     scenarios/black_box
     scenarios/door_controller
+    scenarios/firmware_update
     scenarios/motor_drive
     scenarios/printer
     scenarios/radio_gateway

@@ -19,6 +19,7 @@
 // is there must be true.
 
 #include "board.hpp"
+#include "flash.hpp"
 #include "metl_check.hpp"
 
 #include <array>
@@ -48,68 +49,17 @@ dice g_dice(static_cast<std::uint32_t>(METL_SCENARIO_SEED));  // main loop only
 
 constexpr std::size_t kSectors = 8;
 constexpr std::size_t kSectorSize = 1024;
-constexpr std::size_t kUnit = 8;  // written at once, and only once after an erase
 
-using unit = std::array<std::uint8_t, kUnit>;
-
-class flash {
- public:
-  std::array<std::uint8_t, kSectors * kSectorSize> bytes{};
-  bool powered = true;
-  bool unlocked = false;
-  std::uint32_t steps = 0;
-  std::uint32_t fail_at = 0;  // the power fails in this step; 0 for never
-  std::size_t worn_sector = kSectors;
-
-  void program(std::size_t address, const unit& data) {
-    if (!begin()) {
-      return;
-    }
-    CHECK_EQ(address % kUnit, 0u);
-    const bool weak = g_dice.below(300) == 0;  // now and then a write does not take
-    for (std::size_t i = 0; i < kUnit; ++i) {
-      std::uint8_t& cell = bytes[address + i];
-      CHECK_EQ(cell, 0xFF);  // it was erased, and not written since
-      std::uint8_t cleared = static_cast<std::uint8_t>(~data[i]);
-      if (!powered || (weak && i == 3)) {
-        cleared = static_cast<std::uint8_t>(cleared & g_dice.next());
-      }
-      cell = static_cast<std::uint8_t>(cell & ~cleared);
-    }
-    pass_time(g_dice.below(2));
+void pass_time(std::uint32_t ms) {
+  for (; ms > 0; --ms) {
+    board::raise(kSample);
   }
+}
 
-  void erase(std::size_t sector) {
-    if (!begin()) {
-      return;
-    }
-    for (std::size_t i = 0; i < kSectorSize; ++i) {
-      std::uint8_t& cell = bytes[sector * kSectorSize + i];
-      cell = static_cast<std::uint8_t>(powered ? 0xFF : cell | (g_dice.next() & g_dice.next()));
-    }
-    if (sector == worn_sector) {
-      std::uint8_t& cell = bytes[sector * kSectorSize + 333];
-      cell = static_cast<std::uint8_t>(cell & 0xF7);
-    }
-    pass_time(20);
-  }
-
- private:
-  bool begin() {
-    CHECK(unlocked);
-    if (!powered) {
-      return false;
-    }
-    powered = ++steps != fail_at;
-    return true;
-  }
-  static void pass_time(std::uint32_t ms) {
-    for (; ms > 0; --ms) {
-      board::raise(kSample);
-    }
-  }
-};
-flash g_flash;
+using flash = flash_model<kSectors, kSectorSize>;
+using unit = flash::unit;
+constexpr std::size_t kUnit = flash::unit_size;
+flash g_flash(g_dice, &pass_time);
 
 // ---- Sampling ---------------------------------------------------------------------------------------
 
