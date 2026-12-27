@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <array>
 #include <type_traits>
 
@@ -103,43 +105,31 @@ int main() {
   metl::fsm<state, event, transitions.size(), entry_hooks.size(), exit_hooks.size()> machine(
       state::idle, transitions, entry_hooks, exit_hooks);
 
-  if (machine.current_state() != state::idle) {
-    return 1;
-  }
+  CHECK_EQ(machine.current_state(), state::idle);
 
-  if (machine.can_dispatch(event::stop)) {
-    return 2;
-  }
+  CHECK(!machine.can_dispatch(event::stop));
 
-  if (machine.dispatch(event::stop)) {
-    return 3;
-  }
+  CHECK(!machine.dispatch(event::stop));
 
-  if (!machine.can_dispatch(event::start) || !machine.dispatch(event::start)) {
-    return 4;
-  }
+  CHECK(machine.can_dispatch(event::start));
+  CHECK(machine.dispatch(event::start));
 
-  if (machine.current_state() != state::running || log.exit_idle != 1 || log.enter_running != 1 ||
-      log.action_count != 1) {
-    return 5;
-  }
+  CHECK_EQ(machine.current_state(), state::running);
+  CHECK_EQ(log.exit_idle, 1);
+  CHECK_EQ(log.enter_running, 1);
+  CHECK_EQ(log.action_count, 1);
 
-  if (!machine.dispatch(event::stop)) {
-    return 6;
-  }
+  CHECK(machine.dispatch(event::stop));
 
-  if (machine.current_state() != state::stopped || log.exit_running != 1 || log.enter_stopped != 1 ||
-      log.action_count != 3) {
-    return 7;
-  }
+  CHECK_EQ(machine.current_state(), state::stopped);
+  CHECK_EQ(log.exit_running, 1);
+  CHECK_EQ(log.enter_stopped, 1);
+  CHECK_EQ(log.action_count, 3);
 
-  if (!machine.dispatch(event::reset) || machine.current_state() != state::idle) {
-    return 8;
-  }
+  CHECK(machine.dispatch(event::reset));
+  CHECK_EQ(machine.current_state(), state::idle);
 
-  if (machine.dispatch(event::reset)) {
-    return 9;
-  }
+  CHECK(!machine.dispatch(event::reset));
 
-  return 0;
+  return metl_test::exit_code();
 }

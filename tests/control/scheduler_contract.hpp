@@ -106,7 +106,7 @@ bool poll_hand_off(void* p) noexcept {
 }
 
 template <typename P>
-int basic_contract() {
+void basic_contract() {
   // ---- Attach 3 protothreads + 2 steppers, drive to completion. --------
   {
     n_yield_thread<P> t1;
@@ -121,40 +121,22 @@ int basic_contract() {
     s2.target = 4;
     typename P::template sched<8> sched;
 
-    if (!P::attach_protothread(sched, t1)) {
-      return 1;
-    }
-    if (!P::attach_protothread(sched, t2)) {
-      return 2;
-    }
-    if (!P::attach_protothread(sched, t3)) {
-      return 3;
-    }
-    if (!P::attach_stepper(sched, s1)) {
-      return 4;
-    }
-    if (!P::attach_stepper(sched, s2)) {
-      return 5;
-    }
+    CHECK(P::attach_protothread(sched, t1));
+    CHECK(P::attach_protothread(sched, t2));
+    CHECK(P::attach_protothread(sched, t3));
+    CHECK(P::attach_stepper(sched, s1));
+    CHECK(P::attach_stepper(sched, s2));
 
-    if (sched.size() != 5) {
-      return 6;
-    }
-    if (sched.empty()) {
-      return 7;
-    }
+    CHECK_EQ(sched.size(), 5u);
+    CHECK(!sched.empty());
 
     // Round 1: every task runs once and yields. None complete.
     {
       const auto running = sched.run_once();
       // run_once polls protothreads: each ran once and is still incomplete.
       // Steppers also yield. So all five should remain.
-      if (running != 5) {
-        return 10;
-      }
-      if (sched.size() != 5) {
-        return 11;
-      }
+      CHECK_EQ(running, 5u);
+      CHECK_EQ(sched.size(), 5u);
     }
 
     // Round 2: t3 should finish (target=1, ran once already, second run exits).
@@ -165,41 +147,21 @@ int basic_contract() {
       // Protothreads run() returns true only when the while-loop exits.
       // So t3 (target=1, hits=1 after round 1) on its second run sees hits==target,
       // skips the while body, hits METL_PT_END -> returns true -> removed.
-      if (running != 4) {
-        return 12;
-      }
-      if (sched.size() != 4) {
-        return 13;
-      }
+      CHECK_EQ(running, 4u);
+      CHECK_EQ(sched.size(), 4u);
     }
 
     // Drive everything else to completion.
     const auto rounds = sched.run_until_idle();
-    if (rounds == 0) {
-      return 14;
-    }
-    if (!sched.empty()) {
-      return 15;
-    }
-    if (sched.size() != 0) {
-      return 16;
-    }
+    CHECK(!(rounds == 0));
+    CHECK(sched.empty());
+    CHECK_EQ(sched.size(), 0u);
     // Verify counts.
-    if (t1.hits != 2) {
-      return 17;
-    }
-    if (t2.hits != 3) {
-      return 18;
-    }
-    if (t3.hits != 1) {
-      return 19;
-    }
-    if (s1.hits != 2) {
-      return 20;
-    }
-    if (s2.hits != 4) {
-      return 21;
-    }
+    CHECK_EQ(t1.hits, 2);
+    CHECK_EQ(t2.hits, 3);
+    CHECK_EQ(t3.hits, 1);
+    CHECK_EQ(s1.hits, 2);
+    CHECK_EQ(s2.hits, 4);
   }
 
   // ---- detach() removes the task without polling it. --------------------
@@ -209,36 +171,20 @@ int basic_contract() {
     n_yield_thread<P> b;
     b.target = 10;
     typename P::template sched<4> sched;
-    if (!P::attach_protothread(sched, a)) {
-      return 30;
-    }
-    if (!P::attach_protothread(sched, b)) {
-      return 31;
-    }
+    CHECK(P::attach_protothread(sched, a));
+    CHECK(P::attach_protothread(sched, b));
 
-    if (!P::detach(sched, a)) {
-      return 32;
-    }
-    if (sched.size() != 1) {
-      return 33;
-    }
+    CHECK(P::detach(sched, a));
+    CHECK_EQ(sched.size(), 1u);
 
     // detach of an already-removed task returns false.
-    if (P::detach(sched, a)) {
-      return 34;
-    }
+    CHECK(!P::detach(sched, a));
 
     // Run once, only `b` should advance.
     const auto running = sched.run_once();
-    if (running != 1) {
-      return 35;
-    }
-    if (a.hits != 0) {
-      return 36;
-    }
-    if (b.hits != 1) {
-      return 37;
-    }
+    CHECK_EQ(running, 1u);
+    CHECK_EQ(a.hits, 0);
+    CHECK_EQ(b.hits, 1);
   }
 
   // ---- run_until_idle respects max_rounds. ------------------------------
@@ -247,19 +193,11 @@ int basic_contract() {
     n_yield_thread<P> forever;
     forever.target = 100000;
     typename P::template sched<2> sched;
-    if (!P::attach_protothread(sched, forever)) {
-      return 50;
-    }
+    CHECK(P::attach_protothread(sched, forever));
     const auto rounds = sched.run_until_idle(7);
-    if (rounds != 7) {
-      return 51;
-    }
-    if (sched.empty()) {
-      return 52;
-    }
-    if (forever.hits != 7) {
-      return 53;
-    }
+    CHECK_EQ(rounds, 7u);
+    CHECK(!sched.empty());
+    CHECK_EQ(forever.hits, 7);
   }
 
   // ---- run_until_idle runs tasks attached in a round that yielded nothing.
@@ -273,16 +211,13 @@ int basic_contract() {
     b.next = &c;
     a.sched = &sched;
     a.next = &b;
-    if (!P::attach(sched, a, &poll_hand_off<P>)) {
-      return 60;
-    }
+    CHECK(P::attach(sched, a, &poll_hand_off<P>));
     const auto rounds = sched.run_until_idle();
-    if (rounds != 3 || !sched.empty()) {
-      return 61;
-    }
-    if (a.polls != 1 || b.polls != 1 || c.polls != 1) {
-      return 62;
-    }
+    CHECK_EQ(rounds, 3u);
+    CHECK(sched.empty());
+    CHECK_EQ(a.polls, 1);
+    CHECK_EQ(b.polls, 1);
+    CHECK_EQ(c.polls, 1);
   }
 
   // ---- ... and is still bounded by max_rounds for a hand-off that never ends.
@@ -294,19 +229,12 @@ int basic_contract() {
     b.sched = &sched;
     b.next = &a;
     a.next = &b;
-    if (!P::attach(sched, a, &poll_hand_off<P>)) {
-      return 63;
-    }
+    CHECK(P::attach(sched, a, &poll_hand_off<P>));
     const auto rounds = sched.run_until_idle(9);
-    if (rounds != 9 || sched.size() != 1) {
-      return 64;
-    }
-    if (a.polls + b.polls != 9) {
-      return 65;
-    }
+    CHECK_EQ(rounds, 9u);
+    CHECK_EQ(sched.size(), 1u);
+    CHECK_EQ(a.polls + b.polls, 9);
   }
-
-  return 0;
 }
 
 template <typename P>

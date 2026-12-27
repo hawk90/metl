@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstdint>
 #include <type_traits>
 
@@ -190,54 +192,34 @@ int main() {
   reg = prescaler_field::insert(reg, 0xabcu);
   reg = flags_field::insert(reg, 0x42u);
 
-  if (mode_field::extract(reg) != 0x3u) {
-    return 1;
-  }
-  if (prescaler_field::extract(reg) != 0xabcu) {
-    return 2;
-  }
-  if (flags_field::extract(reg) != 0x42u) {
-    return 3;
-  }
-  if (status_field::extract(reg) != 0u) {
-    return 4;
-  }
+  CHECK_EQ(mode_field::extract(reg), 0x3u);
+  CHECK_EQ(prescaler_field::extract(reg), 0xabcu);
+  CHECK_EQ(flags_field::extract(reg), 0x42u);
+  CHECK_EQ(status_field::extract(reg), 0u);
 
   // encode and the enum forms, checked above only inside static_assert, on a
   // run-time word.
   std::uint32_t clock_reg = 0u;
   clock_reg = clksrc_field::insert(clock_reg, 0x2u);
   const clock_source source = clksrc_field::extract_enum<clock_source>(clock_reg);
-  if (source != clock_source::pll) {
-    return 5;
-  }
-  if (clksrc_field::encode_enum(source) != 0x02000000u) {
-    return 6;
-  }
-  if (mode_field::encode(mode_field::extract(reg)) != 0x30000000u) {
-    return 7;
-  }
+  CHECK_EQ(source, clock_source::pll);
+  CHECK_EQ(clksrc_field::encode_enum(source), 0x02000000u);
+  CHECK_EQ(mode_field::encode(mode_field::extract(reg)), 0x30000000u);
 
   // At run time a too-wide value is masked, as before, at every hardening
   // level: bitfield<4, 3>::insert(0, 9) keeps the field's low 3 bits, 1.
   volatile std::uint32_t wide = 9u;
-  if (narrow_field::insert(0u, wide) != 0x10u || narrow_field::encode(wide) != 0x10u) {
-    return 8;
-  }
-  if (narrow_field::fits(wide)) {
-    return 9;
-  }
+  CHECK_EQ(narrow_field::insert(0u, wide), 0x10u);
+  CHECK_EQ(narrow_field::encode(wide), 0x10u);
+  CHECK(!narrow_field::fits(wide));
   // fits is a run-time check too, before an insert that would mask: at the
   // boundary, and on a full-width field, where every value fits.
   volatile std::uint32_t widest_narrow = 7u;
   volatile std::uint32_t all_ones = 0xffffffffu;
-  if (!narrow_field::fits(widest_narrow) || !full_word_field::fits(all_ones)) {
-    return 10;
-  }
+  CHECK(narrow_field::fits(widest_narrow));
+  CHECK(full_word_field::fits(all_ones));
   volatile wide_code run_time_code = wide_code::past_storage;
-  if (byte_field::encode_enum(static_cast<wide_code>(run_time_code)) != 4u) {
-    return 11;
-  }
+  CHECK_EQ(byte_field::encode_enum(static_cast<wide_code>(run_time_code)), 4u);
 
-  return 0;
+  return metl_test::exit_code();
 }

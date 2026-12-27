@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <type_traits>
 
 #include <metl/function_ref.hpp>
@@ -46,31 +48,27 @@ static_assert(sizeof(metl::function_ref<int(int, int)>) <= 2 * sizeof(void*),
 
 int main() {
   metl::function_ref<int(int, int)> free_function(add_values);
-  if (!free_function || free_function(2, 3) != 5) {
-    return 1;
+  if (CHECK(free_function)) {
+    CHECK_EQ(free_function(2, 3), 5);
   }
 
   accumulator stateful{7};
   metl::function_ref<int(int)> bound(stateful);
-  if (!bound || bound(5) != 12) {
-    return 2;
+  if (CHECK(bound)) {
+    CHECK_EQ(bound(5), 12);
   }
 
   stateful.base = 10;
-  if (bound(1) != 11) {
-    return 3;
-  }
+  CHECK_EQ(bound(1), 11);
 
   const multiplier readonly{4};
   metl::function_ref<int(int)> const_bound(readonly);
-  if (!const_bound || const_bound(6) != 24) {
-    return 4;
+  if (CHECK(const_bound)) {
+    CHECK_EQ(const_bound(6), 24);
   }
 
   metl::function_ref<int(int)> empty;
-  if (empty.has_value()) {
-    return 5;
-  }
+  CHECK(!empty.has_value());
 
-  return 0;
+  return metl_test::exit_code();
 }

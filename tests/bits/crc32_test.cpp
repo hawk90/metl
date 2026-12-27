@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -34,25 +36,17 @@ static_assert(!takes_text<volatile char[4]>::value, "a volatile char array is no
 int main() {
   constexpr std::uint8_t payload[] = {0x01u, 0x02u, 0x03u, 0x04u};
   const auto payload_crc = metl::crc32(payload, sizeof(payload));
-  if (payload_crc != 0xB63CFBCD) {
-    return 1;
-  }
+  CHECK_EQ(payload_crc, 0xB63CFBCD);
 
   constexpr std::uint8_t bytes[] = {'M', 'E', 'T', 'L'};
   const auto span_crc = metl::crc32(metl::span<const std::uint8_t>(bytes, sizeof(bytes)));
-  if (span_crc != 0x9FD6853Cu) {
-    return 2;
-  }
+  CHECK_EQ(span_crc, 0x9FD6853Cu);
 
   const auto raw_crc = metl::crc32("123456789");
-  if (raw_crc != 0xCBF43926u) {
-    return 3;
-  }
+  CHECK_EQ(raw_crc, 0xCBF43926u);
 
   const auto seeded_crc = metl::crc32("123456789", metl::crc32_params{0u, 0u});
-  if (seeded_crc != 0x2DFD2D88u) {
-    return 4;
-  }
+  CHECK_EQ(seeded_crc, 0x2DFD2D88u);
 
   // The same string in a buffer filled at run time, as a received one would
   // be. The literal calls above initialize const locals, which the compiler
@@ -62,9 +56,7 @@ int main() {
   for (std::size_t i = 0; i < 9; ++i) {
     received[i] = static_cast<char>('1' + i);
   }
-  if (metl::crc32(received) != 0xCBF43926u) {
-    return 5;
-  }
+  CHECK_EQ(metl::crc32(received), 0xCBF43926u);
 
   // Chaining: the rule stated on crc32_params, at every split of the message
   // (both empty parts included) and for a final_xor of zero and of non-zero.
@@ -76,9 +68,7 @@ int main() {
     for (std::size_t split = 0; split <= sizeof(message); ++split) {
       const auto first = metl::crc32(message, split, params);
       const metl::crc32_params next{static_cast<std::uint32_t>(first ^ params.final_xor), params.final_xor};
-      if (metl::crc32(message + split, sizeof(message) - split, next) != whole) {
-        return 90;
-      }
+      CHECK_EQ(metl::crc32(message + split, sizeof(message) - split, next), whole);
     }
   }
 
@@ -95,28 +85,20 @@ int main() {
     unterminated.digits[i] = static_cast<char>('1' + i);
   }
   unterminated.after = 'x';
-  if (metl::crc32(unterminated.digits) != metl::crc32("123456789")) {
-    return 6;
-  }
+  CHECK_EQ(metl::crc32(unterminated.digits), metl::crc32("123456789"));
 
   // A char* with its length. nullptr with 0 is still the empty const void*
   // buffer, not an ambiguous call.
   char mutable_text[] = "123456789";
   char* text_pointer = mutable_text;
-  if (metl::crc32(text_pointer, 9) != metl::crc32("123456789")) {
-    return 7;
-  }
-  if (metl::crc32(nullptr, 0) != metl::crc32(static_cast<const void*>(mutable_text), 0)) {
-    return 8;
-  }
+  CHECK_EQ(metl::crc32(text_pointer, 9), metl::crc32("123456789"));
+  CHECK_EQ(metl::crc32(nullptr, 0), metl::crc32(static_cast<const void*>(mutable_text), 0));
 
   // Text, not a buffer: an array stops at a NUL inside it, the length form
   // does not.
   const char with_nul[4] = {'a', '\0', 'b', 'c'};
-  if (metl::crc32(with_nul) != metl::crc32("a") ||
-      metl::crc32(with_nul, sizeof(with_nul)) == metl::crc32("a")) {
-    return 9;
-  }
+  CHECK_EQ(metl::crc32(with_nul), metl::crc32("a"));
+  CHECK(!(metl::crc32(with_nul, sizeof(with_nul)) == metl::crc32("a")));
 
-  return 0;
+  return metl_test::exit_code();
 }

@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <type_traits>
 
@@ -61,12 +63,9 @@ static_assert(!is_trivially_copyable_v<int>, "metl::is_trivially_copyable_v is r
 int main() {
   metl::storage_for<aggregate> storage{};
   void* address = storage.addr();
-  if (reinterpret_cast<std::size_t>(address) % alignof(aggregate) != 0) {
-    return 1;
-  }
+  CHECK_EQ(reinterpret_cast<std::size_t>(address) % alignof(aggregate), 0u);
   ::new (address) aggregate{42};
-  if (storage.ref().value != 42 || storage.ptr()->value != 42) {
-    return 2;
-  }
-  return 0;
+  CHECK_EQ(storage.ref().value, 42);
+  CHECK_EQ(storage.ptr()->value, 42);
+  return metl_test::exit_code();
 }

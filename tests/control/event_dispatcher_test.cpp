@@ -1,4 +1,5 @@
 #include "assert_trip.hpp"
+#include "metl_check.hpp"
 
 #include <cstdint>
 #include <type_traits>
@@ -34,7 +35,7 @@ static_assert(dispatcher3::listener_id{} == dispatcher3::listener_id{});
 // Ids are valid and distinct from the last one across many
 // subscribe/unsubscribe cycles; the invalid id is refused; a stale id does not remove the
 // listener that reused its slot.
-int id_checks() {
+void id_checks() {
   dispatcher3 dispatcher;
   recorder sink{0};
   const auto listener = metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(sink);
@@ -42,42 +43,41 @@ int id_checks() {
   dispatcher3::listener_id last{};
   for (int i = 0; i < 100000; ++i) {
     auto id = dispatcher.try_subscribe(listener);
-    if (!id || id.value() == dispatcher3::listener_id{} || id.value() == last) {
-      return 20;
+    if (!CHECK(id)) {
+      break;
     }
+    CHECK(!(id.value() == dispatcher3::listener_id{}));
+    CHECK(!(id.value() == last));
     last = id.value();
-    if (!dispatcher.unsubscribe(id.value())) {
-      return 21;
+    CHECK(dispatcher.unsubscribe(id.value()));
+    if (metl_test::failure_count() != 0) {
+      break;  // the later rounds would only repeat it, thousands of times
     }
   }
 
   auto stale = dispatcher.try_subscribe(listener);
-  if (!stale || !dispatcher.unsubscribe(stale.value())) {
-    return 22;
+  if (!CHECK(stale)) {
+    return;
   }
+  CHECK(dispatcher.unsubscribe(stale.value()));
   auto fresh = dispatcher.try_subscribe(listener);  // reuses the slot stale held
-  if (!fresh || dispatcher.unsubscribe(stale.value()) || dispatcher.size() != 1) {
-    return 23;
-  }
+  CHECK(fresh);
+  CHECK(!dispatcher.unsubscribe(stale.value()));
+  CHECK_EQ(dispatcher.size(), 1u);
 
   // Free slots hold the invalid id; it was never issued, so it must not match one.
-  if (dispatcher.unsubscribe(dispatcher3::listener_id{}) || dispatcher.size() != 1) {
-    return 24;
-  }
-  return 0;
+  CHECK(!dispatcher.unsubscribe(dispatcher3::listener_id{}));
+  CHECK_EQ(dispatcher.size(), 1u);
 }
 
 }  // namespace
 
 int main() {
-  if (const int rc = id_checks()) {
-    return rc;
-  }
+  id_checks();
 
   metl::event_dispatcher<void(int), 3> dispatcher;
-  if (!dispatcher.empty() || dispatcher.capacity() != 3) {
-    return 1;
-  }
+  CHECK(dispatcher.empty());
+  CHECK_EQ(dispatcher.capacity(), 3u);
 
   free_total = 0;
   recorder first{0};
@@ -89,47 +89,44 @@ int main() {
   auto second_id =
       dispatcher.try_subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_scaled>(second));
 
-  if (!free_id || !first_id || !second_id || dispatcher.size() != 3) {
-    return 2;
-  }
+  CHECK(free_id);
+  CHECK(second_id);
+  CHECK_EQ(dispatcher.size(), 3u);
 
   dispatcher.dispatch(3);
-  if (free_total != 3 || first.total != 3 || second.total != 6) {
-    return 3;
-  }
+  CHECK_EQ(free_total, 3);
+  CHECK_EQ(first.total, 3);
+  CHECK_EQ(second.total, 6);
 
-  if (!dispatcher.unsubscribe(first_id.value()) || dispatcher.size() != 2) {
-    return 4;
+  if (CHECK(first_id)) {
+    CHECK(dispatcher.unsubscribe(first_id.value()));
   }
+  CHECK_EQ(dispatcher.size(), 2u);
 
   dispatcher.dispatch(2);
-  if (free_total != 5 || first.total != 3 || second.total != 10) {
-    return 5;
-  }
+  CHECK_EQ(free_total, 5);
+  CHECK_EQ(first.total, 3);
+  CHECK_EQ(second.total, 10);
 
   auto reused_id =
       dispatcher.try_subscribe(metl::delegate<void(int)>::bind<recorder, &recorder::on_event>(first));
-  if (!reused_id || dispatcher.size() != 3) {
-    return 6;
-  }
+  CHECK(reused_id);
+  CHECK_EQ(dispatcher.size(), 3u);
 
   // An empty listener is a precondition violation, not "full": it asserts, and
   // stores nothing.
-  if (metl_test::asserts_active && (!metl_test::trips([&] {
-        (void)dispatcher.try_subscribe(metl::delegate<void(int)>());
-      }) || dispatcher.size() != 3)) {
-    return 7;
+  if (metl_test::asserts_active) {
+    CHECK(metl_test::trips([&] { (void)dispatcher.try_subscribe(metl::delegate<void(int)>()); }));
+    CHECK_EQ(dispatcher.size(), 3u);
   }
 
   dispatcher.clear();
-  if (!dispatcher.empty()) {
-    return 8;
-  }
+  CHECK(dispatcher.empty());
 
   dispatcher.dispatch(5);
-  if (free_total != 5 || first.total != 3 || second.total != 10) {
-    return 9;
-  }
+  CHECK_EQ(free_total, 5);
+  CHECK_EQ(first.total, 3);
+  CHECK_EQ(second.total, 10);
 
-  return 0;
+  return metl_test::exit_code();
 }

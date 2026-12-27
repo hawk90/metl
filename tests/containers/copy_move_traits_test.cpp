@@ -4,6 +4,8 @@
 // Each operation exists only when its element allows it
 // (detail/copy_move_gate.hpp). `std::array` and `std::optional` are the model.
 
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -166,10 +168,17 @@ int main() {
   (void)m.try_emplace(1, 0);
   metl::static_unordered_map<int, move_only, 2> u;
   (void)u.try_emplace(1, 0);
-  if (!braces_empty(v) || !braces_empty(r) || !braces_empty(m) || !braces_empty(u)) {
-    return 2;
-  }
+  CHECK(braces_empty(v));
+  CHECK(braces_empty(r));
+  CHECK(braces_empty(m));
+  CHECK(braces_empty(u));
   metl::optional<int> o(3);
   metl::optional<int> p(o);
-  return (c.size() == 1 && c[0] == 1 && p.has_value() && *p == 3) ? 0 : 1;
+  if (CHECK_EQ(c.size(), 1u)) {
+    CHECK_EQ(c[0], 1);
+  }
+  if (CHECK(p.has_value())) {
+    CHECK_EQ(*p, 3);
+  }
+  return metl_test::exit_code();
 }

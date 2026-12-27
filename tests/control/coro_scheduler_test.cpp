@@ -3,6 +3,7 @@
 // intrusive variant in scheduler_contract.hpp), and capacity exhaustion.
 
 #include "control/scheduler_contract.hpp"
+#include "metl_check.hpp"
 
 #include <metl/coro/scheduler.hpp>
 
@@ -32,9 +33,7 @@ struct second_base_protothread : first_base, metl::coro::protothread {
 }  // namespace
 
 int main() {
-  if (const int failed = metl_test::scheduler_contract::basic_contract<array_policy>()) {
-    return failed;
-  }
+  metl_test::scheduler_contract::basic_contract<array_policy>();
 
   // ---- Capacity exhaustion: try_attach returns false when full. --------
   {
@@ -45,42 +44,24 @@ int main() {
     n_yield_thread<array_policy> z;
     z.target = 1;
     metl::coro::scheduler<2> sched;
-    if (sched.capacity() != 2) {
-      return 48;
-    }
+    CHECK_EQ(sched.capacity(), 2u);
 
-    if (!sched.try_attach_protothread(x)) {
-      return 40;
-    }
-    if (!sched.try_attach_protothread(y)) {
-      return 41;
-    }
+    CHECK(sched.try_attach_protothread(x));
+    CHECK(sched.try_attach_protothread(y));
     // Full now.
-    if (sched.try_attach_protothread(z)) {
-      return 42;
-    }
-    if (sched.size() != 2) {
-      return 43;
-    }
+    CHECK(!sched.try_attach_protothread(z));
+    CHECK_EQ(sched.size(), 2u);
 
     // Drain so a slot opens.
     const auto rounds = sched.run_until_idle();
     (void)rounds;
-    if (!sched.empty()) {
-      return 44;
-    }
+    CHECK(sched.empty());
 
     // Attach z now succeeds.
-    if (!sched.try_attach_protothread(z)) {
-      return 45;
-    }
+    CHECK(sched.try_attach_protothread(z));
     sched.run_until_idle();
-    if (!sched.empty()) {
-      return 46;
-    }
-    if (z.hits != 1) {
-      return 47;
-    }
+    CHECK(sched.empty());
+    CHECK_EQ(z.hits, 1);
   }
 
   // ---- Typed detach finds a stepper that is not the first base. --------
@@ -88,12 +69,10 @@ int main() {
     metl::coro::scheduler<2> sched;
     second_base_stepper task;
     sched.attach_stepper(task);
-    if (!sched.is_attached(task)) {
-      return 60;
-    }
-    if (!sched.detach(task) || !sched.empty() || sched.is_attached(task)) {
-      return 61;
-    }
+    CHECK(sched.is_attached(task));
+    CHECK(sched.detach(task));
+    CHECK(sched.empty());
+    CHECK(!sched.is_attached(task));
   }
 
   // ---- ...and a protothread, by itself or by any base reference. -------
@@ -103,22 +82,18 @@ int main() {
     const metl::coro::protothread& as_protothread = task;
     const first_base& as_first = task;
     sched.attach_protothread(task);
-    if (!sched.is_attached(task) || !sched.is_attached(as_protothread)) {
-      return 62;
-    }
+    CHECK(sched.is_attached(task));
+    CHECK(sched.is_attached(as_protothread));
     // The stored subobject address still reaches the task's own run().
-    if (sched.run_once() != 1 || task.runs != 1) {
-      return 63;
-    }
+    CHECK_EQ(sched.run_once(), 1u);
+    CHECK_EQ(task.runs, 1);
     // A base that is not the protothread names another address.
-    if (sched.is_attached(as_first)) {
-      return 64;
-    }
+    CHECK(!sched.is_attached(as_first));
     metl::coro::protothread& base = task;
-    if (!sched.detach(base) || !sched.empty() || sched.is_attached(task)) {
-      return 65;
-    }
+    CHECK(sched.detach(base));
+    CHECK(sched.empty());
+    CHECK(!sched.is_attached(task));
   }
 
-  return 0;
+  return metl_test::exit_code();
 }
