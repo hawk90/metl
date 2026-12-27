@@ -651,7 +651,7 @@ int main() {
         if (threw) {
           // Cleared, or untouched when the throw came before anything moved.
           const std::size_t size = which % 2 == 0 ? map.size() : set.size();
-          CHECK(size == 0 || size == 5);
+          CHECK(size == 0u || size == 5u);
         }
       }
       CHECK_EQ(g_live, 0);

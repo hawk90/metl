@@ -60,17 +60,17 @@ void allocator_trips() {
   stale.reset();
   (void)stale.try_allocate(16);  // straddles invalidated.offset
   (void)stale.try_allocate(4);
-  CHECK(invalidated.offset > 0 && invalidated.offset < stale.used());
+  CHECK(invalidated.offset > 0u && invalidated.offset < stale.used());
   CHECK(trips([] { stale.rewind(invalidated); }));
   CHECK(stale.used() > invalidated.offset);
 
   static metl::monotonic_buffer<16> buffer;
   CHECK(trips([] { (void)buffer.emplace<std::array<unsigned char, 32>>(); }));
   CHECK(buffer.allocate(8, 8) != nullptr);
-  CHECK(buffer.used() == 8);
+  CHECK(buffer.used() == 8u);
   CHECK(trips([] { (void)buffer.allocate(4096); }));
   CHECK(trips([] { (void)buffer.allocate(0); }));
-  CHECK(buffer.used() == 8);  // a refused request leaves the buffer as it was
+  CHECK(buffer.used() == 8u);  // a refused request leaves the buffer as it was
 }
 
 void pool_trips() {

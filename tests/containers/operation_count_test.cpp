@@ -97,8 +97,8 @@ void check_flat_map_lookup_bound() {
   // The measurement must be real. If a future overload bypassed `Compare` --
   // a transparent-comparator path, say -- every count would be zero and the
   // bound above would pass without measuring anything.
-  CHECK(worst > 0);
-  CHECK(total > 0);
+  CHECK(worst > 0u);
+  CHECK(total > 0u);
 }
 
 template <std::size_t Capacity>
@@ -122,7 +122,7 @@ void check_flat_set_lookup_bound() {
   if constexpr (linear_scan_check_is_meaningful(Capacity)) {
     CHECK(worst < linear_scan_smells_like(Capacity));
   }
-  CHECK(worst > 0);
+  CHECK(worst > 0u);
 }
 
 }  // namespace

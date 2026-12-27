@@ -136,7 +136,7 @@ void arena_destructor_resets_then_allocates() {
   CHECK(g_arena.emplace<resets_on_destroy>() != nullptr);
   g_arena.reset();
   CHECK(!g_overlapped);
-  CHECK(g_used_inside > 0);
+  CHECK(g_used_inside > 0u);
   CHECK(g_arena.empty());
 
   // Above an older object: the old walk also destroyed and released that.
@@ -145,7 +145,7 @@ void arena_destructor_resets_then_allocates() {
   r->below = o;
   g_arena.reset();
   CHECK(!g_overlapped);
-  CHECK(g_used_inside > 0);     // the nested reset stopped at the object
+  CHECK(g_used_inside > 0u);    // the nested reset stopped at the object
   CHECK(g_older_alive_inside);  // and did not destroy what lies below it
   CHECK(g_arena.empty());       // the outer reset still released everything
 }
@@ -181,7 +181,7 @@ void arena_constructor_resets() {
   g_builds_destroyed = 0;
   resets_on_build* r = g_arena.emplace<resets_on_build>();
   CHECK(!g_build_overlapped);
-  CHECK(g_build_used_inside > 0);  // the reset stopped at the object being built
+  CHECK(g_build_used_inside > 0u);  // the reset stopped at the object being built
   CHECK_EQ(r->tag, 7);
   CHECK(!g_arena.empty());
   g_arena.reset();

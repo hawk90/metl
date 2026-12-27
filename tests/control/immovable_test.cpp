@@ -55,7 +55,7 @@ static_assert(immovable<owner>, "a class holding one is pinned too");
 int main() {
   // Still default-constructible in place, which is how they are used.
   metl::event_dispatcher<void(int), 2> d;
-  CHECK(d.size() == 0);
+  CHECK(d.size() == 0u);
   stepper_task t;
   CHECK(t.step() == metl::coro::step_result::done);
   return metl_test::exit_code();

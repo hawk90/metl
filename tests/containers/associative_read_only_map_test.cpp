@@ -81,7 +81,7 @@ void values_stay_writable() {
     e.value = 0;  // only the constness is checked: erase_if forbids modifying the map
     return e.key == 1;
   });
-  CHECK(erased == 1);
+  CHECK(erased == 1u);
   CHECK(!m.contains(1) && m.contains(2));
 }
 

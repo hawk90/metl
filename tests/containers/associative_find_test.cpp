@@ -169,7 +169,7 @@ void erase_by_find() {
   if (next != s.end()) {
     CHECK(*next == 2);
   }
-  CHECK(s.size() == 1);
+  CHECK(s.size() == 1u);
 
   umap m;
   CHECK(m.try_emplace(5, 50).second);

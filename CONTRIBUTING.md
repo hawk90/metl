@@ -104,6 +104,46 @@ With CMake older than 3.20, run `ctest` inside the build directory.
 A release build is configured with `-DCMAKE_BUILD_TYPE=Release`. To enable
 warnings-as-errors during development, add `-DMETL_WARNINGS_AS_ERRORS=ON`.
 
+## Writing a test
+
+A test is a program, `tests/<area>/<name>_test.cpp`, that returns 0 when it
+passes. Add `<area>/<name>` to the list in [`CMakeLists.txt`](CMakeLists.txt).
+There is no test framework: the same files also run on Cortex-M under QEMU, and
+without exceptions. Checks come from
+[`tests/metl_check.hpp`](tests/metl_check.hpp):
+
+```cpp
+#include <metl/fixed_vector.hpp>
+
+#include "metl_check.hpp"
+
+int main() {
+  metl::fixed_vector<int, 4> v;
+  CHECK(v.empty());
+  CHECK(v.size() < v.capacity());
+  v.push_back(7);
+  if (CHECK(v.size() == 1u)) {
+    CHECK(v[0] == 7);
+  }
+  return metl_test::exit_code();
+}
+```
+
+- **Never report a failure as a number** (`return 17;`). A failed `CHECK` prints
+  its file, line and expression, and both values of a comparison:
+  `CHECK failed: v[0] == 7 (left = 8, right = 7)`.
+- **One condition per `CHECK`.** `CHECK(a == 1 && b == 2)` works, but prints no
+  values.
+- **If a `CHECK` does not compile**, put parentheses around the whole expression:
+  `CHECK((v == T{1, 2}))`, `CHECK(((a <=> b) < 0))`. Any expression works that
+  way, but prints no values. Compare a pointer with `nullptr`, not `NULL`.
+- **A failed check does not stop the test.** Where the next line would then be
+  undefined behaviour, put it inside `if (CHECK(...))`.
+- **A test that has nothing to check in some build** returns
+  `metl_test::skip(...)`, so that it counts as skipped and not as passed.
+- **To check that a `METL_ASSERT` fires**, use `metl_test::trips(...)` from
+  [`tests/assert_trip.hpp`](tests/assert_trip.hpp).
+
 ## Code style
 
 All C++ source is formatted with `clang-format` using the project

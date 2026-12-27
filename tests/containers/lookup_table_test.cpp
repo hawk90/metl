@@ -23,7 +23,7 @@ static_assert(constexpr_checks(), "lookup_table constexpr checks failed");
 }  // namespace
 
 int main() {
-  if (CHECK(commands.size() >= 2)) {
+  if (CHECK(commands.size() >= 2u)) {
     CHECK_EQ(commands.nth(0).key, 1);
     CHECK_EQ(commands.nth(1).value[1], 't');
   }
