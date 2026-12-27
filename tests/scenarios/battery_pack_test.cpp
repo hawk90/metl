@@ -39,6 +39,7 @@
 #include <metl/bitset.hpp>
 #include <metl/coro/stepper.hpp>
 #include <metl/crc8.hpp>
+#include <metl/delegate.hpp>
 #include <metl/expected.hpp>
 #include <metl/fsm.hpp>
 #include <metl/lock.hpp>
@@ -244,7 +245,30 @@ constexpr std::uint16_t kBalanced = 8;   // mV
 enum class state { rest, ride, fill, top_up, full, tripped };
 enum class event { key_on, key_off, plug, unplug, nearly_full, all_full, fault };
 
-using machine = metl::fsm<state, event, 14>;
+constexpr std::size_t kStates = 6;
+using machine = metl::fsm<state, event, 14, kStates, kStates>;
+
+// The display counts how often each state began and ended.
+std::array<std::uint32_t, kStates> g_begun{};
+std::array<std::uint32_t, kStates> g_ended{};
+void begun(state s) {
+  ++g_begun[static_cast<std::size_t>(s)];
+}
+void ended(state s) {
+  ++g_ended[static_cast<std::size_t>(s)];
+}
+template <void (*Call)(state)>
+std::array<machine::state_hook_type, kStates> hooks() {
+  const auto call = metl::delegate<void(state)>::from_function<Call>();
+  return {{{state::rest, call},
+           {state::ride, call},
+           {state::fill, call},
+           {state::top_up, call},
+           {state::full, call},
+           {state::tripped, call}}};
+}
+const std::array<machine::state_hook_type, kStates> kEntry = hooks<&begun>();
+const std::array<machine::state_hook_type, kStates> kExit = hooks<&ended>();
 
 const std::array<machine::transition_type, 14> kRules{{
     {state::rest, event::key_on, state::ride, {}},
@@ -277,6 +301,8 @@ constexpr auto kSwitchesIn =
 class pack {
  public:
   pack() {
+    g_begun = {};
+    g_ended = {};
     // After a restart: a pack that was tripped stays tripped.
     if (latched() != reason::none) {
       machine_.dispatch(event::fault);
@@ -289,7 +315,10 @@ class pack {
   pack& operator=(const pack&) = delete;
 
   state now() const { return machine_.current_state(); }
-  void tell(event e) { machine_.dispatch(e); }
+  void tell(event e) {
+    machine_.dispatch(e);
+    check_states();
+  }
   std::uint32_t retries() const { return measuring_.retries; }
   std::uint32_t rounds() const { return rounds_; }
 
@@ -300,6 +329,8 @@ class pack {
     if (measuring_.poll()) {
       return;
     }
+    CHECK(!measuring_.poll());  // finished: it asks the chip nothing more
+    CHECK(!g_bus.busy);
     if (measuring_.is_error()) {
       trip(reason::no_answer);
     } else {
@@ -308,6 +339,7 @@ class pack {
       g_last_round = g_step;
     }
     measuring_.reset();
+    check_states();
   }
 
  private:
@@ -396,7 +428,15 @@ class pack {
     return chosen;
   }
 
-  machine machine_{state::rest, kRules};
+  // A state that has begun has ended, unless it is the one now.
+  void check_states() const {
+    for (std::size_t s = 0; s < kStates; ++s) {
+      const std::uint32_t begun = g_begun[s] + (s == static_cast<std::size_t>(state::rest) ? 1u : 0u);
+      CHECK_EQ(begun - g_ended[s], s == static_cast<std::size_t>(machine_.current_state()) ? 1u : 0u);
+    }
+  }
+
+  machine machine_{state::rest, kRules, kEntry, kExit};
   measuring measuring_;
   metl::bitset<kChannels> suspect_;
   readings before_{};

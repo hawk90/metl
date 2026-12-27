@@ -75,8 +75,8 @@ the order in which another core sees memory, so check those on your hardware.
 | Host LTO | Release + IPO/LTO | build + `ctest` | `lto` |
 | Sanitizers | Linux / clang — ASan+UBSan (Debug; again at `METL_HARDENING=0`; again optimized), TSan (Debug, `-Werror`) | build + `ctest` (incl. threaded tests) | `sanitizers` |
 | ARM Cortex-M (gcc) | Cortex-M0/M3/M4/M7, freestanding | cross-compile + code size | `arm-cross` |
-| **ARM Cortex-M (run)** | **Cortex-M3 / M4 / M7 under qemu-system-arm** (mps2-an385 / an386 / an500) | **cross-compile + RUN the test suite** — every test except the deny-list in [`tools/target/run_qemu_tests.py`](../tools/target/run_qemu_tests.py), each entry with its reason (threads, exceptions, host runtime) | `qemu-conformance` |
-| **ARM Cortex-M0 (run)** | **a real Cortex-M0 under qemu-system-arm** (micro:bit, 16 KB of RAM) | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. The few tests that need more RAM (`TOO_LARGE_FOR_MICROBIT` in the runner) run as an ARMv6-M build on the AN385 | `qemu-conformance` |
+| **ARM Cortex-M (run)** | **Cortex-M3 / M4 / M7 under qemu-system-arm** (mps2-an385 / an386 / an500) | **cross-compile + RUN the test suite and the examples** — every one except the deny-list in [`tools/target/run_qemu_tests.py`](../tools/target/run_qemu_tests.py), each entry with its reason (threads, exceptions, host runtime) | `qemu-conformance` |
+| **ARM Cortex-M0 (run)** | **a real Cortex-M0 under qemu-system-arm** (micro:bit, 16 KB of RAM) | runs the same tests and examples, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. The few tests that need more RAM (`TOO_LARGE_FOR_MICROBIT` in the runner) run as an ARMv6-M build on the AN385 | `qemu-conformance` |
 | ARM Cortex-M (clang) | cortex-m4, `arm-none-eabi` target | second frontend, `-fsyntax-only` | `cross-syntax` (`arm-cross-clang / cortex-m4`) |
 | ARM Cortex-M0 (clang) | cortex-m0, `arm-none-eabi` target | builds the ISR-facing index operations at `-O2`; a call to any `__atomic_*` library function fails | `cross-syntax` (`arm-cross-clang / cortex-m0`) |
 | RISC-V | rv64 (linux-gnu g++) | freestanding `-fsyntax-only` | `cross-syntax` (`riscv-cross / rv64`) |
@@ -103,7 +103,7 @@ the order in which another core sees memory, so check those on your hardware.
 | Fuzzing | libFuzzer + ASan/UBSan, every `fuzz/` harness | bounded run of each harness; fails on crash, leak or timeout | `fuzz-smoke` |
 | Mutation testing | host | deliberately broken library builds; every mutant must be caught by some gate (`tools/host/check_mutants.py`) | `mutants` |
 | Security scan | CodeQL `security-and-quality` | analyse a build that **instantiates the templates**, weekly + per PR | `analyze / c-cpp` ([`codeql.yml`](../.github/workflows/codeql.yml)) |
-| Examples | every `examples/*.cpp`, with any further translation units of it in `examples/<name>/`, `-Wall -Wextra -Werror` | build + **run** (self-checking) | `examples` |
+| Examples | every `examples/*.cpp`, with any further translation units of it in `examples/<name>/`, `-Wall -Wextra -Werror` | build + **run** (self-checking); they also run on the four Cortex-M cores above | `examples`, `qemu-conformance` |
 
 Cross-cutting frontends covered by the above: **GCC**, **Clang**, and **MSVC** on
 host; **arm-none-eabi-gcc** and **clang** (bare-metal ARM); **RISC-V** (rv64 and

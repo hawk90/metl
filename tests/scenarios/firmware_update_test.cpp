@@ -405,6 +405,7 @@ class device {
     }
     // Copied, so that the next packet can come while this one is written to flash.
     const auto before = g_arena.mark();
+    const std::size_t used = g_arena.used();
     auto* const packet = static_cast<std::uint8_t*>(g_arena.try_allocate(kPacket, 1));
     CHECK(packet != nullptr);
     for (std::size_t i = 0; i < kPacket; ++i) {
@@ -418,6 +419,7 @@ class device {
       take(number, metl::span<const std::uint8_t>(packet + 4, packet[3]));
     }
     g_arena.rewind(before);
+    CHECK_EQ(g_arena.used(), used);
     if (intact && kind == packet_kind::start) {
       start();
     }
@@ -639,6 +641,7 @@ class field {
   std::uint32_t starts = 0;
   std::uint32_t power_failures = 0;
   std::uint32_t went_back = 0;
+  std::uint32_t faded = 0;
   std::uint32_t refused = 0;
   std::uint32_t installed = 0;
   sender line;
@@ -657,7 +660,7 @@ class field {
   }
 
   // Returns when the update is installed, refused or taken back.
-  void update(std::uint32_t version, wrong what, std::uint32_t fail_after) {
+  void update(std::uint32_t version, wrong what, std::uint32_t fail_after, bool fades = false) {
     line.load(version, what);
     g_flash.fail_at = fail_after == 0 ? 0 : g_flash.steps + fail_after;
     bool tried = false;
@@ -670,6 +673,10 @@ class field {
       }
       cycle(version, what, tried);
       power_failures += g_flash.powered ? 0u : 1u;
+      if (fades && !tried && g_restart && g_flash.powered) {
+        fades = false;
+        fade(version);  // the old program must start, and the update is sent again
+      }
       if (confirmed == version) {
         ++installed;
         CHECK(what == wrong::nothing);
@@ -689,6 +696,24 @@ class field {
   }
 
  private:
+  // The new program was stored well, and loses a bit before it is started.
+  void fade(std::uint32_t version) {
+    for (std::size_t slot = 0; slot < 2; ++slot) {
+      const header h = read_header(slot_at(slot));
+      if (h.version != version || !whole(slot)) {
+        continue;
+      }
+      std::size_t at = g_dice.below(static_cast<std::uint32_t>(h.size));
+      while (slot_at(slot)[kHeader + at] == 0) {
+        at = (at + 1) % h.size;
+      }
+      auto& byte =
+          g_flash.bytes[static_cast<std::size_t>(slot_at(slot) - g_flash.bytes.data()) + kHeader + at];
+      byte = static_cast<std::uint8_t>(byte & (byte - 1));
+      ++faded;
+    }
+  }
+
   void cycle(std::uint32_t version, wrong what, bool& tried) {
     g_restart = false;
     g_hungry = 0;
@@ -763,19 +788,23 @@ int main() {
     const wrong what = g_dice.percent(40)
                            ? static_cast<wrong>(g_dice.below(static_cast<std::uint32_t>(wrong::count)))
                            : wrong::nothing;
-    f.update(version, what, g_dice.percent(40) ? 1 + g_dice.below(400) : 0);
+    f.update(version, what, g_dice.percent(40) ? 1 + g_dice.below(400) : 0, version % 8 == 0);
   }
   board::stop();
 
   CHECK(f.went_back > 0u);
+  CHECK(f.faded > 0u);
   CHECK(f.refused > 0u);
   CHECK(f.line.again > 100u);
-  std::printf("  %lu starts; installed %lu, refused %lu, went back %lu, power failed %lu, sent again %lu\n",
-              static_cast<unsigned long>(f.starts),
-              static_cast<unsigned long>(f.installed),
-              static_cast<unsigned long>(f.refused),
-              static_cast<unsigned long>(f.went_back),
-              static_cast<unsigned long>(f.power_failures),
-              static_cast<unsigned long>(f.line.again));
+  std::printf(
+      "  %lu starts; installed %lu, refused %lu, went back %lu, power failed %lu, sent again %lu, faded "
+      "%lu\n",
+      static_cast<unsigned long>(f.starts),
+      static_cast<unsigned long>(f.installed),
+      static_cast<unsigned long>(f.refused),
+      static_cast<unsigned long>(f.went_back),
+      static_cast<unsigned long>(f.power_failures),
+      static_cast<unsigned long>(f.line.again),
+      static_cast<unsigned long>(f.faded));
   return metl_test::exit_code();
 }

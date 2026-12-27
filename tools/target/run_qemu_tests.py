@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cross-compile METL's host test suite for Cortex-M and run each test under
-qemu-system-arm.
+"""Cross-compile METL's host test suite and examples/ for Cortex-M and run each
+program under qemu-system-arm.
 
 DENY-LIST, NOT ALLOW-LIST. A curated list of "embedded-appropriate checks"
 would silently miss every type added afterwards -- the same failure mode
@@ -69,6 +69,9 @@ NO_CAS_CPUS = {"cortex-m0", "cortex-m0plus", "cortex-m1"}
 LINKER_SCRIPTS = {"microbit": REPO / "tests" / "embedded" / "microbit.ld"}
 MPS2_LINKER_SCRIPT = REPO / "tests" / "embedded" / "mps2-an385.ld"
 TIMEOUT_SECONDS = 20
+# The emulated time counts instructions, 32 ns each. By default it follows the clock of
+# this computer, so a busy moment here makes an interrupt late or a counter wrap unseen.
+CLOCK = ["-icount", "shift=5,sleep=off"]
 # The line terminator is part of the match: the log is read while QEMU writes
 # it a character at a time, and "METL_QEMU_EXIT 7" may be the first half of 77.
 SENTINEL = re.compile(r"^METL_QEMU_EXIT (\d+)\r?\n", re.MULTILINE)
@@ -100,6 +103,7 @@ DENIED = {
     "containers/reentrant_throw_test.cpp": "throws; needs -fexceptions",
     "sync/atomic_ref_test.cpp": "atomic_ref<8-byte> needs libatomic on ARMv7-M; see atomic_ref.hpp",
     "sync/init_order_test.cpp": "three translation units linked in a set order; this runner builds one file per test",
+    "examples/sensor_pipeline.cpp": "needs <thread>",
 }
 
 # What does not fit the micro:bit's 16 KiB of RAM runs on an MPS2 board instead: the
@@ -141,7 +145,7 @@ def cflags(cpu, machine="mps2-an385"):
         "--specs=picolibc.specs", "--oslib=semihost",
         "-std=c++17", f"-mcpu={cpu}", "-mthumb", "-Os",
         "-ffunction-sections", "-fdata-sections", "-fno-exceptions", "-fno-rtti",
-        "-Wl,--gc-sections", "-Wl,--wrap=main",
+        "-Wl,--gc-sections", "-Wl,--wrap=main", "-Wl,--wrap=_Exit",
         # libstdc++ is prebuilt WITH exceptions, so a few of its members
         # reference the ARM unwinder even though nothing here can throw
         # (-fno-exceptions). The unwinder then wants __exidx_start/__exidx_end,
@@ -160,9 +164,19 @@ def cflags(cpu, machine="mps2-an385"):
 
 
 def discover():
+    """Every test, named from tests/, and every example, named examples/<name>.cpp."""
     tests = REPO / "tests"
-    return sorted(p.relative_to(tests).as_posix() for p in tests.rglob("*_test.cpp")
-                  if not p.relative_to(tests).as_posix().startswith("embedded/"))
+    names = [p.relative_to(tests).as_posix() for p in tests.rglob("*_test.cpp")]
+    return sorted([name for name in names if not name.startswith("embedded/")]
+                  + [p.relative_to(REPO).as_posix() for p in (REPO / "examples").glob("*.cpp")])
+
+
+def source_files(rel):
+    """The files of the program `rel`, the one with main() first. An example can have
+    more of them in a folder of its name."""
+    if not rel.startswith("examples/"):
+        return [REPO / "tests" / rel]
+    return [REPO / rel, *sorted((REPO / rel).with_suffix("").glob("*.cpp"))]
 
 
 def expected_build_failures(texts, cpu):
@@ -198,7 +212,7 @@ def run_one(elf, machine, log):
         qemu = subprocess.Popen(
             ["qemu-system-arm", "-semihosting-config", "enable=on",
              "-monitor", "none", "-serial", "none", "-nographic",
-             "-machine", f"{machine},accel=tcg", "-kernel", str(elf)],
+             "-machine", f"{machine},accel=tcg", *CLOCK, "-kernel", str(elf)],
             stdout=out, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while time.monotonic() < deadline:
@@ -275,7 +289,7 @@ def self_test():
     if unlisted_exception_tests({"n_test.cpp": 'return metl_test::skip("n_test", "needs exceptions");',
                                  "m_test.cpp": "int main() {}"}) != {"n_test.cpp"}:
         failures.append("an unlisted test that needs exceptions was not reported")
-    tree = {rel: (REPO / "tests" / rel).read_text(encoding="utf-8") for rel in discover()}
+    tree = {rel: source_files(rel)[0].read_text(encoding="utf-8") for rel in discover()}
     for rel in sorted(unlisted_exception_tests(tree)):
         failures.append(f"{rel} skips itself without exceptions; add it to DENIED")
     # Several tests at once: the rows stay in order, whichever finishes first,
@@ -295,6 +309,10 @@ def self_test():
     for rel in TOO_LARGE_FOR_MICROBIT:
         if rel not in tree or machine_for(rel, "microbit") != "mps2-an385" or machine_for(rel, "x") != "x":
             failures.append(f"TOO_LARGE_FOR_MICROBIT names {rel}, which is no test or runs on the wrong board")
+    # An example is found, with every file it is made of.
+    registry = [path.name for path in source_files("examples/driver_registry.cpp")]
+    if "examples/driver_registry.cpp" not in tree or registry != ["driver_registry.cpp", "spi.cpp", "uart.cpp"]:
+        failures.append(f"examples/driver_registry.cpp was not found with its files: {registry}")
     for failure in failures:
         print(f"self-test FAILED: {failure}", file=sys.stderr)
     if failures:
@@ -324,9 +342,9 @@ COUNTED = {
 }
 
 
-def build(source, elf, cpu, machine):
-    """(whether `source` built into `elf`, the compiler's output)."""
-    result = subprocess.run(["arm-none-eabi-g++", *cflags(cpu, machine), str(source), str(SHIM), "-o", str(elf)],
+def build(sources, elf, cpu, machine):
+    """(whether `sources` built into `elf`, the compiler's output)."""
+    result = subprocess.run(["arm-none-eabi-g++", *cflags(cpu, machine), *map(str, sources), str(SHIM), "-o", str(elf)],
                             capture_output=True, text=True, cwd=REPO)
     return result.returncode == 0, result.stdout + result.stderr
 
@@ -359,7 +377,7 @@ def judge(rel, cpu, machine, expected_to_fail):
     machine = machine_for(rel, machine)
     elf = BUILD_DIR / (rel.replace("/", "_")[:-len(".cpp")] + ".elf")
     log = elf.with_suffix(".log")
-    built, output = build(REPO / "tests" / rel, elf, cpu, machine)
+    built, output = build(source_files(rel), elf, cpu, machine)
     log.write_text(output)
     if not built:
         return build_failure(rel, output, expected_to_fail)
@@ -384,7 +402,7 @@ def canary_problem(cpu, machine):
     """Why the runner cannot be trusted, or None: a test whose CHECK fails must
     be read as exit 1."""
     elf = BUILD_DIR / "canary.elf"
-    built, output = build(CANARY, elf, cpu, machine)
+    built, output = build([CANARY], elf, cpu, machine)
     if not built:
         return "the runner's canary did not build:\n" + indented(output, 20)
     code, output = run_one(elf, machine, elf.with_suffix(".log"))
@@ -488,7 +506,7 @@ def main():
 
     sources = discover()
     expect_fail = set(args.expect_build_fail) | expected_build_failures(
-        {rel: (REPO / "tests" / rel).read_text(errors="replace") for rel in sources}, args.cpu)
+        {rel: source_files(rel)[0].read_text(errors="replace") for rel in sources}, args.cpu)
     problems = undiscovered(sources, expect_fail, args.only)
     for problem in problems:
         print(f"::error::{problem}", file=sys.stderr)
