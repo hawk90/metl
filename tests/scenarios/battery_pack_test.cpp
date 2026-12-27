@@ -571,7 +571,12 @@ class scooter {
       case trouble::hanging_program:
         hangs_ = true;
         break;
-      default:
+      case trouble::deep_discharge:
+      case trouble::damaged_bytes:
+      case trouble::silent_chip:
+      case trouble::broken_wire:  // read from active_ and bad_ at each measurement
+      case trouble::none:
+      case trouble::count:
         break;
     }
   }
@@ -596,9 +601,11 @@ class scooter {
         return why == reason::over_current;
       case trouble::hanging_program:
         return why == reason::stale;
-      default:
-        return false;
+      case trouble::none:
+      case trouble::count:
+        break;
     }
+    return false;
   }
 
   bool beyond_limits() const {

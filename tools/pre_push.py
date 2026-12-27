@@ -32,6 +32,9 @@ an untracked file would be tested here and be missing on CI.
      register_access.hpp (tools/target/check_barriers.py), as `arm-hints` does.
      With the GCC version CI uses, also the flash of each type alone
      (tools/target/check_type_sizes.py), as `invariants` does.
+  2c. every TU under a consumer's warning flags, as the `consumer-warnings`
+     job does. The flags and the compiler/standard matrix are read from
+     ci.yml, so there is one list. Before the builds: it takes under a minute.
   3. Release + -Werror builds and ctest, once per compiler found:
        the default `c++` and the newest `g++-NN` on PATH. GCC and Clang
        disagree about warnings, and CI builds with both.
@@ -55,10 +58,7 @@ an untracked file would be tested here and be missing on CI.
      here -- the findings depend on the clang-tidy version -- but a change
      that adds or removes a finding does so under any version. Skipped, and
      said so, when no clang-tidy is installed.
-  8. every TU under a consumer's warning flags, as the `consumer-warnings`
-     job does. The flags and the compiler/standard matrix are read from
-     ci.yml, so there is one list.
-  9. source-based coverage against its floors (tools/host/coverage.py), as the
+  8. source-based coverage against its floors (tools/host/coverage.py), as the
      `coverage` job does -- the default build only: the job's --configurations
      adds four more instrumented builds. On macOS the profile tools come from Xcode: the
      Homebrew llvm-profdata cannot read Apple clang's profiles.
@@ -518,18 +518,18 @@ def consumer_warnings():
                    for p in REPO.glob(pattern)
                    if not str(p.relative_to(REPO)).startswith(
                        ("tests/embedded/", "tests/compile_fail/", "examples/zephyr/", "examples/esp-idf/")))
+    passed = True
     for cxx, std in cells:
         local = gcc if cxx == "g++" else cxx
         if local is None or shutil.which(local) is None:
             print(f"  ({cxx} not found -- CI's consumer-warnings / {cxx} is the only check)")
             continue
         command = [sys.executable, "-c", CONSUMER_WORKER, local, std, flags, *files]
-        if not step(f"{local} -std={std}: {len(files)} TUs", command):
-            return False
-    return True
+        passed = step(f"{local} -std={std}: {len(files)} TUs", command) and passed
+    return passed
 
 
-# Compiles each TU with -fsyntax-only in parallel and prints the first failure.
+# Compiles each TU with -fsyntax-only in parallel; prints the errors of every one that fails.
 CONSUMER_WORKER = """
 import concurrent.futures, os, subprocess, sys
 cxx, std, flags, files = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4:]
@@ -539,9 +539,9 @@ def one(f):
     return f, r.returncode, r.stdout + r.stderr
 with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
     failed = [(f, out) for f, code, out in pool.map(one, files) if code != 0]
-for f, out in failed[:3]:
+for f, out in failed:
     print("FAIL", f)
-    print(out)
+    print("\\n".join(dict.fromkeys(line for line in out.splitlines() if "error:" in line)) or out)
 sys.exit(1 if failed else 0)
 """
 
@@ -960,6 +960,7 @@ def main():
         return 0
     if not run_stages((
             ("2b. compile-only jobs: mixed ABI and the ARM probes", lambda: mixed_abi(python) and arm_checks()),
+            ("2c. consumer warning flags", consumer_warnings),
             ("3. Release + -Werror builds", release_builds),
             ("4. ASan + UBSan, with every check and with METL_HARDENING 0", lambda: sanitizers(python)),
             ("4b. no exceptions, no RTTI", without_exceptions),
@@ -969,8 +970,7 @@ def main():
             ("6. amalgamation",
              lambda: step("check_amalgamation.py", [python, "tools/host/check_amalgamation.py"])),
             ("7. clang-tidy delta against origin/main", lambda: clang_tidy_delta(python, base)),
-            ("8. consumer warning flags", consumer_warnings),
-            ("9. coverage floors", lambda: coverage_floors(python)))):
+            ("8. coverage floors", lambda: coverage_floors(python)))):
         return 1
 
     print("pre-push: all local checks passed (ARM budgets, QEMU, Zephyr and ESP-IDF run on CI)")

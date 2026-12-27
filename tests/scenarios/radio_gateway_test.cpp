@@ -520,7 +520,7 @@ class world {
     s.patience = 0;
     // Some sensors are quiet for long, and the gateway forgets them.
     s.next_try = now_ + dice_.below(dice_.percent(10) ? 4000 : 200);
-    finished_ += s.finished() ? 1 : 0;
+    finished_ += s.finished() ? 1u : 0u;
   }
 
   void drain(gateway& g) {

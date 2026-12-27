@@ -299,7 +299,7 @@ class planner {
       handed_target_ = point{handed_target_.x + m.by.x, handed_target_.y + m.by.y};
       locked_ = m.exit;
       fast_corners += m.entry != 0 ? 1 : 0;
-      ran_empty += moves_.empty() ? 1 : 0;
+      ran_empty += moves_.empty() ? 1u : 0u;
       ++handed_over_;
       CHECK(g_moves.try_push(m));
     }
