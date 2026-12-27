@@ -458,6 +458,9 @@ for (;;) {
 }
 ```
 
+How to write `sleep_until` without sleeping through an interrupt:
+[Sleeping until there is work](#sleeping-until-there-is-work).
+
 Three things worth knowing before you wire this to a timer:
 
 - **The tick must not wrap.** `Tick` is compared with plain `<`. The tempting fix
@@ -514,6 +517,40 @@ for (;;) {
   at half the period. The header says why.
 - **A down-counter** (SysTick) is read as `mask - value`, and fits only when it
   wraps at the top: SysTick with `LOAD = 2^24 - 1`, not a short OS-tick reload.
+
+## Sleeping until there is work
+
+*Full example: [`examples/low_power_loop.cpp`](../examples/low_power_loop.cpp)*
+
+A battery device runs what is due and then stops the core. The order of the steps
+decides whether it ever sleeps through work:
+
+```cpp
+void sleep_until_work() {
+    tick wait = longest_sleep;                    // nothing scheduled: still wake now and then
+    if (const auto next = tasks.next_deadline()) {
+        const tick at = ticks.now(&read_timer);
+        if (*next <= at) { return; }              // due already: no timer for the past
+        wait = *next - at < longest_sleep ? *next - at : longest_sleep;
+    }
+    start_wake_timer(wait);                       // the timer first
+    if (events.empty()) {                         // the last look second
+        metl::wait_for_event();                   // the sleep third
+    }
+}
+```
+
+- **An interrupt between the last look and the sleep is not lost.** Returning from it
+  sets the core's event register, and `WFE` returns at once when that is set. The price
+  is one extra pass of the loop after each wake-up.
+- **`WFI` has no such memory.** To use it, hold `metl::irq_lock` from the last look until
+  after the `WFI`: a masked interrupt still ends the sleep, and its handler runs
+  when the lock is released. Do not do this with `wait_for_event()`: a masked interrupt
+  does not end a `WFE`.
+- **`longest_sleep` is at most half the period of the counter** under `tick_extender`, and
+  at most what the wake-up timer can count. A distant deadline is reached in parts.
+- **Deep sleep can stop the counter.** Measure the time slept with a clock that keeps
+  running and add it, or take the deadlines from that clock.
 
 ## A zero-copy driver region (UART/SPI/DMA)
 

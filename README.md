@@ -179,6 +179,7 @@ Each one is a complete program that checks itself, and CI builds and runs them a
 | **Tasks and timers** | [`coroutine_task`](examples/coroutine_task.cpp) | `coro/protothread` |
 |  | [`deadline_tasks`](examples/deadline_tasks.cpp) | `coro/deadline_scheduler`, `fixed_priority_queue` |
 |  | [`tick_extender`](examples/tick_extender.cpp) | `tick_extender`, `coro/deadline_scheduler` (deadlines across a timer wrap) |
+|  | [`low_power_loop`](examples/low_power_loop.cpp) | `coro/deadline_scheduler`, `tick_extender`, `spsc_queue` (sleep until there is work, and miss none) |
 |  | [`armed_timers`](examples/armed_timers.cpp) | `intrusive_list` (a timer in two lists, O(1) cancel) |
 |  | [`blinky_fsm`](examples/blinky_fsm.cpp) | `fsm`, `mmio`, `delegate` |
 | **Protocols and text** | [`can_frame_parser`](examples/can_frame_parser.cpp) | `bitfield`, `crc16`, `span`, `expected` |

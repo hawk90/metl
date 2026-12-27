@@ -59,6 +59,12 @@ What CI actually exercises versus what is supported-but-not-automatically-verifi
 builds (and, where noted, runs) METL on that platform on every pull request that
 changes more than Markdown, and nightly on `main`. A failed nightly run opens an issue.
 
+**No release is tested on a physical board.** Target tests run under QEMU, with real
+interrupts: `tests/control/firmware_irq_test.cpp` is a small firmware with nested
+interrupts, a queue that overflows, deadlines, `WFI` sleep and a reset by the assert
+handler. QEMU does not model caches, DMA, bus timing, power or a second core, so
+check those on your hardware.
+
 ### CI-verified
 
 | Area | Platform / config | What CI does | Job |
