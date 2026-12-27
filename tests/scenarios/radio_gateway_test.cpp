@@ -252,7 +252,11 @@ class gateway {
  private:
   sensor_handle find_or_add(std::uint32_t id, std::uint32_t now) {
     if (const sensor_handle* known = by_id_.find_value(id)) {
-      sensors_.get(*known)->last_heard = now;
+      known_sensor* const sensor = sensors_.get(*known);
+      CHECK(sensor != nullptr);
+      if (sensor != nullptr) {
+        sensor->last_heard = now;
+      }
       return *known;
     }
     if (sensors_.full()) {
@@ -266,15 +270,18 @@ class gateway {
 
   void forget_quietest() {
     sensor_handle quietest;
+    std::uint32_t id = 0;
     std::uint32_t since = ~std::uint32_t{0};
     for (const auto& entry : by_id_) {
-      const std::uint32_t heard = sensors_.get(entry.value)->last_heard;
-      if (heard < since) {
-        since = heard;
+      const known_sensor* const sensor = sensors_.get(entry.value);
+      CHECK(sensor != nullptr);
+      if (sensor != nullptr && sensor->last_heard < since) {
+        since = sensor->last_heard;
         quietest = entry.value;
+        id = entry.key;
       }
     }
-    CHECK(by_id_.erase(sensors_.get(quietest)->id));
+    CHECK(by_id_.erase(id));
     CHECK(sensors_.destroy(quietest));
     ++forgotten;
   }

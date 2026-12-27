@@ -325,7 +325,7 @@ class controller {
     std::uint32_t at = 0;
   };
 
-  void send(what kind, std::size_t door) { on_event.dispatch(event{kind, static_cast<std::uint8_t>(door)}); }
+  void send(what kind, std::size_t d) { on_event.dispatch(event{kind, static_cast<std::uint8_t>(d)}); }
 
   void log(const event& e) { ++logged[static_cast<std::size_t>(e.kind)]; }
 
