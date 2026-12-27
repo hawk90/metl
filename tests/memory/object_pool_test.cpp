@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -34,70 +36,63 @@ std::uint32_t last_words::heard = 0;
 
 // The free-list order: the slot freed last is reused first, and only an
 // empty free list takes a slot never used.
-int reuse_order() {
+void reuse_order() {
   metl::object_pool<int, 3> pool;
   int* a = pool.try_emplace(1);
-  if (a == nullptr || !pool.destroy(a) || pool.try_emplace(2) != a) {
-    return 11;
+  if (CHECK(a != nullptr)) {
+    CHECK(pool.destroy(a));
+    CHECK_EQ(pool.try_emplace(2), a);
   }
   int* b = pool.try_emplace(3);
   int* c = pool.try_emplace(4);
-  if (b == nullptr || c == nullptr || b == a || c == a || c == b || !pool.full()) {
-    return 12;
-  }
-  if (!pool.destroy(a) || !pool.destroy(c) || pool.try_emplace(5) != c || pool.try_emplace(6) != a) {
-    return 13;
-  }
-  return pool.try_emplace(7) == nullptr ? 0 : 14;
+  CHECK(b != nullptr);
+  CHECK(c != nullptr);
+  CHECK(!(b == a));
+  CHECK(!(c == a));
+  CHECK(!(c == b));
+  CHECK(pool.full());
+  CHECK(pool.destroy(a));
+  CHECK(pool.destroy(c));
+  CHECK_EQ(pool.try_emplace(5), c);
+  CHECK_EQ(pool.try_emplace(6), a);
+  CHECK(pool.try_emplace(7) == nullptr);
 }
 
-int link_after_destructor() {
+void link_after_destructor() {
   metl::object_pool<last_words, 4> pool;
   last_words* first = pool.try_emplace(0xA5A5A5A5u);
   last_words* second = pool.try_emplace(0x5A5A5A5Au);
-  if (!pool.destroy(first) || last_words::heard != 0xA5A5A5A5u) {
-    return 15;
-  }
-  if (!pool.destroy(second) || last_words::heard != 0x5A5A5A5Au) {
-    return 16;
-  }
-  return 0;
+  CHECK(pool.destroy(first));
+  CHECK_EQ(last_words::heard, 0xA5A5A5A5u);
+  CHECK(pool.destroy(second));
+  CHECK_EQ(last_words::heard, 0x5A5A5A5Au);
 }
 
 // A one-byte T: past 255 slots each one widens to hold a 16-bit link. Every
 // slot is reachable and distinct on both sides of that boundary.
 static_assert(sizeof(metl::object_pool<std::uint8_t, 255>) < 2 * 255, "255 slots still link in one byte");
 template <std::size_t Count>
-int byte_sized_wide_links() {
+void byte_sized_wide_links() {
   static metl::object_pool<std::uint8_t, Count> pool;
   std::uint8_t* slots[Count] = {};
   for (int round = 0; round < 2; ++round) {
     for (std::size_t i = 0; i < Count; ++i) {
       slots[i] = pool.try_emplace(static_cast<std::uint8_t>(i));
-      if (slots[i] == nullptr) {
-        return 17;
-      }
+      CHECK(slots[i] != nullptr);
     }
-    if (!pool.full() || pool.try_emplace(std::uint8_t{0}) != nullptr) {
-      return 18;
-    }
+    CHECK(pool.full());
+    CHECK(pool.try_emplace(std::uint8_t{0}) == nullptr);
     for (std::size_t i = 0; i < Count; ++i) {
-      if (*slots[i] != static_cast<std::uint8_t>(i)) {
-        return 19;
-      }
+      CHECK_DEREF_EQ(slots[i], static_cast<std::uint8_t>(i));
     }
     for (std::size_t i = 0; i < Count; i += 2) {  // free in two interleaved passes
-      if (!pool.destroy(slots[i])) {
-        return 20;
-      }
+      CHECK(pool.destroy(slots[i]));
     }
     for (std::size_t i = 1; i < Count; i += 2) {
-      if (!pool.destroy(slots[i])) {
-        return 20;
-      }
+      CHECK(pool.destroy(slots[i]));
     }
   }
-  return pool.empty() ? 0 : 21;
+  CHECK(pool.empty());
 }
 
 }  // namespace
@@ -107,63 +102,52 @@ int main() {
   tracker::destructions = 0;
 
   metl::object_pool<tracker, 2> pool;
-  if (!pool.empty() || pool.capacity() != 2 || pool.available() != 2) {
-    return 1;
-  }
+  CHECK(pool.empty());
+  CHECK_EQ(pool.capacity(), 2u);
+  CHECK_EQ(pool.available(), 2u);
 
   tracker* first = pool.try_emplace(10);
   tracker* second = pool.try_emplace(20);
-  if (first == nullptr || second == nullptr || first == second) {
-    return 2;
+  CHECK(!(first == second));
+  if (CHECK(first != nullptr)) {
+    CHECK_EQ(first->value, 10);
   }
+  if (CHECK(second != nullptr)) {
+    CHECK_EQ(second->value, 20);
+  }
+  CHECK(pool.full());
+  CHECK_EQ(pool.size(), 2u);
 
-  if (first->value != 10 || second->value != 20 || !pool.full() || pool.size() != 2) {
-    return 3;
-  }
+  CHECK(pool.try_emplace(30) == nullptr);
 
-  if (pool.try_emplace(30) != nullptr) {
-    return 4;
-  }
+  CHECK(pool.contains(first));
+  CHECK(pool.contains(second));
+  CHECK(!pool.contains(nullptr));
 
-  if (!pool.contains(first) || !pool.contains(second) || pool.contains(nullptr)) {
-    return 5;
-  }
-
-  if (!pool.destroy(first) || pool.contains(first) || pool.available() != 1) {
-    return 6;
-  }
+  CHECK(pool.destroy(first));
+  CHECK(!pool.contains(first));
+  CHECK_EQ(pool.available(), 1u);
 
   tracker* third = pool.try_emplace(30);
-  if (third == nullptr || third->value != 30 || !pool.full()) {
-    return 7;
+  if (CHECK(third != nullptr)) {
+    CHECK_EQ(third->value, 30);
   }
+  CHECK(pool.full());
 
   int local = 0;
-  if (pool.destroy(reinterpret_cast<tracker*>(&local))) {
-    return 8;
-  }
+  CHECK(!pool.destroy(reinterpret_cast<tracker*>(&local)));
 
   pool.clear();
-  if (!pool.empty() || pool.available() != 2) {
-    return 9;
-  }
+  CHECK(pool.empty());
+  CHECK_EQ(pool.available(), 2u);
 
-  if (tracker::constructions != tracker::destructions) {
-    return 10;
-  }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
-  if (const int failed = reuse_order()) {
-    return failed;
-  }
-  if (const int failed = link_after_destructor()) {
-    return failed;
-  }
+  reuse_order();
+  link_after_destructor();
   // 255 is the last capacity whose links are one byte, 256 the first with two.
-  if (const int failed = byte_sized_wide_links<255>()) {
-    return failed;
-  }
-  if (const int failed = byte_sized_wide_links<256>()) {
-    return failed;
-  }
-  return byte_sized_wide_links<300>();
+  byte_sized_wide_links<255>();
+  byte_sized_wide_links<256>();
+  byte_sized_wide_links<300>();
+  return metl_test::exit_code();
 }

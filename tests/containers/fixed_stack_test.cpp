@@ -1,3 +1,4 @@
+#include "metl_check.hpp"
 #include "test_elements.hpp"
 
 #include <cstdint>
@@ -28,36 +29,29 @@ using metl_test::tracker;
 
 int main() {
   metl::fixed_stack<int, 3> stack;
-  if (!stack.empty() || stack.capacity() != 3) {
-    return 1;
+  CHECK(stack.empty());
+  CHECK_EQ(stack.capacity(), 3u);
+
+  CHECK(stack.try_push(1));
+  CHECK(stack.try_emplace(2));
+  CHECK(stack.try_push(3));
+
+  if (CHECK(stack.full())) {
+    CHECK_EQ(stack.top(), 3);
   }
 
-  if (!stack.try_push(1) || !stack.try_emplace(2) || !stack.try_push(3)) {
-    return 2;
-  }
-
-  if (!stack.full() || stack.top() != 3) {
-    return 3;
-  }
-
-  if (stack.try_push(4)) {
-    return 4;
-  }
+  CHECK(!stack.try_push(4));
 
   stack.pop();
-  if (stack.size() != 2 || stack.top() != 2) {
-    return 5;
+  if (CHECK_EQ(stack.size(), 2u)) {
+    CHECK_EQ(stack.top(), 2);
   }
 
   stack.push(4);
-  if (stack.top() != 4) {
-    return 6;
-  }
+  CHECK_EQ(stack.top(), 4);
 
   stack.clear();
-  if (!stack.empty()) {
-    return 7;
-  }
+  CHECK(stack.empty());
 
   tracker::constructions = 0;
   tracker::destructions = 0;
@@ -67,14 +61,10 @@ int main() {
     tracked.emplace(10);
     tracked.push(tracker(20));
 
-    if (tracked.top().value != 20) {
-      return 8;
-    }
+    CHECK_EQ(tracked.top().value, 20);
 
     tracked.pop();
-    if (tracked.top().value != 10) {
-      return 9;
-    }
+    CHECK_EQ(tracked.top().value, 10);
   }
 
   // An rvalue push moves (#776), and a move-only element without a default
@@ -84,16 +74,14 @@ int main() {
     metl::fixed_stack<copy_counted, 2> s;
     (void)s.push(copy_counted(1));
     (void)s.push(copy_counted(2));
-    if (copy_counted::copies != 0 || copy_counted::live != 2 || s.top().value != 2) {
-      return 11;
-    }
+    CHECK_EQ(copy_counted::copies, 0);
+    CHECK_EQ(copy_counted::live, 2);
+    CHECK_EQ(s.top().value, 2);
     metl::fixed_stack<move_only_value, 2> m;
     (void)m.push(move_only_value(1));
     (void)m.push(move_only_value(2));
     m.pop();
-    if (m.top().value != 1) {
-      return 12;
-    }
+    CHECK_EQ(m.top().value, 1);
   }
 
   // Over-aligned elements, and capacity 1 pushing and popping (#776).
@@ -102,20 +90,18 @@ int main() {
     static metl::fixed_stack<over_aligned, 2> s;
     (void)s.push(over_aligned{1, {}});
     (void)s.push(over_aligned{2, {}});
-    if (!on_64(&s.top())) {
-      return 13;
-    }
+    CHECK(on_64(&s.top()));
     metl::fixed_stack<int, 1> one;
     for (int k = 0; k < 3; ++k) {
-      if (!one.try_push(k) || one.try_push(k) || one.top() != k) {
-        return 14;
+      if (CHECK(one.try_push(k))) {
+        CHECK(!one.try_push(k));
+        CHECK_EQ(one.top(), k);
+        one.pop();
       }
-      one.pop();
     }
-    if (!one.empty()) {
-      return 15;
-    }
+    CHECK(one.empty());
   }
 
-  return tracker::constructions == tracker::destructions ? 0 : 10;
+  CHECK_EQ(tracker::constructions, tracker::destructions);
+  return metl_test::exit_code();
 }

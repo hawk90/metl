@@ -1,3 +1,4 @@
+#include "metl_check.hpp"
 #include "test_elements.hpp"
 
 #include <cstdint>
@@ -28,36 +29,31 @@ using metl_test::tracker;
 
 int main() {
   metl::fixed_queue<int, 3> queue;
-  if (!queue.empty() || queue.capacity() != 3) {
-    return 1;
+  CHECK(queue.empty());
+  CHECK_EQ(queue.capacity(), 3u);
+
+  CHECK(queue.try_push(1));
+  CHECK(queue.try_emplace(2));
+  CHECK(queue.try_push(3));
+
+  if (CHECK(queue.full())) {
+    CHECK_EQ(queue.front(), 1);
+    CHECK_EQ(queue.back(), 3);
   }
 
-  if (!queue.try_push(1) || !queue.try_emplace(2) || !queue.try_push(3)) {
-    return 2;
-  }
-
-  if (!queue.full() || queue.front() != 1 || queue.back() != 3) {
-    return 3;
-  }
-
-  if (queue.try_push(4)) {
-    return 4;
-  }
+  CHECK(!queue.try_push(4));
 
   queue.pop();
-  if (queue.size() != 2 || queue.front() != 2) {
-    return 5;
+  if (CHECK_EQ(queue.size(), 2u)) {
+    CHECK_EQ(queue.front(), 2);
   }
 
   queue.push(4);
-  if (queue.back() != 4 || queue.front() != 2) {
-    return 6;
-  }
+  CHECK_EQ(queue.back(), 4);
+  CHECK_EQ(queue.front(), 2);
 
   queue.clear();
-  if (!queue.empty()) {
-    return 7;
-  }
+  CHECK(queue.empty());
 
   tracker::constructions = 0;
   tracker::destructions = 0;
@@ -67,14 +63,11 @@ int main() {
     tracked.emplace(10);
     tracked.push(tracker(20));
 
-    if (tracked.front().value != 10 || tracked.back().value != 20) {
-      return 8;
-    }
+    CHECK_EQ(tracked.front().value, 10);
+    CHECK_EQ(tracked.back().value, 20);
 
     tracked.pop();
-    if (tracked.front().value != 20) {
-      return 9;
-    }
+    CHECK_EQ(tracked.front().value, 20);
   }
 
   // An rvalue push moves (#776), across a wrap at capacity 2, and a move-only
@@ -84,21 +77,17 @@ int main() {
     metl::fixed_queue<copy_counted, 2> q;
     for (int k = 0; k < 5; ++k) {
       (void)q.push(copy_counted(k));
-      if (q.front().value != k) {
-        return 11;
-      }
+      CHECK_EQ(q.front().value, k);
       q.pop();
     }
-    if (copy_counted::copies != 0 || copy_counted::live != 0 || !q.empty()) {
-      return 12;
-    }
+    CHECK_EQ(copy_counted::copies, 0);
+    CHECK_EQ(copy_counted::live, 0);
+    CHECK(q.empty());
     metl::fixed_queue<move_only_value, 2> m;
     (void)m.push(move_only_value(1));
     (void)m.push(move_only_value(2));
     m.pop();
-    if (m.front().value != 2) {
-      return 13;
-    }
+    CHECK_EQ(m.front().value, 2);
   }
 
   // Over-aligned elements, and capacity 1 pushing and popping across the wrap
@@ -110,20 +99,19 @@ int main() {
     (void)q.push(over_aligned{2, {}});
     q.pop();
     (void)q.push(over_aligned{3, {}});
-    if (!on_64(&q.front()) || !on_64(&q.back())) {
-      return 14;
-    }
+    CHECK(on_64(&q.front()));
+    CHECK(on_64(&q.back()));
     metl::fixed_queue<int, 1> one;
     for (int k = 0; k < 3; ++k) {
-      if (!one.try_push(k) || one.try_push(k) || one.front() != k) {
-        return 15;
+      if (CHECK(one.try_push(k))) {
+        CHECK(!one.try_push(k));
+        CHECK_EQ(one.front(), k);
+        one.pop();
       }
-      one.pop();
     }
-    if (!one.empty()) {
-      return 16;
-    }
+    CHECK(one.empty());
   }
 
-  return tracker::constructions == tracker::destructions ? 0 : 10;
+  CHECK_EQ(tracker::constructions, tracker::destructions);
+  return metl_test::exit_code();
 }
