@@ -77,7 +77,9 @@ Consequences:
 - **The assert path cannot continue.** `metl::detail::assertion_failed` and
   `panic` are `[[noreturn]]` and call `std::abort()` after invoking the
   (customizable) handler, so even a user handler that mistakenly `return`s
-  cannot fall through a failed precondition into undefined behaviour.
+  cannot fall through a failed precondition into undefined behaviour. On a
+  microcontroller `abort()` usually hangs:
+  [When a check fails](ASSERT_HANDLER.md) says what to do instead.
 - **Checks are on in release builds by default.** `METL_HARDENING` keeps every
   `METL_ASSERT` unless you select `METL_HARDENING_NONE`; there the precondition
   asserts compile out and a broken precondition on an accessor (`operator[]`,

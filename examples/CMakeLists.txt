@@ -19,6 +19,7 @@ set(_metl_examples
   uart_byte_ring    # spsc_byte_ring zero-copy driver region + seam
   mmio_peripheral   # mmio + register_access + bitfield (fake peripheral)
   error_handling    # expected + optional + std::variant (no exceptions)
+  assert_handler    # set_assert_handler: safe outputs, a record that survives the reset, safe mode
   callbacks         # function_ref / delegate / fixed_function / event_dispatcher / scope_exit
   log_line          # format.hpp int-to-text + fixed_string, no stdio formatting
   wire_values       # parse.hpp text-to-int: boundary refusal, fixed point, round trip
