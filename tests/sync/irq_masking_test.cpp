@@ -10,13 +10,8 @@
 // The whole body is target-only. On a host there is no SysTick and nothing to
 // mask, so the test reports a skip — it is picked up by both the host
 // suite and the qemu-conformance runner with no special-casing in either.
-//
-// Vector table: built in RAM here and installed via VTOR rather than overriding
-// a handler symbol from the C runtime's table. picolibc's naming for those
-// symbols is an implementation detail this test would then depend on; VTOR is
-// architectural (ARMv7-M), so this stays self-contained and would work the same
-// under a different libc.
 
+#include "embedded/vectors.hpp"
 #include "metl_check.hpp"
 
 #include <cstdint>
@@ -24,26 +19,11 @@
 
 #include <metl/lock.hpp>
 
-// VTOR (the vector table relocation register) is ARMv7-M and up. Cortex-M0 is
-// ARMv6-M and has none — M0+ may have one, optionally — so an ARMv6-M build
-// cannot install its own table this way and skips the interrupt check.
-//
-// Worth being precise about what that costs: on an ARMv6-M build the masking
-// behaviour is left to lock_test's PRIMASK readback, which is weaker. Writing
-// VTOR anyway would "work" when ARMv6-M code is executed on an ARMv7-M core, and
-// fault on real silicon — a false pass is worse than a skip.
-#if defined(__ARM_ARCH_6M__)
-#define METL_IRQ_TEST_HAS_VTOR 0
-#else
-#define METL_IRQ_TEST_HAS_VTOR 1
-#endif
-
-#if METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#if METL_HAS_IRQ_MASKING
 
 namespace {
 
-// --- ARMv7-M system control registers ---------------------------------------
-constexpr std::uintptr_t kSCB_VTOR = 0xE000ED08u;
+// --- system control registers ---------------------------------------
 constexpr std::uintptr_t kSysTick_CTRL = 0xE000E010u;
 constexpr std::uintptr_t kSysTick_LOAD = 0xE000E014u;
 constexpr std::uintptr_t kSysTick_VAL = 0xE000E018u;
@@ -54,7 +34,6 @@ constexpr std::uint32_t kSysTickClkSource = 1u << 2;  // processor clock
 
 // SysTick is exception number 15.
 constexpr std::size_t kSysTickVector = 15;
-constexpr std::size_t kVectorCount = 16;
 
 // Upper bound on how many 64-iteration chunks to wait for one tick.
 constexpr std::uint32_t kTickBudget = 200000;
@@ -64,10 +43,6 @@ volatile std::uint32_t g_ticks = 0;
 void systick_handler() {
   ++g_ticks;
 }
-
-// VTOR requires the table to be aligned to at least 128 bytes on ARMv7-M, and to
-// a power of two no smaller than the table itself.
-alignas(128) std::uint32_t g_vectors[kVectorCount];
 
 volatile std::uint32_t& reg(std::uintptr_t address) noexcept {
   return *reinterpret_cast<volatile std::uint32_t*>(address);
@@ -102,20 +77,6 @@ std::uint32_t iterations_until_tick(std::uint32_t budget) noexcept {
   return 0;
 }
 
-void install_vector_table() noexcept {
-  const auto* existing = reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(reg(kSCB_VTOR)));
-  for (std::size_t i = 0; i < kVectorCount; ++i) {
-    g_vectors[i] = existing[i];
-  }
-  // Thumb bit: a vector entry must have bit 0 set or the core faults on entry.
-  g_vectors[kSysTickVector] =
-      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&systick_handler)) | 1u;
-
-  reg(kSCB_VTOR) = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_vectors[0]));
-  __asm__ __volatile__("dsb" ::: "memory");
-  __asm__ __volatile__("isb" ::: "memory");
-}
-
 void start_systick() noexcept {
   // Period chosen so a spin below spans about ten ticks, not thousands: under
   // QEMU every exception entry costs real emulated work, and a very short period
@@ -127,16 +88,14 @@ void start_systick() noexcept {
 
 }  // namespace
 
-#endif  // METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#endif  // METL_HAS_IRQ_MASKING
 
 int main() {
 #if !METL_HAS_IRQ_MASKING
   // No interrupts to mask on this target; lock_test covers the fallback path.
   return metl_test::skip("irq_masking_test", "METL_HAS_IRQ_MASKING == 0");
-#elif !METL_IRQ_TEST_HAS_VTOR
-  return metl_test::skip("irq_masking_test", "ARMv6-M has no VTOR; see the note above");
 #else
-  install_vector_table();
+  metl_test::set_vector(kSysTickVector, &systick_handler);
   __asm__ __volatile__("cpsie i" ::: "memory");
   start_systick();
 

@@ -23,9 +23,9 @@
 // so the control is checked first.
 //
 // Target-only, like irq_masking_test: on a host there is no SysTick, so the test
-// reports a skip. ARMv6-M has no VTOR and is skipped for the same reason
-// irq_masking_test gives.
+// reports a skip.
 
+#include "embedded/vectors.hpp"
 #include "metl_check.hpp"
 
 #include <cstdint>
@@ -33,18 +33,11 @@
 
 #include <metl/tick_extender.hpp>
 
-#if defined(__ARM_ARCH_6M__)
-#define METL_IRQ_TEST_HAS_VTOR 0
-#else
-#define METL_IRQ_TEST_HAS_VTOR 1
-#endif
-
-#if METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#if METL_HAS_IRQ_MASKING
 
 namespace {
 
-// --- ARMv7-M system control registers ---------------------------------------
-constexpr std::uintptr_t kSCB_VTOR = 0xE000ED08u;
+// --- system control registers ---------------------------------------
 constexpr std::uintptr_t kSysTick_CTRL = 0xE000E010u;
 constexpr std::uintptr_t kSysTick_LOAD = 0xE000E014u;
 constexpr std::uintptr_t kSysTick_VAL = 0xE000E018u;
@@ -54,7 +47,6 @@ constexpr std::uint32_t kSysTickTickInt = 1u << 1;
 constexpr std::uint32_t kSysTickClkSource = 1u << 2;
 
 constexpr std::size_t kSysTickVector = 15;
-constexpr std::size_t kVectorCount = 16;
 
 // 2^22 counts: about 170 ms at the emulated 25 MHz. Long enough that a host
 // hiccup under QEMU does not skip a whole period (which no counter-only scheme
@@ -102,20 +94,6 @@ void systick_handler() {
   }
   g_isr_last = now;
   g_isr_count = g_isr_count + 1;
-}
-
-alignas(128) std::uint32_t g_vectors[kVectorCount];
-
-void install_vector_table() noexcept {
-  const auto* existing = reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(reg(kSCB_VTOR)));
-  for (std::size_t i = 0; i < kVectorCount; ++i) {
-    g_vectors[i] = existing[i];
-  }
-  g_vectors[kSysTickVector] =
-      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&systick_handler)) | 1u;
-  reg(kSCB_VTOR) = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_vectors[0]));
-  __asm__ __volatile__("dsb" ::: "memory");
-  __asm__ __volatile__("isb" ::: "memory");
 }
 
 void start_systick() noexcept {
@@ -212,15 +190,13 @@ phase_result run_phase(Clock& ext, bool use_locked) {
 
 }  // namespace
 
-#endif  // METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#endif  // METL_HAS_IRQ_MASKING
 
 int main() {
 #if !METL_HAS_IRQ_MASKING
   return metl_test::skip("tick_extender_irq_test", "METL_HAS_IRQ_MASKING == 0");
-#elif !METL_IRQ_TEST_HAS_VTOR
-  return metl_test::skip("tick_extender_irq_test", "ARMv6-M has no VTOR; see irq_masking_test");
 #else
-  install_vector_table();
+  metl_test::set_vector(kSysTickVector, &systick_handler);
   __asm__ __volatile__("cpsie i" ::: "memory");
   start_systick();
 

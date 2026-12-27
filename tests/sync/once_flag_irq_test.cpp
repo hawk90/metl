@@ -17,10 +17,9 @@
 // A last phase starts the initializer from the handler itself, which an ISR
 // may do: it runs there, and the main loop then finds it done.
 //
-// Target-only, like tick_extender_irq_test: on a host there is no SysTick,
-// and ARMv6-M has no VTOR to install the handler with. once_flag_test.cpp
-// covers ARMv6-M's lock path without an interrupt.
+// Target-only, like tick_extender_irq_test: on a host there is no SysTick.
 
+#include "embedded/vectors.hpp"
 #include "metl_check.hpp"
 
 #include <cstdint>
@@ -29,21 +28,13 @@
 #include <metl/lock.hpp>
 #include <metl/once_flag.hpp>
 
-#if defined(__ARM_ARCH_6M__)
-#define METL_IRQ_TEST_HAS_VTOR 0
-#else
-#define METL_IRQ_TEST_HAS_VTOR 1
-#endif
-
-#if METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#if METL_HAS_IRQ_MASKING
 
 namespace {
 
 constexpr std::uintptr_t kSCB_ICSR = 0xE000ED04u;
-constexpr std::uintptr_t kSCB_VTOR = 0xE000ED08u;
 constexpr std::uint32_t kPendSTSet = 1u << 26;
 constexpr std::size_t kSysTickVector = 15;
-constexpr std::size_t kVectorCount = 16;
 
 volatile std::uint32_t& reg(std::uintptr_t address) noexcept {
   return *reinterpret_cast<volatile std::uint32_t*>(address);
@@ -84,31 +75,15 @@ void systick_handler() {
   g_isr_count = g_isr_count + 1;
 }
 
-alignas(128) std::uint32_t g_vectors[kVectorCount];
-
-void install_vector_table() noexcept {
-  const auto* existing = reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(reg(kSCB_VTOR)));
-  for (std::size_t i = 0; i < kVectorCount; ++i) {
-    g_vectors[i] = existing[i];
-  }
-  g_vectors[kSysTickVector] =
-      static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&systick_handler)) | 1u;
-  reg(kSCB_VTOR) = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_vectors[0]));
-  __asm__ __volatile__("dsb" ::: "memory");
-  __asm__ __volatile__("isb" ::: "memory");
-}
-
 }  // namespace
 
-#endif  // METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#endif  // METL_HAS_IRQ_MASKING
 
 int main() {
 #if !METL_HAS_IRQ_MASKING
   return metl_test::skip("once_flag_irq_test", "METL_HAS_IRQ_MASKING == 0");
-#elif !METL_IRQ_TEST_HAS_VTOR
-  return metl_test::skip("once_flag_irq_test", "ARMv6-M has no VTOR; see irq_masking_test");
 #else
-  install_vector_table();
+  metl_test::set_vector(kSysTickVector, &systick_handler);
   __asm__ __volatile__("cpsie i" ::: "memory");
 
   // --- control: a pend outside any lock is taken at once ----------------------

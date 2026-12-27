@@ -483,6 +483,8 @@ enum class wrong { nothing, damaged, product, old, large, count };
 
 using image = std::array<std::uint8_t, kSlotSize>;
 
+image g_image;  // the model works on one at a time
+
 // The size of the image.
 std::size_t make_image(image& to, std::uint32_t version, wrong what = wrong::nothing) {
   const std::uint16_t size = program_size(version);
@@ -506,8 +508,7 @@ class sender {
   std::uint32_t failures = 0;
 
   void load(std::uint32_t version, wrong what) {
-    static image raw;
-    pack(raw, make_image(raw, version, what));
+    pack(g_image, make_image(g_image, version, what));
     restart();
     failures = 0;
   }
@@ -646,13 +647,12 @@ class field {
 
   // As it leaves the factory.
   void make() {
-    static image first;
     g_flash.bytes.fill(0xFF);
-    const std::size_t size = make_image(first, 1);
+    const std::size_t size = make_image(g_image, 1);
     g_flash.powered = true;
     g_flash.fail_at = 0;
     for (std::size_t i = 0; i < size; ++i) {
-      g_flash.bytes[i] = first[i];
+      g_flash.bytes[i] = g_image[i];
     }
     CHECK(write_choice({}));
     confirmed = 1;
@@ -727,11 +727,10 @@ class field {
   }
 
   void check_started(std::size_t slot, std::uint32_t version, bool on_trial) {
-    static image want;
     runs_ = read_header(slot_at(slot)).version;
     CHECK(runs_ == confirmed || runs_ == version);
-    const std::size_t size = make_image(want, runs_);
-    CHECK(std::memcmp(want.data(), slot_at(slot), size) == 0);
+    const std::size_t size = make_image(g_image, runs_);
+    CHECK(std::memcmp(g_image.data(), slot_at(slot), size) == 0);
     if (!on_trial) {
       CHECK(runs_ >= confirmed);
       CHECK(!hangs(runs_));

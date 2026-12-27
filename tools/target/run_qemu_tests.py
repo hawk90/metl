@@ -64,7 +64,10 @@ CAPABILITY_GATE_TEXT = "ARMv6-M (Cortex-M0/M0+)"
 # is where the list used to live and where #622's new test was left out of it.
 NEEDS_CAS_MARKER = "// qemu: needs-cas"
 NO_CAS_CPUS = {"cortex-m0", "cortex-m0plus", "cortex-m1"}
-LINKER_SCRIPT = REPO / "tests" / "embedded" / "mps2-an385.ld"
+# The memory of the machine. The MPS2 boards have the same map; the micro:bit is a
+# real Cortex-M0 with 16 KiB of RAM.
+LINKER_SCRIPTS = {"microbit": REPO / "tests" / "embedded" / "microbit.ld"}
+MPS2_LINKER_SCRIPT = REPO / "tests" / "embedded" / "mps2-an385.ld"
 TIMEOUT_SECONDS = 20
 # The line terminator is part of the match: the log is read while QEMU writes
 # it a character at a time, and "METL_QEMU_EXIT 7" may be the first half of 77.
@@ -99,16 +102,20 @@ DENIED = {
     "sync/init_order_test.cpp": "three translation units linked in a set order; this runner builds one file per test",
 }
 
+# What does not fit the micro:bit's 16 KiB of RAM runs on an MPS2 board instead: the
+# same ARMv6-M build, on a core that is not one.
+TOO_LARGE_FOR_MICROBIT = {
+    "conformance/conformance_std_questions_test.cpp": "compares with containers of std on the heap",
+    "scenarios/radio_gateway_test.cpp": "keeps the state of 100 sensors, and the model does too",
+}
+
 # Tests allowed to report a skip (metl_test::skip_code), and the cores where
 # they may. A skip anywhere else is a FAILURE: the interrupt tests are the only
 # evidence irq_lock masks anything, and a core that should run them but skips
 # them would otherwise turn that evidence into a quiet no-op.
 EXPECTED_SELF_SKIP = {
-    "sync/irq_masking_test.cpp": {"cortex-m0"},        # ARMv6-M has no VTOR
-    "sync/tick_extender_irq_test.cpp": {"cortex-m0"},  # same
-    "sync/once_flag_irq_test.cpp": {"cortex-m0"},       # same
-    "sync/irq_lock_unprivileged_test.cpp": {"cortex-m0"},  # same
-    "control/firmware_irq_test.cpp": {"cortex-m0"},  # same
+    "sync/irq_lock_unprivileged_test.cpp": {"cortex-m0"},  # it has no unprivileged mode
+    "control/firmware_irq_test.cpp": {"cortex-m0"},  # it uses the timers of the MPS2 boards
     # Its static_asserts -- each constructor noexcept exactly when what it builds
     # is -- are the target check: they compile under this -fno-exceptions build.
     # Only the runtime half throws, and it skips itself without exceptions.
@@ -129,7 +136,7 @@ EXPECTED_SELF_SKIP = {
 # such targets or the runner links a libatomic.
 
 
-def cflags(cpu):
+def cflags(cpu, machine="mps2-an385"):
     return [
         "--specs=picolibc.specs", "--oslib=semihost",
         "-std=c++17", f"-mcpu={cpu}", "-mthumb", "-Os",
@@ -147,7 +154,7 @@ def cflags(cpu):
         # _Unwind_* symbol in the image. This is two TESTS pulling a libstdc++
         # facility that does.
         "-Wl,--defsym=__exidx_start=0", "-Wl,--defsym=__exidx_end=0",
-        "-T", str(LINKER_SCRIPT),
+        "-T", str(LINKER_SCRIPTS.get(machine, MPS2_LINKER_SCRIPT)),
         f"-I{REPO / 'include'}", f"-I{REPO / 'tests'}",
     ]
 
@@ -240,7 +247,7 @@ def self_test():
         got = reported_code(text)
         if got != want:
             failures.append(f"{text!r} read as {got}, want {want}")
-    skipper = "sync/irq_masking_test.cpp"
+    skipper = "sync/irq_lock_unprivileged_test.cpp"
     for rel, cpu, code, want in (
             ("any_test.cpp", "cortex-m3", 0, (True, False, False)),
             (skipper, "cortex-m0", SKIP_CODE, (False, True, False)),
@@ -285,6 +292,9 @@ def self_test():
         order = [line.split()[0] for line in printed.getvalue().splitlines()[2:]]
         if rows != want or order != list(delays)[:len(want)]:
             failures.append(f"four tests at once, stop={stop}: rows {rows} for {order}, want {want}")
+    for rel in TOO_LARGE_FOR_MICROBIT:
+        if rel not in tree or machine_for(rel, "microbit") != "mps2-an385" or machine_for(rel, "x") != "x":
+            failures.append(f"TOO_LARGE_FOR_MICROBIT names {rel}, which is no test or runs on the wrong board")
     for failure in failures:
         print(f"self-test FAILED: {failure}", file=sys.stderr)
     if failures:
@@ -314,9 +324,9 @@ COUNTED = {
 }
 
 
-def build(source, elf, cpu):
+def build(source, elf, cpu, machine):
     """(whether `source` built into `elf`, the compiler's output)."""
-    result = subprocess.run(["arm-none-eabi-g++", *cflags(cpu), str(source), str(SHIM), "-o", str(elf)],
+    result = subprocess.run(["arm-none-eabi-g++", *cflags(cpu, machine), str(source), str(SHIM), "-o", str(elf)],
                             capture_output=True, text=True, cwd=REPO)
     return result.returncode == 0, result.stdout + result.stderr
 
@@ -337,13 +347,19 @@ def build_failure(rel, output, expected):
     return Outcome("build-failed", row, indented(output, 20), rel)
 
 
+def machine_for(rel, machine):
+    """The board that runs `rel`: `machine`, unless the test does not fit it."""
+    return "mps2-an385" if machine == "microbit" and rel in TOO_LARGE_FOR_MICROBIT else machine
+
+
 def judge(rel, cpu, machine, expected_to_fail):
     """Builds and runs one test; its files are its own, so several run at once."""
     if rel in DENIED:
         return Outcome("denied", f"SKIP  ({DENIED[rel]})")
+    machine = machine_for(rel, machine)
     elf = BUILD_DIR / (rel.replace("/", "_")[:-len(".cpp")] + ".elf")
     log = elf.with_suffix(".log")
-    built, output = build(REPO / "tests" / rel, elf, cpu)
+    built, output = build(REPO / "tests" / rel, elf, cpu, machine)
     log.write_text(output)
     if not built:
         return build_failure(rel, output, expected_to_fail)
@@ -357,8 +373,7 @@ def judge(rel, cpu, machine, expected_to_fail):
     if passed:
         return Outcome("passed", "PASS")
     if self_skipped:
-        # The test found nothing it can check on this core (no VTOR on
-        # ARMv6-M). Counted apart from passes so it cannot read as evidence.
+        # The test found nothing it can check on this core. Counted apart from passes so it cannot read as evidence.
         return Outcome("self-skipped", f"SKIP  (reported by the test, expected on {cpu})")
     # A failing exit, a self-skip where none is expected, or no sentinel at
     # all: hung inside the test, crashed, or never started.
@@ -369,7 +384,7 @@ def canary_problem(cpu, machine):
     """Why the runner cannot be trusted, or None: a test whose CHECK fails must
     be read as exit 1."""
     elf = BUILD_DIR / "canary.elf"
-    built, output = build(CANARY, elf, cpu)
+    built, output = build(CANARY, elf, cpu, machine)
     if not built:
         return "the runner's canary did not build:\n" + indented(output, 20)
     code, output = run_one(elf, machine, elf.with_suffix(".log"))
@@ -397,13 +412,15 @@ def undiscovered(sources, expect_fail, only):
     return problems
 
 
-def print_plan(sources, cpu, expect_fail):
+def print_plan(sources, cpu, machine, expect_fail):
     denied = sum(1 for name in sources if name in DENIED)
     xfail = sum(1 for name in sources if name in expect_fail and name not in DENIED)
     print(f"cpu:          {cpu}")
     print(f"discovered:   {len(sources)}")
     print(f"deny-listed:  {denied}")
     print(f"xfail-build:  {xfail}")
+    moved = sum(1 for name in sources if machine_for(name, machine) != machine)
+    print(f"other board:  {moved}")
     print(f"would-run:    {len(sources) - denied - xfail}")
 
 
@@ -480,7 +497,7 @@ def main():
     if args.only:
         sources = [name for name in sources if name in args.only]
     if args.plan:
-        print_plan(sources, args.cpu, expect_fail)
+        print_plan(sources, args.cpu, args.machine, expect_fail)
         return 0
 
     missing = [tool for tool in ("arm-none-eabi-g++", "qemu-system-arm") if shutil.which(tool) is None]

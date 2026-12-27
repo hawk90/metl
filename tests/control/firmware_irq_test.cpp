@@ -27,6 +27,7 @@
 // Target-only, like irq_masking_test, and for the CMSDK timers of the mps2 boards
 // that tools/target/run_qemu_tests.py uses. A host and ARMv6-M report a skip.
 
+#include "embedded/vectors.hpp"
 #include "metl_check.hpp"
 
 #include <array>
@@ -46,12 +47,12 @@
 #include <metl/wait.hpp>
 
 #if defined(__ARM_ARCH_6M__)
-#define METL_IRQ_TEST_HAS_VTOR 0
+#define METL_TEST_HAS_MPS2_TIMERS 0
 #else
-#define METL_IRQ_TEST_HAS_VTOR 1
+#define METL_TEST_HAS_MPS2_TIMERS 1
 #endif
 
-#if METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#if METL_HAS_IRQ_MASKING && METL_TEST_HAS_MPS2_TIMERS
 
 namespace {
 
@@ -65,7 +66,6 @@ constexpr std::uintptr_t kSysTick = 0xE000E010u;
 constexpr std::uintptr_t kNvicEnable = 0xE000E100u;
 constexpr std::uintptr_t kNvicPend = 0xE000E200u;
 constexpr std::uintptr_t kNvicPriority = 0xE000E400u;
-constexpr std::uintptr_t kVectorTable = 0xE000ED08u;
 constexpr std::uintptr_t kResetControl = 0xE000ED0Cu;
 
 // CMSDK APB timers: CTRL, VALUE, RELOAD, INTCLEAR.
@@ -211,23 +211,11 @@ void clock_handler() {
   static_cast<void>(now());  // SysTick wrapped
 }
 
-constexpr std::size_t kVectorCount = 16 + 32;
-alignas(256) std::uint32_t g_vectors[kVectorCount];
-
 void start_board() noexcept {
-  const auto* existing =
-      reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(reg(kVectorTable)));
-  for (std::size_t i = 0; i < 16; ++i) {
-    g_vectors[i] = existing[i];
-  }
-  const auto install = [](std::size_t vector, void (*handler)()) {
-    g_vectors[vector] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(handler)) | 1u;
-  };
-  install(15, &clock_handler);
-  install(16 + kWakeIrq, &wake_handler);
-  install(16 + kSampleIrq, &sample_handler);
-  install(16 + kUartIrq, &uart_handler);
-  reg(kVectorTable) = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&g_vectors[0]));
+  metl_test::set_vector(15, &clock_handler);
+  metl_test::set_vector(16 + kWakeIrq, &wake_handler);
+  metl_test::set_vector(16 + kSampleIrq, &sample_handler);
+  metl_test::set_vector(16 + kUartIrq, &uart_handler);
   // One priority byte per interrupt; 8 to 11 share a register. The UART is urgent.
   reg(kNvicPriority + 8) = 0xC0u | (0x80u << 8) | (0x40u << 16);
   barrier();
@@ -535,13 +523,13 @@ int run_until_reset() {
 
 }  // namespace
 
-#endif  // METL_HAS_IRQ_MASKING && METL_IRQ_TEST_HAS_VTOR
+#endif  // METL_HAS_IRQ_MASKING && METL_TEST_HAS_MPS2_TIMERS
 
 int main() {
 #if !METL_HAS_IRQ_MASKING
   return metl_test::skip("firmware_irq_test", "METL_HAS_IRQ_MASKING == 0");
-#elif !METL_IRQ_TEST_HAS_VTOR
-  return metl_test::skip("firmware_irq_test", "ARMv6-M has no VTOR; see irq_masking_test");
+#elif !METL_TEST_HAS_MPS2_TIMERS
+  return metl_test::skip("firmware_irq_test", "the timers are those of the MPS2 boards");
 #else
   if (reg(kRecord) != kRecordValid) {
     return run_until_reset();

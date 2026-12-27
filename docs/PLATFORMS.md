@@ -76,7 +76,7 @@ the order in which another core sees memory, so check those on your hardware.
 | Sanitizers | Linux / clang — ASan+UBSan (Debug; again at `METL_HARDENING=0`; again optimized), TSan (Debug, `-Werror`) | build + `ctest` (incl. threaded tests) | `sanitizers` |
 | ARM Cortex-M (gcc) | Cortex-M0/M3/M4/M7, freestanding | cross-compile + code size | `arm-cross` |
 | **ARM Cortex-M (run)** | **Cortex-M3 / M4 / M7 under qemu-system-arm** (mps2-an385 / an386 / an500) | **cross-compile + RUN the test suite** — every test except the deny-list in [`tools/target/run_qemu_tests.py`](../tools/target/run_qemu_tests.py), each entry with its reason (threads, exceptions, host runtime) | `qemu-conformance` |
-| ARM Cortex-M0 (run) | an **ARMv6-M build** executed on the AN385's ARMv7-M core — QEMU's only M0 board, the micro:bit, has 16 KB of RAM, too little for the suite | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. Proves the M0 **build** runs, **not** that an M0 **core** runs it: core-level differences (unaligned access, absent VTOR) are out of scope, which is why the interrupt tests skip themselves there | `qemu-conformance` |
+| **ARM Cortex-M0 (run)** | **a real Cortex-M0 under qemu-system-arm** (micro:bit, 16 KB of RAM) | runs the same suite, except that the test files that need a compare-and-swap (`mpmc_queue`, `atomic_handle`, the atomic `intrusive_ptr` counter, `atomic_ref`'s read-modify-write) must *fail to compile*. The few tests that need more RAM (`TOO_LARGE_FOR_MICROBIT` in the runner) run as an ARMv6-M build on the AN385 | `qemu-conformance` |
 | ARM Cortex-M (clang) | cortex-m4, `arm-none-eabi` target | second frontend, `-fsyntax-only` | `cross-syntax` (`arm-cross-clang / cortex-m4`) |
 | ARM Cortex-M0 (clang) | cortex-m0, `arm-none-eabi` target | builds the ISR-facing index operations at `-O2`; a call to any `__atomic_*` library function fails | `cross-syntax` (`arm-cross-clang / cortex-m0`) |
 | RISC-V | rv64 (linux-gnu g++) | freestanding `-fsyntax-only` | `cross-syntax` (`riscv-cross / rv64`) |
@@ -113,7 +113,7 @@ freestanding, newlib-nano and picolibc libcs.
 
 The distinction worth drawing out: most embedded C++ libraries are *cross-compiled*
 in CI. METL's test suite is **executed** under emulation — every test not on a short,
-reasoned deny-list, on each of Cortex-M3, M4 and M7 and on an ARMv6-M (M0) build — so container, queue, allocator and vocabulary behaviour is verified on
+reasoned deny-list, on each of Cortex-M0, M3, M4 and M7 — so container, queue, allocator and vocabulary behaviour is verified on
 the target rather than inferred from a host run. `irq_lock` in particular is
 checked against a **real SysTick interrupt**: the test observes that the handler
 does not run while the lock is held, after first confirming it does run when the
