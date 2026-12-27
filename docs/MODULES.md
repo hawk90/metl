@@ -204,4 +204,5 @@ Worked example: [`examples/mmio_peripheral.cpp`](../examples/mmio_peripheral.cpp
   that disagrees on them, instead of running the other's checks. One that only
   returns a METL type still links, so build both sides alike.
 - [`assert.hpp`](../include/metl/assert.hpp) — `set_assert_handler`, to log or
-  record a failed check before the unconditional `abort()`.
+  record a failed check before the unconditional `abort()`. What a product does
+  there: [When a check fails](ASSERT_HANDLER.md).

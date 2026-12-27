@@ -175,6 +175,7 @@ Each one is a complete program that checks itself, and CI builds and runs them a
 |  | [`lazy_driver`](examples/lazy_driver.cpp) | `once_flag`, `try_call_once` (a driver built on first use, reached from its ISR) |
 |  | [`mmio_peripheral`](examples/mmio_peripheral.cpp) | `mmio`, `register_access`, `bitfield` |
 |  | [`driver_registry`](examples/driver_registry.cpp) | `intrusive_forward_list` (drivers registering across translation units) |
+|  | [`assert_handler`](examples/assert_handler.cpp) | `set_assert_handler` (safe outputs, a record that survives the reset, safe mode) |
 | **Tasks and timers** | [`coroutine_task`](examples/coroutine_task.cpp) | `coro/protothread` |
 |  | [`deadline_tasks`](examples/deadline_tasks.cpp) | `coro/deadline_scheduler`, `fixed_priority_queue` |
 |  | [`tick_extender`](examples/tick_extender.cpp) | `tick_extender`, `coro/deadline_scheduler` (deadlines across a timer wrap) |
@@ -230,6 +231,7 @@ How to set it in each build system: [Integration guide](docs/INTEGRATION.md#hard
 | [Choosing a container](docs/CHOOSING.md) | Which type fits, and when not to use it |
 | [Cookbook](docs/COOKBOOK.md) | Recipes, each backed by a compiled example |
 | [Modules](docs/MODULES.md) | What each type is for |
+| [When a check fails](docs/ASSERT_HANDLER.md) | What the assert handler of a product should do |
 | [Integration](docs/INTEGRATION.md) | CMake, Conan, Zephyr, ESP-IDF, single header, hardening |
 | [Compilers and platforms](docs/PLATFORMS.md) | Minimum versions and what CI verifies |
 | [Scope](docs/SCOPE.md) | What belongs in METL; read it before opening a PR |

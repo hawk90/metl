@@ -88,8 +88,11 @@
 // 1 (default): METL_ASSERT and METL_HARDEN pass the handler the expression and
 // the file name, and METL_PANIC passes the file name. Each one is kept in flash.
 // 0: each of those is an empty string, never null, and the line number stays, so
-// a handler that prints them keeps working. To find the failed check, record the
-// return address in the handler and look it up in the image's symbols.
+// a handler that prints them keeps working. To find the failed check, save the
+// first words of the stack in the handler and look up the return addresses among
+// them. The handler's own return address is not enough: it points into
+// assertion_failed, the same for every check, unless the compiler inlined that
+// function (docs/ASSERT_HANDLER.md, "Find the place").
 //
 // ODR: like METL_HARDENING, this changes the bodies of inline functions and must
 // be uniform across every TU in a program.
