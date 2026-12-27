@@ -183,7 +183,21 @@ void on_uart() {
 
 // ---- Motion: one move at a time in the interrupt -------------------------------------------------------
 
+// The step interrupt comes while a move is copied into the queue.
+bool g_step_in_copy = false;
+struct interrupted_copy {
+  interrupted_copy() = default;
+  interrupted_copy(const interrupted_copy& /*from*/) noexcept {
+    if (g_step_in_copy) {
+      g_step_in_copy = false;
+      board::raise(kStepTimer);
+    }
+  }
+  interrupted_copy& operator=(const interrupted_copy&) = default;
+};
+
 struct move {
+  interrupted_copy first;         // copied before the rest
   point by;                       // steps
   std::uint32_t limit = 0;        // the fastest that its first corner may be taken, squared
   std::uint32_t entry = 0;        // the speed at its start, squared
@@ -301,7 +315,9 @@ class planner {
       fast_corners += m.entry != 0 ? 1 : 0;
       ran_empty += moves_.empty() ? 1u : 0u;
       ++handed_over_;
+      g_step_in_copy = handed_over_ % 3 == 0;
       CHECK(g_moves.try_push(m));
+      CHECK(!g_step_in_copy);
     }
   }
 
@@ -373,6 +389,7 @@ class planner {
 
 constexpr std::size_t kMacros = 6;
 constexpr std::size_t kDepth = 4;
+constexpr std::size_t kStepsInMacro = 5;
 
 // A step of a macro: a move from where the head is, or a call of another macro.
 struct macro_step {
@@ -392,6 +409,7 @@ class printer {
   std::uint32_t too_long = 0;
   std::uint32_t too_deep = 0;
   std::uint32_t pauses = 0;
+  std::uint32_t macros_refused = 0;
   planner motion;
 
   void run() {
@@ -435,6 +453,7 @@ class printer {
         ++too_long;
         ask_again();
       } else if (!text_.empty()) {
+        remove_leading_blanks();
         accept(parse_line(text_.as_span()));
       }
       text_.clear();
@@ -442,6 +461,19 @@ class printer {
     }
     if (waiting_) {
       perform(pending_);
+    }
+  }
+
+  void remove_leading_blanks() {
+    metl::span<const char> rest = text_.as_span();
+    while (!rest.empty() && rest[0] == ' ') {
+      rest = rest.subspan(1);
+    }
+    if (rest.size() != text_.size()) {
+      const std::uint32_t sum = metl::crc32(rest.data(), rest.size());
+      text_.clear();
+      text_.append(rest);  // which are its own bytes
+      CHECK_EQ(metl::crc32(text_.data(), text_.size()), sum);
     }
   }
 
@@ -474,7 +506,7 @@ class printer {
       const auto index = static_cast<std::size_t>(c.get('P'));
       const auto steps = static_cast<std::size_t>(c.get('S'));
       macro_step* room = index < kMacros ? storage_.try_allocate_n<macro_step>(steps) : nullptr;
-      CHECK(room != nullptr);
+      macros_refused += room == nullptr ? 1u : 0u;  // then the old one stays
       if (room != nullptr) {
         for (std::size_t i = 0; i < steps; ++i) {
           ::new (static_cast<void*>(room + i)) macro_step{};
@@ -542,7 +574,8 @@ class printer {
   command pending_;
   bool waiting_ = false;
   bool pause_wanted_ = false;
-  metl::monotonic_buffer<1024> storage_;
+  metl::monotonic_buffer<kMacros * kStepsInMacro * sizeof(macro_step)>
+      storage_;  // for a full set, to the byte
   std::array<macro, kMacros> macros_{};
   metl::fixed_stack<running, kDepth> calls_;
 };
@@ -566,7 +599,7 @@ class pc {
   }
 
  private:
-  static constexpr std::int32_t kSteps = 5;
+  static constexpr std::int32_t kSteps = static_cast<std::int32_t>(kStepsInMacro);
 
   bool send_macros(printer& p) {
     line l = begin();
@@ -574,6 +607,14 @@ class pc {
     if (!send(p, l)) {
       return false;
     }
+    // So many steps that their size in bytes does not fit 32 bits: 8 are left of it.
+    const std::uint32_t refused = p.macros_refused;
+    l = begin();
+    l.append(" M29 P0 S357913942");
+    if (!send(p, l)) {
+      return false;
+    }
+    CHECK_EQ(p.macros_refused, refused + 1);
     for (std::int32_t m = 0; m < static_cast<std::int32_t>(kMacros); ++m) {
       l = begin();
       l.append(" M29 P");
@@ -704,6 +745,9 @@ class pc {
         put('Q');  // something else on the line, longer than the printer's buffer
       }
       put(dice_.percent(50) ? '\n' : 'Q');
+    }
+    for (std::uint32_t blanks = dice_.percent(10) ? 1 + dice_.below(2) : 0; blanks > 0; --blanks) {
+      put(' ');
     }
     for (const char c : l) {
       if (noisy && dice_.percent(4)) {

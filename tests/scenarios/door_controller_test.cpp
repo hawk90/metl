@@ -262,7 +262,7 @@ struct event {
 };
 using counters = std::array<std::uint32_t, kKinds>;
 using listener = metl::delegate<void(const event&)>;
-using events = metl::event_dispatcher<void(const event&), 4>;
+using events = metl::event_dispatcher<void(const event&), 6>;
 
 counters g_shown{};
 void display(const event& e) {
@@ -293,6 +293,7 @@ class controller {
   std::array<bool, kDoors> sensor{};  // true: this door is open
   bool siren = false;
   std::uint32_t visits_ended_by_fire = 0;
+  std::uint32_t seen_by_guard = 0;
 
   controller() {
     for (use& u : uses_) {
@@ -302,6 +303,7 @@ class controller {
       doors_[d].self = this;
       doors_[d].index = d;
     }
+    guard_id_ = on_event.subscribe(listener::bind<controller, &controller::wake_guard>(*this));
     siren_id_ = on_event.subscribe(listener::bind<controller, &controller::sound_siren>(*this));
     static_cast<void>(on_event.subscribe(listener::bind<controller, &controller::log>(*this)));
     static_cast<void>(on_event.subscribe(listener::from_function<&display>()));
@@ -316,6 +318,7 @@ class controller {
       if (was_fire_) {
         for (door& d : doors_) {
           visits_ended_by_fire += tasks_.detach_raw(&d) ? 1u : 0u;
+          d.next = false;
         }
         keypad_.waiting = false;
         send(what::fire, 0);
@@ -344,6 +347,7 @@ class controller {
     std::size_t index = 0;
     bool open = false;
     bool reported = false;
+    bool next = false;  // someone else may enter when this visitor is through
     std::uint32_t since = 0;
   };
   struct use : metl::list_hook<> {
@@ -368,6 +372,15 @@ class controller {
       siren_id_ = on_event.subscribe(listener::bind<controller, &controller::sound_siren>(*this));
     });
   }
+
+  // The guard's screen is dark until something happens, and shows what comes after that.
+  void wake_guard(const event& e) {
+    if (e.kind == what::forced || e.kind == what::fire) {
+      static_cast<void>(on_event.subscribe(listener::bind<controller, &controller::show_guard>(*this)));
+      CHECK(on_event.unsubscribe(guard_id_));
+    }
+  }
+  void show_guard(const event&) { ++seen_by_guard; }
 
   void buzz(std::size_t d, std::uint32_t ms) {
     buzzer[d] = true;
@@ -518,6 +531,7 @@ class controller {
     if (!it.open) {
       set_free(d, true);
     }
+    it.next = it.open;
   }
 
   // One visitor: the lock is free, the door opens, the door closes.
@@ -536,6 +550,10 @@ class controller {
       return true;
     }
     if (!open) {
+      if (it.next) {  // this task ends, and the same door begins a new one
+        it.self->tasks_.detach_raw(p);
+        it.self->let_in(it.index);
+      }
       return false;
     }
     if (!it.reported && g_ms - it.since >= kHeldAfter) {
@@ -562,6 +580,7 @@ class controller {
   timers timers_;
   std::array<std::uint32_t, kDoors> buzzes_{};
   events::listener_id siren_id_;
+  events::listener_id guard_id_;
   std::array<use, 20> uses_;
   metl::intrusive_list<use> recent_;
 };
@@ -576,6 +595,8 @@ class building {
   std::uint32_t fires_in_change = 0;
   std::uint32_t most_cards = 0;
   std::uint32_t late_codes = 0;
+  std::uint32_t followers = 0;
+  std::uint32_t alarms_while_typing = 0;
   std::uint32_t changed_while_typing = 0;
   std::uint32_t keypad_rests = 0;
 
@@ -601,6 +622,7 @@ class building {
   void finish() {
     CHECK(c_.logged == expected);
     CHECK(g_shown == expected);
+    CHECK_EQ(c_.seen_by_guard, for_guard_);
     CHECK(c_.visits_ended_by_fire > 0u);
   }
 
@@ -631,7 +653,8 @@ class building {
     std::array<std::uint8_t, 8> keys{};
     std::size_t count = 0;
     std::size_t sent = 0;
-    bool hesitates = false;         // before the last key, for too long
+    bool hesitates = false;  // before the last key, for too long
+    bool alarm_comes = false;
     std::uint32_t key = 0;          // the last one on the line ...
     std::uint32_t key_at = kNever;  // ... and when the controller takes it
     bool asked = false;
@@ -647,6 +670,7 @@ class building {
     bool visit = false;
     bool passed = false;  // the visitor has opened the door
     bool reported = false;
+    bool next = false;
     std::uint32_t since = 0;
     std::uint32_t free_until = kNever;
     std::uint32_t buzz_until = kNever;
@@ -843,6 +867,16 @@ class building {
 
   // The next key goes out from the next millisecond on.
   void press(reader& r) {
+    if (keys_.alarm_comes && keys_.sent == 2 && !g_fire) {
+      // A short false alarm between two keys. The visitor stays and types on, for nothing.
+      keys_.alarm_comes = false;
+      ++alarms_while_typing;
+      g_fire_line = true;
+      board::raise(kFire);
+      fire_ends_ = g_ms + 300;
+      r.next = g_ms + 500;
+      return;
+    }
     const std::uint32_t k = keys_.keys[keys_.sent++];
     r.bits = (k ^ 0xFu) << 4 | k;
     r.length = r.unplugged_at = kKeyBits;
@@ -864,7 +898,7 @@ class building {
     const auto add = [this](std::uint32_t k) { keys_.keys[keys_.count++] = static_cast<std::uint8_t>(k); };
     std::uint32_t code = people_[who].r.code;
     // In turn, so that each of them happens in every run.
-    const std::uint32_t turn = typed_++ % 8;
+    const std::uint32_t turn = typed_++ % 9;
     if (turn == 1) {  // begins wrong, and notices
       add(g_dice.below(10));
       add(g_dice.below(10));
@@ -873,7 +907,8 @@ class building {
       code = (code + 1 + g_dice.below(9998)) % 10000;
     }
     const std::uint32_t digits = turn == 6 ? 3 : 4;  // or walks away
-    keys_.hesitates = turn == 2 || turn == 5 || turn == 7;
+    keys_.hesitates = turn == 2 || turn == 7;
+    keys_.alarm_comes = turn == 8;
     for (std::uint32_t i = 0, unit = 1000; i < digits; ++i, unit /= 10) {
       add(code / unit % 10);
     }
@@ -926,7 +961,11 @@ class building {
     return p.listed && !p.blocked && (p.r.doors >> d & 1u) != 0;
   }
 
-  void count(what kind) { ++expected[static_cast<std::size_t>(kind)]; }
+  void count(what kind) {
+    ++expected[static_cast<std::size_t>(kind)];
+    for_guard_ += guard_awake_ ? 1u : 0u;
+    guard_awake_ = guard_awake_ || kind == what::forced || kind == what::fire;
+  }
 
   void alarm(std::uint32_t t) { siren_until_ = t < siren_until_ ? siren_until_ : t + kSirenFor; }
 
@@ -937,6 +976,7 @@ class building {
       alarm(t);
       for (place& it : places_) {
         it.visit = false;
+        it.next = false;
         it.free_until = kNever;
       }
       keys_.asked = false;
@@ -970,7 +1010,12 @@ class building {
           it.free_until = kNever;
         }
       } else if (!it.open) {
-        it.visit = false;
+        it.visit = it.next;
+        it.passed = it.reported = false;
+        it.since = t;
+        it.free_until = it.next ? t + kFreeFor : kNever;
+        followers += it.next ? 1u : 0u;
+        it.next = false;
       } else if (!it.reported && t - it.since >= kHeldAfter) {
         it.reported = true;
         count(what::held);
@@ -1024,6 +1069,7 @@ class building {
     if (!it.passed) {
       it.free_until = t + kFreeFor;
     }
+    it.next = it.passed;
   }
 
   void compare(std::uint32_t t) {
@@ -1043,6 +1089,8 @@ class building {
   std::array<reader, kDoors> readers_{};
   std::array<place, kDoors> places_{};
   typing keys_;
+  bool guard_awake_ = false;
+  std::uint32_t for_guard_ = 0;
   std::uint32_t typed_ = 0;
   std::array<bool, kDoors> was_open_{};
   bool was_fire_ = false;
@@ -1072,6 +1120,8 @@ int main() {
   CHECK(b.fires_in_change > 0u);
   CHECK_EQ(b.most_cards, 48u);
   CHECK(b.late_codes > 0u);
+  CHECK(b.followers > 0u);
+  CHECK(b.alarms_while_typing > 0u);
   CHECK(b.changed_while_typing > 0u);
   for (const std::uint32_t n : b.expected) {
     CHECK(n > 0u);
@@ -1079,7 +1129,7 @@ int main() {
   std::printf(
       "  300 s; granted %lu, denied %lu, blocked %lu, repeated %lu, damaged %lu, held %lu, forced %lu, "
       "fires %lu, in a change %lu, refused %lu\n"
-      "  codes asked %lu, wrong %lu, late %lu, list changed %lu, keypad rests %lu\n",
+      "  codes asked %lu, wrong %lu, late %lu, list changed %lu, keypad rests %lu, followers %lu\n",
       number(what::granted),
       number(what::denied),
       number(what::blocked),
@@ -1094,6 +1144,7 @@ int main() {
       number(what::wrong_code),
       static_cast<unsigned long>(b.late_codes),
       static_cast<unsigned long>(b.changed_while_typing),
-      static_cast<unsigned long>(b.keypad_rests));
+      static_cast<unsigned long>(b.keypad_rests),
+      static_cast<unsigned long>(b.followers));
   return metl_test::exit_code();
 }
