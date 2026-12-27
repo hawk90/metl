@@ -1,3 +1,4 @@
+#include "metl_check.hpp"
 #include "test_elements.hpp"
 
 #include <algorithm>
@@ -97,72 +98,60 @@ bool holds_1_2_3(const wrapped_ring& r) {
   return r.size() == 3 && r[0] == 1 && r[1] == 2 && r[2] == 3;
 }
 
-int copies_and_moves_keep_logical_order() {
+void copies_and_moves_keep_logical_order() {
   const wrapped_ring source = make_wrapped();
-  if (!holds_1_2_3(source)) {
-    return 1;
-  }
+  CHECK(holds_1_2_3(source));
   const wrapped_ring copied(source);
-  if (!holds_1_2_3(copied)) {
-    return 2;
-  }
+  CHECK(holds_1_2_3(copied));
   wrapped_ring copy_assigned;
   copy_assigned = source;
-  if (!holds_1_2_3(copy_assigned)) {
-    return 3;
-  }
+  CHECK(holds_1_2_3(copy_assigned));
   wrapped_ring moved_from = make_wrapped();
   const wrapped_ring moved(static_cast<wrapped_ring&&>(moved_from));
-  if (!holds_1_2_3(moved)) {
-    return 4;
-  }
+  CHECK(holds_1_2_3(moved));
   wrapped_ring move_source = make_wrapped();
   wrapped_ring move_assigned;
   move_assigned = static_cast<wrapped_ring&&>(move_source);
-  if (!holds_1_2_3(move_assigned)) {
-    return 5;
-  }
-  return 0;
+  CHECK(holds_1_2_3(move_assigned));
 }
 
 }  // namespace
 
 int main() {
-  if (const int failed = copies_and_moves_keep_logical_order(); failed != 0) {
-    return 30 + failed;
-  }
+  copies_and_moves_keep_logical_order();
 
   metl::ring_buffer<int, 3> buffer;
-  if (!buffer.empty() || buffer.capacity() != 3) {
-    return 1;
+  CHECK(buffer.empty());
+  CHECK_EQ(buffer.capacity(), 3u);
+
+  CHECK(buffer.try_push_back(1));
+  CHECK(buffer.try_emplace_back(2));
+  CHECK(buffer.try_push_back(3));
+
+  if (CHECK(buffer.full())) {
+    CHECK_EQ(buffer.front(), 1);
+    CHECK_EQ(buffer.back(), 3);
+    CHECK_EQ(buffer[1], 2);
+    CHECK_EQ(buffer.at(1), 2);
   }
 
-  if (!buffer.try_push_back(1) || !buffer.try_emplace_back(2) || !buffer.try_push_back(3)) {
-    return 2;
-  }
-
-  if (!buffer.full() || buffer.front() != 1 || buffer.back() != 3 || buffer[1] != 2 || buffer.at(1) != 2) {
-    return 3;
-  }
-
-  if (buffer.try_push_back(4)) {
-    return 4;
-  }
+  CHECK(!buffer.try_push_back(4));
 
   buffer.pop_front();
-  if (buffer.size() != 2 || buffer.front() != 2) {
-    return 5;
+  if (CHECK_EQ(buffer.size(), 2u)) {
+    CHECK_EQ(buffer.front(), 2);
   }
 
   buffer.push_overwrite(4);
-  if (buffer.size() != 3 || buffer.front() != 2 || buffer.back() != 4) {
-    return 6;
+  if (CHECK_EQ(buffer.size(), 3u)) {
+    CHECK_EQ(buffer.front(), 2);
+    CHECK_EQ(buffer.back(), 4);
   }
 
   buffer.push_overwrite(5);
-  if (buffer.front() != 3 || buffer[1] != 4 || buffer.back() != 5) {
-    return 7;
-  }
+  CHECK_EQ(buffer.front(), 3);
+  CHECK_EQ(buffer[1], 4);
+  CHECK_EQ(buffer.back(), 5);
 
   tracker::constructions = 0;
   tracker::destructions = 0;
@@ -173,12 +162,14 @@ int main() {
     tracked.push_overwrite(20);
     tracked.push_overwrite(30);
 
-    if (tracked.size() != 2 || tracked.front().value != 20 || tracked.back().value != 30) {
-      return 8;
+    if (CHECK_EQ(tracked.size(), 2u)) {
+      CHECK_EQ(tracked.front().value, 20);
+      CHECK_EQ(tracked.back().value, 30);
     }
 
     tracked.clear();
   }
+  CHECK_EQ(tracker::constructions, tracker::destructions);
 
   // ---- iteration ------------------------------------------------------------
   // Logical order, including across the wrap. A raw pointer walk over the
@@ -187,75 +178,57 @@ int main() {
   {
     metl::ring_buffer<int, 4> r;
     for (int i = 1; i <= 4; ++i) {
-      if (!r.try_push_back(i)) {
-        return 10;
-      }
+      CHECK(r.try_push_back(i));
     }
     r.pop_front();
-    if (!r.try_push_back(5)) {  // head is now mid-array: logical order is 2,3,4,5
-      return 11;
-    }
+    // head is now mid-array: logical order is 2,3,4,5
+    CHECK(r.try_push_back(5));
 
     int walked = 0;
     for (int value : r) {
       walked = walked * 10 + value;
     }
-    if (walked != 2345) {
-      return 12;
-    }
+    CHECK_EQ(walked, 2345);
 
     // Reverse, const, and the cbegin/cend spellings.
     int reversed = 0;
     for (auto it = r.rbegin(); it != r.rend(); ++it) {
       reversed = reversed * 10 + *it;
     }
-    if (reversed != 5432) {
-      return 13;
-    }
+    CHECK_EQ(reversed, 5432);
 
     const metl::ring_buffer<int, 4>& cr = r;
     int const_sum = 0;
     for (int value : cr) {
       const_sum += value;
     }
-    if (const_sum != 14) {
-      return 14;
-    }
-    if (static_cast<int>(r.cend() - r.cbegin()) != 4) {
-      return 15;
-    }
-    if (cr.front() != 2 || cr.back() != 5) {
-      return 23;
-    }
+    CHECK_EQ(const_sum, 14);
+    CHECK_EQ(static_cast<int>(r.cend() - r.cbegin()), 4);
+    CHECK_EQ(cr.front(), 2);
+    CHECK_EQ(cr.back(), 5);
 
     // Random access: the category is claimed, so the operations must work.
     auto it = r.begin();
-    if (*(it + 3) != 5 || it[1] != 3) {
-      return 16;
-    }
+    CHECK_EQ(*(it + 3), 5);
+    CHECK_EQ(it[1], 3);
     it += 2;
-    if (*it != 4 || (it - r.begin()) != 2) {
-      return 17;
-    }
+    CHECK_EQ(*it, 4);
+    CHECK_EQ((it - r.begin()), 2);
     --it;
-    if (*it != 3 || !(r.begin() < it) || !(it <= it)) {
-      return 18;
-    }
+    CHECK_EQ(*it, 3);
+    CHECK(r.begin() < it);
+    CHECK(it <= it);
 
     // A mutable iterator converts to a const one; the reverse must not compile.
     metl::ring_buffer<int, 4>::const_iterator converted = r.begin();
-    if (*converted != 2) {
-      return 19;
-    }
+    CHECK_EQ(*converted, 2);
     static_assert(!std::is_convertible<metl::ring_buffer<int, 4>::const_iterator,
                                        metl::ring_buffer<int, 4>::iterator>::value,
                   "const_iterator must not convert back to iterator");
 
     // Writing through the iterator reaches the element.
     *r.begin() = 20;
-    if (r.front() != 20) {
-      return 20;
-    }
+    CHECK_EQ(r.front(), 20);
   }
 
   // ---- ordering between equal iterators (#776) -------------------------------
@@ -266,9 +239,10 @@ int main() {
     }
     const auto a = r.begin() + 1;
     const auto b = r.end() - 2;
-    if (a < b || a > b || !(a <= b) || !(a >= b)) {
-      return 25;
-    }
+    CHECK(!(a < b));
+    CHECK(!(a > b));
+    CHECK(a <= b);
+    CHECK(a >= b);
   }
 
   // ---- iterators of two rings never compare equal --------------------------
@@ -280,10 +254,11 @@ int main() {
       a.push_back(v);
       b.push_back(v);
     }
-    if (!(a.begin() == a.begin()) || a.begin() == b.begin() || a.end() == b.end() ||
-        a.cbegin() == b.cbegin() || !(a.begin() != b.begin())) {
-      return 24;
-    }
+    CHECK(a.begin() == a.begin());
+    CHECK(!(a.begin() == b.begin()));
+    CHECK(!(a.end() == b.end()));
+    CHECK(!(a.cbegin() == b.cbegin()));
+    CHECK(a.begin() != b.begin());
   }
 
   // ---- over-aligned elements after a wrap (#776) ----------------------------
@@ -297,47 +272,40 @@ int main() {
       r.push_back(over_aligned{k, {}});
     }
     for (const over_aligned& e : r) {
-      if (!on_64(&e)) {
-        return 26;
-      }
+      CHECK(on_64(&e));
     }
   }
 
   // ---- empty range ----------------------------------------------------------
   {
     metl::ring_buffer<int, 4> empty;
-    if (empty.begin() != empty.end() || empty.cbegin() != empty.cend()) {
-      return 21;
-    }
+    CHECK(empty.begin() == empty.end());
+    CHECK(!(empty.cbegin() != empty.cend()));
     int touched = 0;
     for (int value : empty) {
       touched += value;
     }
-    if (touched != 0) {
-      return 22;
-    }
+    CHECK_EQ(touched, 0);
   }
 
   // ---- as_spans (#823) ------------------------------------------------------
   {
-    if (!spans_match_everywhere<1>() || !spans_match_everywhere<3>() || !spans_match_everywhere<4>() ||
-        !spans_match_everywhere<5>()) {
-      return 27;
-    }
+    CHECK(spans_match_everywhere<1>());
+    CHECK(spans_match_everywhere<3>());
+    CHECK(spans_match_everywhere<4>());
+    CHECK(spans_match_everywhere<5>());
     metl::ring_buffer<int, 4> r;
     for (int i = 0; i < 6; ++i) {
       r.push_overwrite(i);  // holds 2 3 | 4 5, wrapped in the middle
     }
     const auto spans = r.as_spans();
-    if (spans.first.size() != 2 || spans.second.size() != 2) {
-      return 28;
-    }
-    spans.first[0] = 20;
-    spans.second[1] = 50;
-    if (r.front() != 20 || r.back() != 50) {
-      return 29;
+    if (CHECK_EQ(spans.first.size(), 2u) && CHECK_EQ(spans.second.size(), 2u)) {
+      spans.first[0] = 20;
+      spans.second[1] = 50;
+      CHECK_EQ(r.front(), 20);
+      CHECK_EQ(r.back(), 50);
     }
   }
 
-  return tracker::constructions == tracker::destructions ? 0 : 9;
+  return metl_test::exit_code();
 }

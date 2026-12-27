@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <type_traits>
 #include <utility>
@@ -105,34 +107,30 @@ int registered(T&&) {
 
 int main() {
   // A registration API with a fallback for what fixed_function cannot hold.
-  if (registered(over_aligned{}) != 2 || registered(throwing_move{}) != 2 || registered(&add_one) != 1) {
-    return 1;
-  }
+  CHECK_EQ(registered(over_aligned{}), 2);
+  CHECK_EQ(registered(throwing_move{}), 2);
+  CHECK_EQ(registered(&add_one), 1);
 
   metl::fixed_function<int(int), 16> function;
-  if (function.has_value()) {
-    return 1;
-  }
+  CHECK(!function.has_value());
 
   function = add_one;
-  if (!function || function(3) != 4) {
-    return 2;
+  if (CHECK(function)) {
+    CHECK_EQ(function(3), 4);
   }
 
   offsetter plus_five{5};
   function = plus_five;
-  if (function(7) != 12) {
-    return 3;
-  }
+  CHECK_EQ(function(7), 12);
 
   metl::fixed_function<int(int), 16> copied(function);
-  if (!copied || copied(2) != 7) {
-    return 4;
+  if (CHECK(copied)) {
+    CHECK_EQ(copied(2), 7);
   }
 
   metl::fixed_function<int(int), 16> moved(static_cast<metl::fixed_function<int(int), 16>&&>(copied));
-  if (!moved || moved(4) != 9) {
-    return 5;
+  if (CHECK(moved)) {
+    CHECK_EQ(moved(4), 9);
   }
 
   counter::constructions = 0;
@@ -141,19 +139,13 @@ int main() {
   {
     metl::fixed_function<int(int), 16> tracked;
     tracked.assign(counter(9));
-    if (tracked(1) != 10) {
-      return 6;
-    }
+    CHECK_EQ(tracked(1), 10);
 
     tracked.reset();
-    if (tracked.has_value()) {
-      return 7;
-    }
+    CHECK(!tracked.has_value());
   }
 
-  if (counter::constructions != counter::destructions) {
-    return 8;
-  }
+  CHECK_EQ(counter::constructions, counter::destructions);
 
   struct too_large {
     char payload[64];
@@ -173,26 +165,14 @@ int main() {
 
   // ---- nullptr comparison --------------------------------------------------
   metl::fixed_function<int(int), 16> empty;
-  if (!(empty == nullptr)) {
-    return 10;
-  }
-  if (empty != nullptr) {
-    return 11;
-  }
-  if (!(nullptr == empty)) {
-    return 12;
-  }
+  CHECK(empty == nullptr);
+  CHECK(!(empty != nullptr));
+  CHECK(nullptr == empty);
   empty = add_one;
-  if (empty == nullptr) {
-    return 13;
-  }
-  if (!(empty != nullptr)) {
-    return 14;
-  }
+  CHECK(!(empty == nullptr));
+  CHECK(empty != nullptr);
   empty = nullptr;
-  if (empty != nullptr) {
-    return 15;
-  }
+  CHECK(!(empty != nullptr));
 
   // ---- swap (member and free) ----------------------------------------------
   {
@@ -201,106 +181,89 @@ int main() {
     a = offsetter{10};
     b = offsetter{20};
     a.swap(b);
-    if (a(1) != 21 || b(1) != 11) {
-      return 16;
-    }
+    CHECK_EQ(a(1), 21);
+    CHECK_EQ(b(1), 11);
     using std::swap;
     swap(a, b);
-    if (a(1) != 11 || b(1) != 21) {
-      return 17;
-    }
+    CHECK_EQ(a(1), 11);
+    CHECK_EQ(b(1), 21);
     // swap empty <-> filled
     metl::fixed_function<int(int), 16> c;
     metl::fixed_function<int(int), 16> d;
     d = offsetter{7};
     swap(c, d);
-    if (!c || d || c(0) != 7) {
-      return 18;
+    if (CHECK(c)) {
+      CHECK_EQ(c(0), 7);
     }
+    CHECK(!d);
   }
 
   // ---- noexcept signature specialization -----------------------------------
   {
     metl::fixed_function<int(int) noexcept, 16> nx;
-    if (nx) {
-      return 19;
-    }
+    CHECK(!nx);
     nx = add_one_nx;
-    if (!nx || nx(5) != 6) {
-      return 20;
+    if (CHECK(nx)) {
+      CHECK_EQ(nx(5), 6);
     }
 
     // A C++ lambda with noexcept call operator must be acceptable.
     auto nx_lambda = [](int v) noexcept -> int { return v * 2; };
     nx = nx_lambda;
-    if (nx(4) != 8) {
-      return 21;
-    }
+    CHECK_EQ(nx(4), 8);
 
     // Copy/move/nullptr behaviour for the noexcept variant.
     metl::fixed_function<int(int) noexcept, 16> nx_copy(nx);
-    if (nx_copy(3) != 6) {
-      return 22;
-    }
+    CHECK_EQ(nx_copy(3), 6);
     nx_copy = nullptr;
-    if (nx_copy != nullptr) {
-      return 23;
-    }
+    CHECK(!(nx_copy != nullptr));
     metl::fixed_function<int(int) noexcept, 16> nx_moved(std::move(nx));
-    if (!nx_moved || nx_moved(3) != 6 || nx) {
-      return 38;
+    if (CHECK(nx_moved)) {
+      CHECK_EQ(nx_moved(3), 6);
     }
+    CHECK(!nx);
   }
 
   // ---- fixed_any_invocable: move-only callable -----------------------------
   {
     metl::fixed_any_invocable<int(int), 32> any;
-    if (any) {
-      return 24;
-    }
+    CHECK(!any);
 
     any = move_only_adder{11};
-    if (!any || any(5) != 16) {
-      return 25;
+    if (CHECK(any)) {
+      CHECK_EQ(any(5), 16);
     }
 
     // From a function pointer: the pointer overload of assign.
     metl::fixed_any_invocable<int(int), 32> any_fn(&add_one);
-    if (!any_fn || any_fn(1) != 2) {
-      return 39;
+    if (CHECK(any_fn)) {
+      CHECK_EQ(any_fn(1), 2);
     }
 
     // Move construction.
     metl::fixed_any_invocable<int(int), 32> any_moved(std::move(any));
-    if (!any_moved || any_moved(1) != 12) {
-      return 26;
+    if (CHECK(any_moved)) {
+      CHECK_EQ(any_moved(1), 12);
     }
-    if (any) {
-      return 27;  // moved-from should be empty
-    }
+    // moved-from should be empty
+    CHECK(!any);
 
     // Move assignment.
     metl::fixed_any_invocable<int(int), 32> any_target;
     any_target = std::move(any_moved);
-    if (!any_target || any_target(0) != 11) {
-      return 28;
+    if (CHECK(any_target)) {
+      CHECK_EQ(any_target(0), 11);
     }
 
     // nullptr comparison
-    if (any_target == nullptr) {
-      return 29;
-    }
+    CHECK(!(any_target == nullptr));
     any_target = nullptr;
-    if (any_target != nullptr) {
-      return 30;
-    }
+    CHECK(!(any_target != nullptr));
 
     // assign with a move-only callable.
     metl::fixed_any_invocable<int(int), 32> any_assigned;
     any_assigned.assign(move_only_adder{3});
-    if (any_assigned(4) != 7) {
-      return 32;
-    }
+    CHECK_EQ(any_assigned(4), 7);
 
     // A too-large callable does not fit, at compile time.
     struct big_move_only {
@@ -325,9 +288,7 @@ int main() {
     metl::fixed_any_invocable<int(int) noexcept, 32> any_nx;
     auto nx_lambda = [](int v) noexcept -> int { return v + 100; };
     any_nx = nx_lambda;
-    if (any_nx(1) != 101) {
-      return 34;
-    }
+    CHECK_EQ(any_nx(1), 101);
 
     // Move-only noexcept callable
     struct mo_nx {
@@ -341,14 +302,12 @@ int main() {
     };
     metl::fixed_any_invocable<int(int) noexcept, 32> any_nx_mo;
     any_nx_mo = mo_nx{50};
-    if (any_nx_mo(2) != 52) {
-      return 35;
-    }
+    CHECK_EQ(any_nx_mo(2), 52);
 
     // From a noexcept function pointer: the pointer overload of assign.
     metl::fixed_any_invocable<int(int) noexcept, 32> any_nx_fn(&add_one_nx);
-    if (!any_nx_fn || any_nx_fn(1) != 2) {
-      return 40;
+    if (CHECK(any_nx_fn)) {
+      CHECK_EQ(any_nx_fn(1), 2);
     }
   }
 
@@ -359,15 +318,13 @@ int main() {
     a = move_only_adder{1};
     b = move_only_adder{2};
     a.swap(b);
-    if (a(0) != 2 || b(0) != 1) {
-      return 36;
-    }
+    CHECK_EQ(a(0), 2);
+    CHECK_EQ(b(0), 1);
     using std::swap;
     swap(a, b);
-    if (a(0) != 1 || b(0) != 2) {
-      return 37;
-    }
+    CHECK_EQ(a(0), 1);
+    CHECK_EQ(b(0), 2);
   }
 
-  return 0;
+  return metl_test::exit_code();
 }

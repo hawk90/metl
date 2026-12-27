@@ -1,3 +1,5 @@
+#include "metl_check.hpp"
+
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -56,149 +58,130 @@ int main() {
   three_way_comparison();
 #endif
   metl::fixed_string<8> text;
-  if (!text.empty() || text.capacity() != 8 || text.c_str()[0] != '\0') {
-    return 1;
+  CHECK(text.empty());
+  CHECK_EQ(text.capacity(), 8u);
+  CHECK_EQ(text.c_str()[0], '\0');
+
+  CHECK(text.try_assign("ab"));
+
+  if (CHECK_EQ(text.size(), 2u)) {
+    CHECK_EQ(text[0], 'a');
+    CHECK_EQ(text[1], 'b');
   }
 
-  if (!text.try_assign("ab")) {
-    return 2;
-  }
+  CHECK(text.try_push_back('c'));
+  CHECK(text.try_append("de"));
 
-  if (text.size() != 2 || text[0] != 'a' || text[1] != 'b') {
-    return 3;
-  }
-
-  if (!text.try_push_back('c') || !text.try_append("de")) {
-    return 4;
-  }
-
-  if (text.size() != 5 || text.back() != 'e') {
-    return 5;
+  if (CHECK_EQ(text.size(), 5u)) {
+    CHECK_EQ(text.back(), 'e');
   }
 
   auto view = text.as_span();
-  if (view.size() != 5 || view[2] != 'c') {
-    return 6;
+  if (CHECK_EQ(view.size(), 5u)) {
+    CHECK_EQ(view[2], 'c');
   }
 
   metl::fixed_string<8> same("abcde");
-  if (text != same) {
-    return 7;
-  }
+  CHECK(!(text != same));
 
   text.pop_back();
-  if (text.size() != 4 || text.c_str()[4] != '\0') {
-    return 8;
+  if (CHECK_EQ(text.size(), 4u)) {
+    CHECK_EQ(text.c_str()[4], '\0');
   }
 
-  if (!text.try_append("fghi")) {
-    return 9;
-  }
+  CHECK(text.try_append("fghi"));
 
-  if (!text.full() || text.c_str()[8] != '\0') {
-    return 10;
-  }
+  CHECK(text.full());
+  CHECK_EQ(text.c_str()[8], '\0');
 
-  if (text.try_append("yz")) {
-    return 11;
-  }
+  CHECK(!text.try_append("yz"));
 
-  if (text.size() != 8 || text.back() != 'i') {
-    return 12;
+  if (CHECK_EQ(text.size(), 8u)) {
+    CHECK_EQ(text.back(), 'i');
   }
 
   text.clear();
-  if (!text.empty() || text.c_str()[0] != '\0') {
-    return 13;
-  }
+  CHECK(text.empty());
+  CHECK_EQ(text.c_str()[0], '\0');
 
   // Constructing from a string that fits is fine (exact-capacity boundary).
   metl::fixed_string<5> exact("abcde");
-  if (exact.size() != 5 || exact.back() != 'e') {
-    return 14;
+  if (CHECK_EQ(exact.size(), 5u)) {
+    CHECK_EQ(exact.back(), 'e');
   }
 
   // try_assign() reports overflow and leaves the string unchanged.
   metl::fixed_string<3> small;
-  if (small.try_assign("toolong")) {
-    return 15;
-  }
-  if (!small.empty()) {
-    return 16;
-  }
+  CHECK(!small.try_assign("toolong"));
+  CHECK(small.empty());
 
   // Cross-capacity comparison: content is compared, not capacity. Equal
   // content in differing-capacity strings compares equal.
   metl::fixed_string<8> abc8("abc");
   metl::fixed_string<16> abc16("abc");
-  if (!(abc8 == abc16) || abc8 != abc16) {
-    return 17;
-  }
-  if (abc8 < abc16 || abc16 < abc8 || !(abc8 <= abc16) || !(abc8 >= abc16)) {
-    return 18;
-  }
+  CHECK(abc8 == abc16);
+  CHECK(!(abc8 != abc16));
+  CHECK(!(abc8 < abc16));
+  CHECK(!(abc16 < abc8));
+  CHECK(abc8 <= abc16);
+  CHECK(abc8 >= abc16);
 
   // Lexicographic ordering by byte content across capacities: "abc" < "abd".
   metl::fixed_string<16> abd16("abd");
-  if (!(abc8 < abd16) || !(abc8 <= abd16) || abc8 >= abd16 || abc8 == abd16) {
-    return 19;
-  }
-  if (!(abd16 > abc8) || !(abd16 >= abc8) || abd16 <= abc8) {
-    return 20;
-  }
+  CHECK(abc8 < abd16);
+  CHECK(abc8 <= abd16);
+  CHECK(!(abc8 >= abd16));
+  CHECK(!(abc8 == abd16));
+  CHECK(abd16 > abc8);
+  CHECK(abd16 >= abc8);
+  CHECK(!(abd16 <= abc8));
 
   // Text on the left against equal contents (#776): not greater, and both <=
   // and >= hold, as with the text on the right.
-  if ("abc" > abc8 || "abc" < abc8 || !("abc" <= abc8) || !("abc" >= abc8)) {
-    return 30;
-  }
+  CHECK(!("abc" > abc8));
+  CHECK(!("abc" < abc8));
+  CHECK("abc" <= abc8);
+  CHECK("abc" >= abc8);
 
   // Prefix ordering: a proper prefix is less than the longer string.
   metl::fixed_string<8> ab8("ab");
   metl::fixed_string<16> abc16b("abc");
-  if (!(ab8 < abc16b) || abc16b < ab8 || ab8 == abc16b) {
-    return 21;
-  }
+  CHECK(ab8 < abc16b);
+  CHECK(!(abc16b < ab8));
+  CHECK(!(ab8 == abc16b));
 
   // std::hash smoke: equal content -> equal hash (even across capacities),
   // and fixed_string is usable as a hash-map key type.
   std::hash<metl::fixed_string<8>> hash8;
   std::hash<metl::fixed_string<16>> hash16;
-  if (hash8(abc8) != hash16(abc16)) {
-    return 22;
-  }
-  if (hash8(abc8) == hash8(ab8)) {
-    // Distinct content should (overwhelmingly) hash differently; a collision
-    // here for such short inputs indicates a broken hasher.
-    return 23;
-  }
+  CHECK_EQ(hash8(abc8), hash16(abc16));
+  // Distinct content should (overwhelmingly) hash differently; a collision
+  // here for such short inputs indicates a broken hasher.
+  CHECK(!(hash8(abc8) == hash8(ab8)));
 
   std::unordered_map<metl::fixed_string<8>, int> keyed;
   keyed[abc8] = 42;
   keyed[ab8] = 7;
-  if (keyed.size() != 2 || keyed[metl::fixed_string<8>("abc")] != 42 || keyed[ab8] != 7) {
-    return 24;
+  if (CHECK_EQ(keyed.size(), 2u)) {
+    CHECK_EQ(keyed[metl::fixed_string<8>("abc")], 42);
+    CHECK_EQ(keyed[ab8], 7);
   }
 
   // The const front()/back() overloads and pop_back() where they succeed (#444).
   const metl::fixed_string<8>& abc_view = abc8;
-  if (abc_view.front() != 'a') {
-    return 25;
-  }
-  if (abc_view.back() != 'c') {
-    return 26;
-  }
+  CHECK_EQ(abc_view.front(), 'a');
+  CHECK_EQ(abc_view.back(), 'c');
 
   metl::fixed_string<8> popped("xyz");
   popped.pop_back();
-  if (popped.size() != 2 || popped.back() != 'y' || popped.c_str()[2] != '\0') {
-    return 27;
+  if (CHECK_EQ(popped.size(), 2u)) {
+    CHECK_EQ(popped.back(), 'y');
+    CHECK_EQ(popped.c_str()[2], '\0');
   }
   popped.pop_back();
   popped.pop_back();
-  if (!popped.empty() || popped.c_str()[0] != '\0') {
-    return 28;
-  }
+  CHECK(popped.empty());
+  CHECK_EQ(popped.c_str()[0], '\0');
 
   // swap moves the terminator too. assign("ab") over "abcdef" leaves "def"
   // past the terminator; after the swap that storage holds "WXYZ", and the
@@ -208,22 +191,24 @@ int main() {
     shorter.assign("ab");
     metl::fixed_string<8> longer("WXYZ");
     shorter.swap(longer);
-    if (std::strcmp(shorter.c_str(), "WXYZ") != 0 || std::strcmp(longer.c_str(), "ab") != 0) {
-      return 29;
-    }
+    CHECK_EQ(std::strcmp(shorter.c_str(), "WXYZ"), 0);
+    CHECK_EQ(std::strcmp(longer.c_str(), "ab"), 0);
   }
 
   // Capacities 0 and 1 (#776): c_str() is terminated, the NUL sits at index
   // Capacity when full, and an append that does not fit is refused.
   {
     metl::fixed_string<0> none;
-    if (none.size() != 0 || none.c_str()[0] != '\0' || none.try_append("a") || none.c_str()[0] != '\0') {
-      return 31;
-    }
+    CHECK_EQ(none.size(), 0u);
+    CHECK_EQ(none.c_str()[0], '\0');
+    CHECK(!none.try_append("a"));
+    CHECK_EQ(none.c_str()[0], '\0');
     metl::fixed_string<1> one;
-    if (!one.try_append("a") || one.try_append("b") || one.size() != 1 || one.c_str()[0] != 'a' ||
-        one.c_str()[1] != '\0') {
-      return 32;
+    CHECK(one.try_append("a"));
+    CHECK(!one.try_append("b"));
+    if (CHECK_EQ(one.size(), 1u)) {
+      CHECK_EQ(one.c_str()[0], 'a');
+      CHECK_EQ(one.c_str()[1], '\0');
     }
   }
 
@@ -234,16 +219,16 @@ int main() {
     metl::fixed_string<8> with_nul;
     with_nul.append(metl::span<const char>(raw, 3));
     const char* c_text = with_nul.c_str();
-    if (with_nul.size() != 3 || with_nul == c_text || !(with_nul != "a\0b") || with_nul == "a" ||
-        !(with_nul > "a") || !(c_text < with_nul)) {
-      return 33;
-    }
+    CHECK_EQ(with_nul.size(), 3u);
+    CHECK(!(with_nul == c_text));
+    CHECK(with_nul != "a\0b");
+    CHECK(!(with_nul == "a"));
+    CHECK(with_nul > "a");
+    CHECK(c_text < with_nul);
     metl::fixed_string<4> smaller;
     smaller.append(metl::span<const char>(raw, 3));
-    if (with_nul != smaller) {
-      return 34;
-    }
+    CHECK(!(with_nul != smaller));
   }
 
-  return 0;
+  return metl_test::exit_code();
 }
