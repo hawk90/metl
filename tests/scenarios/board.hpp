@@ -117,16 +117,24 @@ inline bool pending[interrupt_count];
 inline unsigned running = interrupt_count;  // the priority of the active handler
 inline bool masked = false;
 
-inline void run_pending() {
+// The most urgent interrupt that may run now, or interrupt_count.
+inline unsigned next_pending() noexcept {
   for (unsigned i = 0; !masked && i < running; ++i) {
     if (pending[i]) {
-      pending[i] = false;
-      const unsigned interrupted = running;
-      running = i;
-      handlers[i]();
-      running = interrupted;
-      i = static_cast<unsigned>(-1);  // it may have raised a more urgent one
+      return i;
     }
+  }
+  return interrupt_count;
+}
+
+inline void run_pending() {
+  // Looks again after each handler: it may have raised a more urgent one.
+  for (unsigned i = next_pending(); i != interrupt_count; i = next_pending()) {
+    pending[i] = false;
+    const unsigned interrupted = running;
+    running = i;
+    handlers[i]();
+    running = interrupted;
   }
 }
 }  // namespace detail
