@@ -31,6 +31,7 @@ set(_metl_examples
   driver_registry   # intrusive_forward_list: drivers registering across TUs
   blinky_fsm        # fsm + mmio + delegate
   can_frame_parser  # bitfield + crc16 + span + expected
+  can_signals       # spsc_queue + bitfield: Intel and Motorola DBC signals
   command_dispatch  # lookup_table + crc32 + endian: binary commands from a host
   sensor_pipeline   # realistic: spsc_queue -> ring_buffer -> fixed_vector
 )

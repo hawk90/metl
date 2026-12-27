@@ -183,6 +183,7 @@ Each one is a complete program that checks itself, and CI builds and runs them a
 |  | [`armed_timers`](examples/armed_timers.cpp) | `intrusive_list` (a timer in two lists, O(1) cancel) |
 |  | [`blinky_fsm`](examples/blinky_fsm.cpp) | `fsm`, `mmio`, `delegate` |
 | **Protocols and text** | [`can_frame_parser`](examples/can_frame_parser.cpp) | `bitfield`, `crc16`, `span`, `expected` |
+|  | [`can_signals`](examples/can_signals.cpp) | `spsc_queue`, `bitfield` (Intel and Motorola DBC signals) |
 |  | [`command_dispatch`](examples/command_dispatch.cpp) | `lookup_table`, `crc32`, `endian` (binary commands from a host) |
 |  | [`wire_values`](examples/wire_values.cpp) | `parse` (telemetry fields, boundary refusal, fixed point) |
 |  | [`log_line`](examples/log_line.cpp) | `format`, `fixed_string` (diagnostics without stdio) |
