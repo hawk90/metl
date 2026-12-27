@@ -573,7 +573,7 @@ gateway g_gateway;
 int main() {
   std::printf("radio_gateway_test: seed %lu\n", static_cast<unsigned long>(METL_SCENARIO_SEED));
   static world w(METL_SCENARIO_SEED);
-  board::start({&on_radio<0>, &on_radio<1>, &on_radio<2>});
+  board::start({&on_radio<0>, &on_radio<1>, &on_radio<2>}, 7);
 
   gateway& g = g_gateway;
   CHECK(w.run_until_done(g, 400000));

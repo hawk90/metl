@@ -49,7 +49,9 @@ inline void raise(unsigned interrupt) noexcept {
   __asm__ __volatile__("dsb\n\tisb" ::: "memory");
 }
 
-inline void start(const handler_type (&to)[interrupt_count]) noexcept {
+// `timed` has a bit for each interrupt that a timer raises as well. An interrupt that
+// means something, such as a button, has none.
+inline void start(const handler_type (&to)[interrupt_count], unsigned timed) noexcept {
   constexpr std::size_t vector_count = 16 + 32;
   alignas(256) static std::uint32_t vectors[vector_count];
   const auto* existing =
@@ -71,12 +73,18 @@ inline void start(const handler_type (&to)[interrupt_count]) noexcept {
   reg(0xE000E100u) = 7u << first_irq;
 
   // About 97, 131 and 211 us at 25 MHz: they drift through each other.
-  reg(timers[0] + 8) = reg(timers[0] + 4) = 2437;
-  reg(timers[0]) = 0x9;
-  reg(timers[1] + 8) = reg(timers[1] + 4) = 3271;
-  reg(timers[1]) = 0x9;
-  reg(timers[2]) = 5273;
-  reg(timers[2] + 8) = 0xE2;
+  if ((timed & 1u) != 0) {
+    reg(timers[0] + 8) = reg(timers[0] + 4) = 2437;
+    reg(timers[0]) = 0x9;
+  }
+  if ((timed & 2u) != 0) {
+    reg(timers[1] + 8) = reg(timers[1] + 4) = 3271;
+    reg(timers[1]) = 0x9;
+  }
+  if ((timed & 4u) != 0) {
+    reg(timers[2]) = 5273;
+    reg(timers[2] + 8) = 0xE2;
+  }
   __asm__ __volatile__("cpsie i" ::: "memory");
 }
 
@@ -107,7 +115,7 @@ inline void raise(unsigned interrupt) {
   }
 }
 
-inline void start(const handler_type (&to)[interrupt_count]) noexcept {
+inline void start(const handler_type (&to)[interrupt_count], unsigned /*timed*/) noexcept {
   for (unsigned i = 0; i < interrupt_count; ++i) {
     detail::handlers[i] = to[i];
   }
