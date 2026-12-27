@@ -89,3 +89,12 @@ extern "C" int __wrap_main(int argc, char** argv) {
   std::fflush(stdout);
   return status;
 }
+
+// A program may also end here, as examples/assert_handler.cpp does. abort() does not.
+extern "C" [[noreturn]] void __real__Exit(int status);
+
+extern "C" [[noreturn]] void __wrap__Exit(int status) {
+  std::printf("METL_QEMU_EXIT %d\n", status);
+  std::fflush(stdout);
+  __real__Exit(status);
+}

@@ -750,25 +750,24 @@ def arm_core(gxx, nm, cpu, lock_free, opposite, out):
 
 
 def arm_tests(gxx):
-    """Every test compiled, not linked, for a core with compare-and-swap and one
+    """Every test and example compiled, not linked, for a core with compare-and-swap and one
     without, by the lists in tools/target/run_qemu_tests.py; [] or the failures. A test
     that used mpmc_queue on ARMv6-M was found only by CI (#855)."""
-    tests = REPO / "tests"
-    texts = {rel: (tests / rel).read_text(encoding="utf-8") for rel in run_qemu_tests.discover()
+    texts = {rel: run_qemu_tests.source_files(rel)[0].read_text(encoding="utf-8") for rel in run_qemu_tests.discover()
              if rel not in run_qemu_tests.DENIED}
 
     def compile_one(cell):
         cpu, rel = cell
         gated = rel in run_qemu_tests.expected_build_failures({rel: texts[rel]}, cpu)
         result = subprocess.run([gxx, "-std=c++17", f"-mcpu={cpu}", "-mthumb", "-Os", "-fno-exceptions", "-fno-rtti",
-                                 "-fsyntax-only", "-Iinclude", "-Itests", f"tests/{rel}"],
+                                 "-fsyntax-only", "-Iinclude", "-Itests", *map(str, run_qemu_tests.source_files(rel))],
                                 cwd=REPO, capture_output=True, text=True)
         if gated and result.returncode == 0:
-            return f"{cpu}: tests/{rel} says `{run_qemu_tests.NEEDS_CAS_MARKER}`, but it builds"
+            return f"{cpu}: {rel} says `{run_qemu_tests.NEEDS_CAS_MARKER}`, but it builds"
         if gated and run_qemu_tests.CAPABILITY_GATE_TEXT in result.stderr:
             return None
         if result.returncode != 0:
-            return f"{cpu}: tests/{rel} does not build\n{result.stderr.strip()[:1500]}"
+            return f"{cpu}: {rel} does not build\n{result.stderr.strip()[:1500]}"
         return None
 
     cells = [(cpu, rel) for cpu in ("cortex-m0", "cortex-m3") for rel in texts]
