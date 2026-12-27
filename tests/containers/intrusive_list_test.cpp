@@ -103,7 +103,7 @@ bool hook_linked(const timer& t) {
 void empty_list() {
   all_list list;
   CHECK(list.empty());
-  CHECK(list.size() == 0);
+  CHECK(list.size() == 0u);
   CHECK(list.begin() == list.end());
   CHECK(list.cbegin() == list.cend());
 }
@@ -120,7 +120,7 @@ void push_and_pop_at_both_ends() {
   list.push_back(d);
   CHECK(ids(list) == (std::vector<int>{1, 2, 3, 4}));
   CHECK(ids_reversed(list) == (std::vector<int>{4, 3, 2, 1}));
-  CHECK(list.size() == 4);
+  CHECK(list.size() == 4u);
   CHECK(&list.front() == &a && &list.back() == &d);
 
   list.pop_front();
@@ -154,7 +154,7 @@ void insert_and_erase_at_a_position() {
   CHECK(list.erase(std::prev(list.end())) == list.end());  // the last
   CHECK(ids(list) == (std::vector<int>{0, 2}));
   CHECK(ids_reversed(list) == (std::vector<int>{2, 0}));
-  CHECK(list.size() == 2);
+  CHECK(list.size() == 2u);
   list.clear();
 }
 
@@ -173,7 +173,7 @@ void erase_by_reference() {
   list.erase(t[3]);  // last
   CHECK(ids(list) == (std::vector<int>{1}));
   CHECK(ids_reversed(list) == (std::vector<int>{1}));
-  CHECK(list.size() == 1);
+  CHECK(list.size() == 1u);
   CHECK(!hook_linked<all_list>(t[0]) && !hook_linked<all_list>(t[2]) && !hook_linked<all_list>(t[3]));
   list.erase(t[1]);
   CHECK(list.empty());
@@ -198,7 +198,7 @@ void clear_and_destructor_unlink() {
   CHECK(!hook_linked<all_list>(a) && !hook_linked<all_list>(b));
   all_list again;
   again.push_back(a);
-  CHECK(again.size() == 1);
+  CHECK(again.size() == 1u);
   again.clear();
 }
 
@@ -268,7 +268,7 @@ void static_list_starts_empty() {
   CHECK(g_static_list.begin() == g_static_list.end());
   plain p;
   g_static_list.push_back(p);
-  CHECK(g_static_list.size() == 1);
+  CHECK(g_static_list.size() == 1u);
   g_static_list.clear();
 }
 
@@ -324,7 +324,7 @@ void erasing_through_another_list_traps() {
   CHECK(trips([&] { second.insert(first.end(), loose); }));           // another list's end()
   CHECK(trips([&] { second.insert(all_list::iterator(), loose); }));  // no list at all
   CHECK(ids(first) == (std::vector<int>{1, 2}));
-  CHECK(first.size() == 2 && second.empty());
+  CHECK(first.size() == 2u && second.empty());
   first.clear();
 }
 
@@ -356,7 +356,7 @@ void erasing_end_traps() {
   CHECK(trips([&] { list.erase(list.end()); }));
   list.push_back(a);
   CHECK(trips([&] { list.erase(list.end()); }));
-  CHECK(list.size() == 1);
+  CHECK(list.size() == 1u);
   CHECK(ids(list) == (std::vector<int>{1}));
   list.clear();
   if (metl_test::asserts_active) {
@@ -386,7 +386,7 @@ void splice_moves_one_element() {
   CHECK(ids(first) == (std::vector<int>{2, 3, 1}));
   CHECK(ids_reversed(first) == (std::vector<int>{1, 3, 2}));
   CHECK(&*it_a == &a);  // the iterator still names a
-  CHECK(first.size() == 3);
+  CHECK(first.size() == 3u);
 
   first.splice(first.begin(), first, it_a);  // and back to the front
   CHECK(ids(first) == (std::vector<int>{1, 2, 3}));
@@ -408,8 +408,8 @@ void splice_moves_one_element() {
   CHECK(ids_reversed(first) == (std::vector<int>{3, 1}));
   CHECK(ids(second) == (std::vector<int>{2, 4}));
   CHECK(ids_reversed(second) == (std::vector<int>{4, 2}));
-  CHECK(first.size() == 2);
-  CHECK(second.size() == 2);
+  CHECK(first.size() == 2u);
+  CHECK(second.size() == 2u);
   CHECK(trips([&] { first.erase(b); }));  // b is second's now
   second.erase(b);
   CHECK(!hook_linked<all_list>(b));
@@ -434,7 +434,7 @@ void splicing_through_the_wrong_list_traps() {
   CHECK(!hook_linked<all_list>(loose));
   CHECK(ids(first) == (std::vector<int>{1}));
   CHECK(ids(second) == (std::vector<int>{2}));
-  CHECK(first.size() == 1 && second.size() == 1);
+  CHECK(first.size() == 1u && second.size() == 1u);
   first.clear();
   second.clear();
 }

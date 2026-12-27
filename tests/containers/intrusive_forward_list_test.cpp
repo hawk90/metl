@@ -88,7 +88,7 @@ bool hook_linked(const timer& t) {
 void empty_list() {
   id_list list;
   CHECK(list.empty());
-  CHECK(list.size() == 0);
+  CHECK(list.size() == 0u);
   CHECK(list.begin() == list.end());
   CHECK(list.cbegin() == list.cend());
   CHECK(std::next(list.before_begin()) == list.end());
@@ -103,14 +103,14 @@ void push_and_pop_front() {
   list.push_front(b);
   list.push_front(c);
   CHECK(ids(list) == (std::vector<int>{3, 2, 1}));
-  CHECK(list.size() == 3);
+  CHECK(list.size() == 3u);
   CHECK(&list.front() == &c);
   CHECK(hook_linked<id_list>(a) && hook_linked<id_list>(b) && hook_linked<id_list>(c));
 
   list.pop_front();
   CHECK(ids(list) == (std::vector<int>{2, 1}));
   CHECK(!hook_linked<id_list>(c));
-  CHECK(list.size() == 2);
+  CHECK(list.size() == 2u);
   list.pop_front();
   list.pop_front();
   CHECK(list.empty());
@@ -128,7 +128,7 @@ void insert_after_and_erase_after() {
   id_list::iterator two = list.insert_after(std::next(list.begin()), t[2]);
   CHECK(&*two == &t[2]);
   CHECK(ids(list) == (std::vector<int>{0, 1, 2, 3}));
-  CHECK(list.size() == 4);
+  CHECK(list.size() == 4u);
 
   // erase_after returns the element after the erased one.
   id_list::iterator after = list.erase_after(list.begin());
@@ -138,7 +138,7 @@ void insert_after_and_erase_after() {
   // Erasing the last element returns end().
   CHECK(list.erase_after(std::next(list.begin())) == list.end());
   CHECK(ids(list) == (std::vector<int>{0, 2}));
-  CHECK(list.size() == 2);
+  CHECK(list.size() == 2u);
 }
 
 void erase_by_reference() {
@@ -153,7 +153,7 @@ void erase_by_reference() {
   CHECK(ids(list) == (std::vector<int>{1, 3}));
   list.erase(t[3]);  // last
   CHECK(ids(list) == (std::vector<int>{1}));
-  CHECK(list.size() == 1);
+  CHECK(list.size() == 1u);
   CHECK(!hook_linked<id_list>(t[0]) && !hook_linked<id_list>(t[2]) && !hook_linked<id_list>(t[3]));
   list.erase(t[1]);
   CHECK(list.empty());
@@ -177,7 +177,7 @@ void clear_and_destructor_unlink() {
   CHECK(!hook_linked<id_list>(a) && !hook_linked<id_list>(b));
   id_list again;
   again.push_front(a);
-  CHECK(again.size() == 1);
+  CHECK(again.size() == 1u);
   again.clear();
 }
 
@@ -242,7 +242,7 @@ void static_list_starts_empty() {
   CHECK(g_static_list.empty());
   plain p;
   g_static_list.push_front(p);
-  CHECK(g_static_list.size() == 1);
+  CHECK(g_static_list.size() == 1u);
   g_static_list.clear();
 }
 
@@ -295,7 +295,7 @@ void erasing_through_another_list_traps() {
   CHECK(trips([&] { second.erase_after(first.begin()); }));
   CHECK(trips([&] { second.insert_after(first.begin(), loose); }));  // a position in another list
   CHECK(ids(first) == (std::vector<int>{1, 2}));
-  CHECK(first.size() == 2 && second.empty());
+  CHECK(first.size() == 2u && second.empty());
   first.clear();
 }
 
@@ -308,7 +308,7 @@ void past_the_end_traps() {
   list.push_front(a);
   CHECK(trips([&] { list.erase_after(list.begin()); }));  // nothing after the last
   CHECK(trips([&] { list.insert_after(list.end(), loose); }));
-  CHECK(list.size() == 1);
+  CHECK(list.size() == 1u);
   list.clear();
   if (metl_test::asserts_active) {
     CHECK(trips([&] { (void)list.front(); }));

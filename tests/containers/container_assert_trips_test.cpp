@@ -156,7 +156,7 @@ void flat_trips() {
   CHECK(trips([] { (void)pairs.erase(pairs.end()); }));
   CHECK(trips([] { (void)pairs.erase(other_pairs.begin()); }));
   CHECK(trips([] { (void)pairs.erase(byte_map::const_iterator()); }));
-  CHECK(pairs.size() == 2 && other_pairs.size() == 1);
+  CHECK(pairs.size() == 2u && other_pairs.size() == 1u);
 
   using byte_set = metl::flat_set<std::array<char, 2>, 2>;
   static byte_set keys;
@@ -167,7 +167,7 @@ void flat_trips() {
   CHECK(trips([] { (void)keys.erase(keys.end()); }));
   CHECK(trips([] { (void)keys.erase(other_keys.begin()); }));
   CHECK(trips([] { (void)keys.erase(byte_set::const_iterator()); }));
-  CHECK(keys.size() == 2 && other_keys.size() == 1);
+  CHECK(keys.size() == 2u && other_keys.size() == 1u);
 }
 
 // ---- static_unordered_map / static_unordered_set -------------------------------------------------

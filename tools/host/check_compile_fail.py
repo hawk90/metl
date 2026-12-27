@@ -125,10 +125,11 @@ def message_macros(headers):
     return macros
 
 
-def static_assert_messages(include_dir):
-    """{message: [header, ...]} for every user-facing static_assert."""
+def static_assert_messages(include_dir, helpers=()):
+    """{message: [header, ...]} for every user-facing static_assert under
+    `include_dir` and in the files `helpers`."""
     headers = {path: path.read_text(encoding="utf-8")
-               for path in sorted(pathlib.Path(include_dir).rglob("*.hpp"))}
+               for path in [*sorted(pathlib.Path(include_dir).rglob("*.hpp")), *helpers]}
     macros = message_macros(headers)
 
     found = {}
@@ -202,7 +203,10 @@ def census(include_dir, case_dir, diagnostics):
     diagnostic, so the suite stays green -- but the message it pins has been
     reworded or moved, and the census would quietly count it as uncovered.
     """
-    messages = static_assert_messages(include_dir)
+    # The tests' own header, next to the cases: its messages tell the author of a
+    # test what to write instead (#913).
+    helper = pathlib.Path(case_dir).parent / "metl_check.hpp"
+    messages = static_assert_messages(include_dir, [helper] if helper.is_file() else [])
     shown = {name: _flatten(text) for name, text in diagnostics.items()}
     expectations = {case.name: expected_message(case)
                     for case in sorted(pathlib.Path(case_dir).glob("*.cpp"))}

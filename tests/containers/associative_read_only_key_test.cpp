@@ -50,13 +50,13 @@ void lookups_and_erase_through_the_const_iterator() {
   const auto next = s.erase(hit);
   static_cast<void>(next);
   CHECK(!s.contains(2));
-  CHECK(s.size() == 2);
+  CHECK(s.size() == 2u);
   // erase_if hands the predicate a const element.
   const auto erased = erase_if(s, [](auto& k) {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(k)>>, "const element");
     return k == 3;
   });
-  CHECK(erased == 1);
+  CHECK(erased == 1u);
   CHECK(s.contains(1) && !s.contains(3));
   // Moving out of a set still moves its elements.
   Set moved(std::move(s));
