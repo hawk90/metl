@@ -17,7 +17,7 @@ one and it is out of scope, however embedded it sounds.
 | I1 | **No heap.** No `malloc`/`free`/`operator new`/`sbrk` reachable from any public API. | `invariants` CI job (symbol audit) |
 | I2 | **No exceptions, no RTTI.** The library originates no exception: no `throw` of its own, no `dynamic_cast`, no `typeid`. In a build with exceptions on, a user's `T` may still throw; the containers then clean up and rethrow it with `throw;`, so the user's exception propagates and the container stays valid, though not always unchanged (each header says what it holds). Those rethrow paths are compiled out under `-fno-exceptions`. | `invariants` CI job + `-fno-exceptions -fno-rtti` builds; the rethrow paths by `host-test` (exceptions on: `throwing_element`, `conformance_throwing`, `arena_throwing_ctor`) |
 | I3 | **Deterministic.** Every public operation has a bounded worst-case execution time — no unbounded loops on data, no unbounded retry, no allocation-shaped latency cliffs. | Review, plus `api-contract` CI job (`check_progress_guarantee.py`) for the *stated* guarantee |
-| — | *(not an invariant, but the same discipline)* **Claims about hardware behaviour are verified by executing on the hardware.** `qemu-conformance` runs the test suite on emulated Cortex-M3, M4 and M7 cores, plus an ARMv6-M build; `irq_lock` is checked against a real SysTick interrupt rather than by reading its own register back. | `qemu-conformance` CI job |
+| — | *(not an invariant, but the same discipline)* **Claims about hardware behaviour are verified by executing the target's code, under emulation.** `qemu-conformance` runs the test suite on emulated Cortex-M0, M3, M4 and M7 cores; `irq_lock` is checked against a real SysTick interrupt rather than by reading its own register back. | `qemu-conformance` CI job |
 | I4 | **Header-only, C++17.** No separately compiled TU required. Every header compiles as C++17; anything from a later standard is behind a feature test and leaves the C++17 build as it is. | `host-test`, `cross-syntax` |
 | I5 | **Self-contained headers.** Every public header compiles standalone; every public header is reachable from the umbrella (or is explicitly opt-in — see §3, Tier 2). | `header-checks` CI job |
 
@@ -95,8 +95,9 @@ powerpc64` job does. The barrier is lower than it looks.
 
 ### Tier 0 — Core
 
-Works on every target in the CI matrix today: Cortex-M0/M3/M4/M7, RV32/RV64,
-PPC64 BE, x86-64, AArch64 (host). No capability requirements beyond C++17.
+Supports every target in the CI matrix: Cortex-M0/M3/M4/M7, ESP32 (Xtensa), RV32/RV64,
+PPC64 BE, x86-64, AArch64 (host). No capability requirements beyond C++17. CI runs the
+tests on some of these and only compiles for others: see [PLATFORMS.md](PLATFORMS.md).
 
 Everything in `metl/` reachable from `metl/metl.hpp` and not capability-gated is
 Tier 0 — the umbrella also includes the Tier 1 types below (`atomic_handle`,
