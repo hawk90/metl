@@ -40,7 +40,7 @@ struct armed {};
 using every_hook = metl::list_hook<all_timers>;
 using armed_hook = metl::list_hook<armed>;
 
-// A dispatch log, so the example can check the ORDER and not merely the count.
+// A dispatch log, so the example can check the order and not merely the count.
 constexpr std::size_t kLogCapacity = 32;
 char g_log[kLogCapacity + 1];
 std::size_t g_log_size = 0;

@@ -2,10 +2,10 @@
 //
 // Parse a CAN-like wire frame from a buffer of bytes, demonstrating:
 //
-//   - metl::span<const std::byte>     — non-owning byte view
-//   - metl::bitfield                  — compile-time field extraction
-//   - metl::crc16                     — bounded-time CRC validation
-//   - metl::expected<frame, error>    — exception-free error propagation
+//   - metl::span<const std::byte>: non-owning byte view
+//   - metl::bitfield: compile-time field extraction
+//   - metl::crc16: bounded-time CRC validation
+//   - metl::expected<frame, error>: exception-free error propagation
 //
 // The wire layout is a synthetic but plausible CAN-FD-ish frame:
 //
@@ -13,9 +13,9 @@
 //   ------  ----  -----------------------------------------------------------
 //      0      4   header (uint32 LE, big-endian on the wire would be similar)
 //                   bits [31:21]  ID         (11 bits)
-//                   bits [20:17]  DLC        (4 bits — data length code)
-//                   bits [16]     RTR        (1 bit — remote transmission)
-//                   bits [15]     IDE        (1 bit — extended ID)
+//                   bits [20:17]  DLC        (4 bits, data length code)
+//                   bits [16]     RTR        (1 bit, remote transmission)
+//                   bits [15]     IDE        (1 bit, extended ID)
 //                   bits [14:0]   reserved
 //      4      N   payload (N == DLC bytes, N in [0..8])
 //   4+N      2   CRC-16 over header+payload (uint16 LE)

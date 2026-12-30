@@ -2,13 +2,13 @@
 //
 // The shape a UART/DMA receive path actually has, with metl::spsc_byte_ring.
 //
-// A driver does not want to push bytes one at a time. It wants a REGION: an
+// A driver does not want to push bytes one at a time. It wants a region: an
 // address and a length it can hand to the peripheral, and then a single "I moved
 // n bytes" call. That is what `writable_span()` / `commit_write(n)` are, and it
 // is the one thing `ring_buffer` cannot do: `as_spans()` shows the elements it
 // holds, not its free space, so it has no region for a peripheral to fill.
 //
-// The interesting part is the SEAM. The span stops at the physical end of the
+// The interesting part is the seam. The span stops at the physical end of the
 // buffer, so a transfer near the end gets a short region even when plenty of
 // space is free. That is not a bug to work around, it is the ring; the loop
 // below simply asks again. This example is sized so that the traffic reaches the
@@ -18,9 +18,9 @@
 // self-checking: it asserts the exact bytes and line boundaries, and returns
 // non-zero if anything is off.
 //
-// NOT MODELLED: cache maintenance. On a part where DMA is not coherent with the
+// Not modelled: cache maintenance. On a part where DMA is not coherent with the
 // data cache you must invalidate the region before reading what DMA deposited.
-// metl cannot do that portably and does not pretend to -- see the header.
+// METL cannot do that portably and does not pretend to: see the header.
 
 #include <cstddef>
 #include <cstdint>
@@ -90,7 +90,7 @@ class line_assembler {
         return completed;
       }
       // Scan the contiguous run for a newline. Anything past the seam is simply
-      // not in this span -- the next iteration gets it, because consuming moves
+      // not in this span. The next iteration gets it, because consuming moves
       // the read index off the end of the buffer and back to zero.
       std::size_t taken = 0;
       bool line_ended = false;

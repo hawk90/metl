@@ -41,7 +41,7 @@ enum class sensor_error : std::uint8_t {
   invalid_sequence,
 };
 
-constexpr std::size_t kQueueCapacity = 64;  // power of two — SPSC requirement
+constexpr std::size_t kQueueCapacity = 64;  // power of two, as spsc_queue requires
 constexpr std::size_t kWindowCapacity = 8;  // moving average window
 constexpr std::size_t kBatchCapacity = 16;  // batch flush size
 constexpr std::size_t kSamplesToProduce = 200;
@@ -135,7 +135,7 @@ int main() {
 
     // Accumulate into the batch; flush when full.
     if (!batch.try_push_back(last_avg)) {
-      // Should not happen — we flush before push fails — but guard for safety.
+      // Should not happen, since we flush before a push fails. A guard for safety.
       return 1;
     }
     running_sum += last_avg;

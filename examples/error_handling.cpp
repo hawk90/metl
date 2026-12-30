@@ -2,22 +2,21 @@
 //
 // Exception-free error handling with METL's vocabulary types:
 //
-//   - metl::expected<T, E> — a value OR an error, returned by value.
-//   - metl::optional<T>    — a value OR nothing.
-//   - std::variant<...>    — a type-safe tagged union, in every C++17
-//                            library METL supports.
+//   - metl::expected<T, E>: a value or an error, returned by value.
+//   - metl::optional<T>: a value or nothing.
+//   - std::variant<...>: a type-safe tagged union, in every C++17 library METL
+//     supports.
 //
 // These replace exceptions and out-parameters on freestanding targets where
 // throwing is banned or unavailable.
 //
-// !!! Contract note (differs from the standard library): the "unchecked"
-// !!! accessors ASSERT rather than throw. metl::expected::value() /
-// !!! metl::optional::value() / metl::optional::operator* all call
-// !!! METL_ASSERT on the empty/error case, which aborts by default (there is
-// !!! no std::bad_optional_access / bad_expected_access). So you must branch
-// !!! on has_value() / operator bool FIRST, and read a variant with
-// !!! std::get_if or std::visit, as this example does. value_or() is the safe
-// !!! default-path.
+// The contract differs from the standard library: the "unchecked" accessors
+// assert rather than throw. metl::expected::value(), metl::optional::value() and
+// metl::optional::operator* all call METL_ASSERT on the empty/error case, which
+// aborts by default (there is no std::bad_optional_access / bad_expected_access).
+// So you must first branch on has_value() / operator bool, and read a variant
+// with std::get_if or std::visit, as this example does. value_or() is the safe
+// default path.
 
 #include <cstdint>
 #include <cstdio>
@@ -34,7 +33,7 @@ enum class parse_error : std::uint8_t {
   overflow,
 };
 
-// Parse an unsigned decimal integer. Returns the value or a typed error —
+// Parse an unsigned decimal integer. Returns the value or a typed error:
 // no exceptions, no errno, no sentinel value ambiguity.
 metl::expected<std::uint32_t, parse_error> parse_u32(const char* s) noexcept {
   if (s == nullptr || *s == '\0') {

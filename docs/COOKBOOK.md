@@ -68,7 +68,7 @@ Consequences:
     elements are old, some new, some moved-from.
   - **A reorder that is interrupted** (a shift in `flat_map` / `flat_set`, a sift
     or `erase_if` in `fixed_priority_queue`, a `swap` of any of those or of an
-    unordered container) leaves the container **empty** -- never half-sorted.
+    unordered container) leaves the container **empty** — never half-sorted.
 
   Accessors with a precondition (`value()`, `operator*`, `at()`) assert when it is
   broken and, by default, `std::abort()`. **Always branch on

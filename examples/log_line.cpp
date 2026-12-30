@@ -1,12 +1,12 @@
 // log_line.cpp
 //
-// Building diagnostic lines on a target with no stdio, using metl::format.hpp
+// Building diagnostic lines on a target with no stdio, using metl/format.hpp
 // plus the fixed_string API that already exists.
 //
 // The job: turn sensor state into a line a UART can send, with a bounded buffer,
 // no allocation, and no silent truncation. `snprintf` would do it, at the cost of
 // pulling stdio into the image (and on some libcs, malloc with it), and with a
-// return value that reports what WOULD have been written rather than what was --
+// return value that reports what would have been written rather than what was,
 // which is how truncation gets missed.
 //
 // There is deliberately no format string here. `format("{} {}", a, b)` needs a
@@ -33,8 +33,8 @@ struct reading {
   std::uint32_t status_bits;
 };
 
-/// The scratch buffer is the CALLER's, on purpose: a hidden one inside the
-/// formatter would have to be `static` (not reentrant -- and this kind of code
+/// The scratch buffer is the caller's, on purpose: a hidden one inside the
+/// formatter would have to be `static` (not reentrant, and this kind of code
 /// runs from ISRs) or a stack temporary the caller cannot size. This one is
 /// global, so these helpers are not reentrant either. 24 characters hold any
 /// 64-bit value in decimal or hex, sign included.
@@ -125,7 +125,7 @@ int main() {
   }
 
   // A too-narrow fixed hex width is refused rather than dropping the high
-  // nibbles -- a register dump missing its top half is worse than none.
+  // nibbles: a register dump missing its top half is worse than none.
   {
     char scratch[8];
     if (!metl::try_format_hex(metl::span<char>(scratch, sizeof scratch), 0xABCDu, 2).empty()) {

@@ -2,10 +2,10 @@
 //
 // Answering binary commands from a host, with
 //
-//   - metl::lookup_table — opcode to handler, built at compile time;
-//   - metl::crc32        — is the frame intact?
-//   - metl::endian       — the byte order of the wire, on any CPU;
-//   - metl::expected     — an answer or the reason there is none.
+//   - metl::lookup_table: opcode to handler, built at compile time;
+//   - metl::crc32: is the frame intact?
+//   - metl::endian: the byte order of the wire, on any CPU;
+//   - metl::expected: an answer or the reason there is none.
 //
 // The frame, every number big-endian:
 //
