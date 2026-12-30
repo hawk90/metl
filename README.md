@@ -211,6 +211,8 @@ ctest --test-dir build -R metl_example --output-on-failure
 | **Cortex-M0** | runs the test suite under QEMU (micro:bit); types that need compare-and-swap must not compile |
 | **Zephyr** | runs the sample on `qemu_cortex_m3` |
 | **ESP32, ESP32-C3** | builds the ESP-IDF sample |
+| **RISC-V (rv64)** | checks that the headers compile |
+| **PowerPC64, big-endian** | checks that the headers compile and runs the byte-order test |
 | **Linux, macOS, Windows** | runs the test suite |
 
 Minimum compilers, every CI job and what is not covered:

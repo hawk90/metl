@@ -95,8 +95,9 @@ powerpc64` job does. The barrier is lower than it looks.
 
 ### Tier 0 — Core
 
-Works on every target in the CI matrix today: Cortex-M0/M3/M4/M7, RV32/RV64,
-PPC64 BE, x86-64, AArch64 (host). No capability requirements beyond C++17.
+Supports every target in the CI matrix: Cortex-M0/M3/M4/M7, ESP32 (Xtensa), RV32/RV64,
+PPC64 BE, x86-64, AArch64 (host). No capability requirements beyond C++17. CI runs the
+tests on some of these and only compiles for others: see [PLATFORMS.md](PLATFORMS.md).
 
 Everything in `metl/` reachable from `metl/metl.hpp` and not capability-gated is
 Tier 0 — the umbrella also includes the Tier 1 types below (`atomic_handle`,

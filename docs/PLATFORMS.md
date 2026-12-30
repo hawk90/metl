@@ -47,10 +47,12 @@ Tested targets:
 - Cortex-M0, Cortex-M3, Cortex-M4, Cortex-M7
 - RISC-V: 32-bit through an ESP-IDF build for the ESP32-C3, 64-bit as a
   syntax check. Neither runs; see the table below.
+- Xtensa: an ESP-IDF build for the ESP32, which does not run
+- PowerPC64, big-endian: the headers compile, and the endian test runs
 - Hosts, for development and testing: x86-64 Linux and Windows, AArch64
   macOS. Each is supported; see [Host platforms](SCOPE.md#host-platforms).
 
-Cortex-A is not exercised by any CI job.
+Cortex-A is not a tested target: CI only assembles `wait.hpp` for a Cortex-A7 (`arm-hints`).
 
 ## Platform support matrix
 
@@ -95,6 +97,9 @@ the order in which another core sees memory, so check those on your hardware.
 | Code size and RAM | Cortex-M0/M3/M4/M7, `-Os` | code, constants, static RAM including TLS and deepest stack frame of the probes against per-target budgets (`tools/target/check_size.py`, `tools/target/check_stack.py`); under QEMU, the runtime stack high-water mark without and with LTO and guest instructions per benchmark region (`tools/target/check_qemu_probes.py`); each release attaches the measurements as `metl-X.Y.Z-measurements.json` | `invariants` |
 | Header hygiene | per-header self-containment + umbrella completeness | `-fsyntax-only` per header + `ctest` | `header-checks` |
 | API contract | every public header | every `try_*` is `[[nodiscard]]` and `try_` is reserved for recoverable forms; a self-test canary must still fail; a single-pass iterator must **not** compile | `api-contract` |
+| Source compatibility | host | the previous release's tests and examples build against this tree's headers | `source-compat` |
+| Mixed compilers | GCC and Clang, each way | `intrusive_ptr` crosses a library boundary between the two; link + **run** | `mixed-abi` |
+| Hint and fence instructions | ARM; the fences also on AArch64 and RISC-V | the object code has each hint of `wait.hpp` where the core has it, and the expected fences of `register_access.hpp` | `arm-hints` |
 | Install / consume | `find_package(metl)` downstream | install + build + **run** a consumer | `install-check` |
 | Conan package | `conan create` + `test_package/` | build + **run** a consumer against the *packaged* headers; a pre-C++17 profile must be refused | `conan` |
 | Single-header | generated amalgamation of every stable public header | redirect every `metl/*.hpp` at it and **run the whole test suite through it** | `amalgamation` |
