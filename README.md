@@ -271,7 +271,7 @@ header under `include/metl/` except `detail/` and `exp/`, everything in namespac
 configuration macros. Not covered: `metl::detail` and `include/metl/detail/`;
 `metl::exp` and `include/metl/exp/`, the experimental tier, which may change or be
 removed in a minor release ([docs/SCOPE.md](docs/SCOPE.md) section 3); hash
-*values* (they may change in a minor release -- do not persist them); exact code
+*values* (they may change in a minor release — do not persist them); exact code
 size; and the wording of assert messages.
 
 Coming from 1.15.0? Read "Upgrading from 1.15.0" under 2.0.0 in

@@ -5,7 +5,7 @@
 > when *not* to use each type. The list below is the reference; that page is the
 > way in. It also has the table of
 > [what each operation invalidates](CHOOSING.md#what-an-operation-invalidates)
-> -- which differs from `std` for the flat containers and the rings.
+> — which differs from `std` for the flat containers and the rings.
 
 ## Core types
 

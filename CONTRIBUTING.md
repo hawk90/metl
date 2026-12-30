@@ -149,7 +149,7 @@ int main() {
 All C++ source is formatted with `clang-format` using the project
 [`.clang-format`](.clang-format) configuration, at the **exact version**
 pinned in `.pre-commit-config.yaml`, which the CI `lint` job runs too. Use the pinned pre-commit hook rather than
-whatever `clang-format` is on your `PATH` -- a different major version reformats
+whatever `clang-format` is on your `PATH` — a different major version reformats
 lines the CI one leaves alone:
 
 ```sh
@@ -256,7 +256,7 @@ ThreadSanitizer (`-DMETL_ENABLE_TSAN=ON`, configured separately).
   (`git archive origin/main include | tar -x -C <dir>`), compiled on its own,
   and show it failing; a test that has never been red proves only that it
   compiles. For lifetime bugs, detect dead or moved-from objects with a type
-  that poisons itself or registers its address -- a "destroyed" flag written in
+  that poisons itself or registers its address — a "destroyed" flag written in
   a destructor is a dead store the optimiser removes.
 
 ## Pull request checklist
@@ -270,10 +270,10 @@ Before requesting review:
       above that your change touches pass.
 - [ ] A bug fix comes with a regression test that failed before the fix.
 - [ ] A change to code under `include/` adds a fragment in
-      [`changelog.d/`](changelog.d/README.md) -- not an entry in
+      [`changelog.d/`](changelog.d/README.md) — not an entry in
       `CHANGELOG.md`, which is written from the fragments at release. One no
       user can notice, such as a refactor, uses the type `internal`. A change
-      that breaks or silently alters existing code says so -- after 1.0 that
+      that breaks or silently alters existing code says so — after 1.0 that
       means a new major version (see README "Status").
 - [ ] Public API changes are documented in headers and, where appropriate,
       in [`README.md`](README.md).
@@ -308,7 +308,7 @@ Follow the [Conventional Commits](https://www.conventionalcommits.org/) format:
 | `revert` | reverting an earlier commit |
 | `style` | formatting only |
 
-The scope is optional and lowercase -- usually the header or area
+The scope is optional and lowercase — usually the header or area
 (`fix(spsc_queue)`, `ci(release)`). A `!` before the colon marks a breaking
 change, which after 1.0 means a new major version. The subject is imperative,
 at most 72 characters, with no trailing period:

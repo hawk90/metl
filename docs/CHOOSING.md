@@ -91,7 +91,7 @@ payload-plus-bookkeeping bound.
 
 ## What an operation invalidates
 
-No METL container ever reallocates -- storage is inline and fixed -- so
+No METL container ever reallocates — storage is inline and fixed — so
 "invalidated" here only ever means *the element moved* or *was destroyed*. That
 is narrower than `std`, but not empty, and the cases differ by container:
 
@@ -101,7 +101,7 @@ is narrower than `std`, but not empty, and the cases differ by container:
 | `flat_map`, `flat_set` | lookups; assigning to an existing key's value | inserting a new key or `erase`: **at and after** its position (the array shifts). `clear`: all. With exceptions on, a throw during the shift or `erase` clears the container: all. |
 | `static_unordered_map`, `static_unordered_set` | lookups; inserting; assigning to an existing key; `erase` (only the erased element) | `clear`, assignment and `swap`: all. |
 | `ring_buffer`, `fixed_deque` | pointers and references to an element, and its place in an `as_spans()` span, until that element is popped (storage never moves) | **iterators are positions** (an index from the front): after `pop_front` / `push_front` the same iterator names a different element, so treat every iterator as invalidated. Appending at the back (`push_back` on `fixed_deque`, `push_back` / `emplace_back` / `try_push_back` on `ring_buffer`) invalidates only `end()`. `push_overwrite` on a full ring is a `pop_front` plus an append. `pop_back` on `fixed_deque`: the last element and `end()`. `clear`: all. |
-| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | -- | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a throw while `fixed_priority_queue` reorders its heap, or from an `erase_if` predicate, clears it: all. |
+| `fixed_queue`, `fixed_stack`, `fixed_priority_queue` | — | no iterators. A `front()` / `top()` reference survives pushes on `fixed_queue` and `fixed_stack` until its element is popped; on `fixed_priority_queue` any `push` or `pop` invalidates it (the heap reorders). With exceptions on, a throw while `fixed_priority_queue` reorders its heap, or from an `erase_if` predicate, clears it: all. |
 
 Copy, move and swap work element by element, because each container holds its
 elements inline:

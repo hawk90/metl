@@ -351,7 +351,7 @@ enforced: `tools/source/check_docs.py` rule **D6** fails the build if a
 | [`check_source_compat.py`](../tools/host/check_source_compat.py) | source compatibility across a minor or patch release: the previous release's tests and examples build and pass against the current headers, and an old test that may break is recorded with its issue (#343) | `--self-test` |
 | [`check_mutants.py`](../tools/host/check_mutants.py) | that the gates above notice a deliberately broken library | `--self-test` |
 | [`check_changelog.py`](../tools/repo/check_changelog.py) | C1–C3: that every change to code under `include/` carries a well-formed fragment in `changelog.d/`, and that nobody writes into the shared `[Unreleased]` list the fragments replace (#272) | `--self-test` |
-| [`check_commit_message.py`](../tools/repo/check_commit_message.py) | that a pull-request title -- the subject squash-merging puts on main -- follows Conventional Commits with the agreed types | `--self-test` |
+| [`check_commit_message.py`](../tools/repo/check_commit_message.py) | that a pull-request title — the subject squash-merging puts on main — follows Conventional Commits with the agreed types | `--self-test` |
 | [`check_provenance.py`](../tools/repo/check_provenance.py) | that a commit on `main` is released only when every `ci.yml` job passed on its exact tree: on the pull request that put the tree there (same repository, the tested tree recorded by `ci-gate`, a documentation-only change chained to a parent that passed), or else in full on the push (#431); and `main-gate`'s verdict over `main.yml` | `--self-test` |
 | [`check_ci_gate.py`](../tools/repo/check_ci_gate.py) | G1–G11. G1–G8: that every gate above can actually stop a merge — each `ci.yml` job is inside the `ci-gate` fan-in, whose verdict is run against synthetic results and must fail on a failed, skipped or cancelled job, and each context in `.github/required-checks.txt` still reports on a pull request — and that `main.yml`'s `main-gate`, which the release gate reads, fans in every `main.yml` job; G9: that every `cmake --build` in a workflow or a tool CI runs names a job count, since a bare `-j` started 118 compiles on a 4-core runner and got CodeQL's runner shut down on main; G10: that every `pip install` in a workflow passes `--require-hashes`, which Scorecard otherwise reports only after the merge; G11: that every job running apt or ccache-action first checks the runner's Ubuntu apt source (`.github/actions/apt-sources`), which some runner images ship empty | `--self-test` |
 
@@ -529,9 +529,9 @@ its plain name: `erase(key)` ("was it present") and
 
 The full list lives in `tools/source/check_api_contract.py` as `BOOL_ALLOWLIST`, one
 entry per name **with its reason**, so a future reader sees a decision rather
-than an omission. Its `DISCARDABLE` subset -- the answers about an operation the
+than an omission. Its `DISCARDABLE` subset — the answers about an operation the
 caller runs for its effect, such as `erase`, `fsm::dispatch` and
-`coro::stepper::poll` -- must not be `METL_NODISCARD`. Every other entry is a
+`coro::stepper::poll` — must not be `METL_NODISCARD`. Every other entry is a
 query that does nothing else and must be `METL_NODISCARD`, including private
 helpers. The checker enforces both halves (#510). `atomic_ref`'s
 `compare_exchange_weak`/`_strong` are `METL_NODISCARD` since 2.0.0 (#166),
