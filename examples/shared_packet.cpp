@@ -7,7 +7,7 @@
 // They finish at different times, so neither can be the one that frees it. Each
 // holds an intrusive_ptr; the last one to let go returns the slot to the pool.
 //
-// THE TRAP. intrusive_ref_counter is the obvious base class for the packet, and
+// The trap: intrusive_ref_counter is the obvious base class for the packet, and
 // it is wrong for an object that lives in a pool. At zero it runs the destructor
 // and stops there: the pool still counts the slot as live, never hands it out
 // again, and destroys the object a second time later. An object in a pool needs

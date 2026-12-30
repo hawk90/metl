@@ -3,11 +3,11 @@
 // Typical usage of the three most common METL containers, all backed by
 // inline fixed-capacity storage (no heap, no exceptions):
 //
-//   - metl::fixed_vector  — a dynamic array with a compile-time cap.
-//   - metl::flat_map      — a sorted key/value store (binary search lookup).
-//   - metl::ring_buffer   — a circular buffer / bounded FIFO.
+//   - metl::fixed_vector: a dynamic array with a compile-time cap.
+//   - metl::flat_map: a sorted key/value store (binary search lookup).
+//   - metl::ring_buffer: a circular buffer / bounded FIFO.
 //
-// IMPORTANT flat_map contract (differs from std::map!):
+// The flat_map contract differs from std::map:
 //   flat_map::nth(i) is the element at *position* i of the sorted storage, like
 //   a vector index. To look a value up *by key* use find() / contains() /
 //   try_emplace(). There is no operator[] or at(), so m[k] cannot be mistaken
@@ -101,8 +101,8 @@ int demo_flat_map() {
     prev_key = kv.key;
   }
 
-  // POSITIONAL access: nth(i) indexes the sorted storage. The first
-  // (lowest-key) entry is key 1. This is NOT a key lookup!
+  // Positional access: nth(i) indexes the sorted storage. The first
+  // (lowest-key) entry is key 1. This is not a key lookup.
   if (readings.nth(0).key != 1 || readings.nth(0).value != 100) {
     return 15;
   }

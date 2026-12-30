@@ -1,6 +1,6 @@
 // coroutine_task.cpp
 //
-// Cooperative multitasking with metl::coro::protothread — a stackless "thread"
+// Cooperative multitasking with metl::coro::protothread, a stackless "thread"
 // that yields control back to a super-loop scheduler without an RTOS, a real
 // stack per task, dynamic allocation, or exceptions.
 //
@@ -8,7 +8,7 @@
 // task until its next METL_PT_YIELD / METL_PT_WAIT_UNTIL and returns false
 // (still running) or true (finished). Because it is stackless:
 //
-//   * State that must survive a yield lives in CLASS MEMBERS, never in locals.
+//   * State that must survive a yield lives in class members, never in locals.
 //   * No two yield points may share a source line (the macros use __LINE__).
 //
 // This example runs two independent tasks off a single tick counter:

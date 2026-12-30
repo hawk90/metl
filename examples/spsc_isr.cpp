@@ -13,11 +13,11 @@
 //     // allocates
 //
 // Rules that make this safe:
-//   * EXACTLY ONE producer calls try_push/try_emplace, EXACTLY ONE consumer
+//   * Exactly one producer calls try_push/try_emplace, exactly one consumer
 //     calls try_pop. (Here that is ISR vs main loop.)
 //   * Capacity must be a power of two.
 //   * All Capacity slots are usable (free-running indices tell full from empty).
-//   * On a full queue try_push returns false — the ISR must decide to drop the
+//   * On a full queue try_push returns false: the ISR must decide to drop the
 //     sample (and bump an overrun counter) rather than block.
 //
 // To keep this example deterministic and dependency-free we drive the producer

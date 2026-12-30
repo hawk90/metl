@@ -1,3 +1,10 @@
+// can_signals.cpp
+//
+// From a CAN receive interrupt to two decoded signals, with
+//
+//   - metl::spsc_queue: hands each frame from the interrupt to the main loop;
+//   - metl::bitfield: takes a signal out of the two bytes that hold it.
+//
 // Receive two classic CAN data frames. The controller has checked the CRC and
 // the driver supplies the standard ID, payload length and bytes. The interrupt
 // only queues a copy. The main loop decodes these two synthetic DBC signals:

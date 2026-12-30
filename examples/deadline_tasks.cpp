@@ -1,6 +1,6 @@
 // deadline_tasks.cpp
 //
-// Running periodic work by DEADLINE instead of polling everything every pass,
+// Running periodic work by deadline instead of polling everything every pass,
 // with metl::coro::deadline_scheduler over metl::fixed_priority_queue.
 //
 // The round-robin `coro::scheduler` visits every attached task on every loop
@@ -14,7 +14,7 @@
 // and self-checking: it asserts the exact dispatch order and counts, and
 // returns non-zero if any of it is wrong.
 //
-// NOTE ON THE CLOCK: `Tick` is compared with plain `<`, so it must not wrap.
+// The clock: `Tick` is compared with plain `<`, so it must not wrap.
 // On hardware, widen the timer with metl::tick_extender (see its header) and
 // schedule on its 64-bit tick.
 
@@ -29,7 +29,7 @@ namespace {
 using tick = std::uint32_t;
 using scheduler_type = metl::coro::deadline_scheduler<8, tick>;
 
-// A dispatch log, so the example can check the ORDER and not merely the count.
+// A dispatch log, so the example can check the order and not merely the count.
 constexpr std::size_t kLogCapacity = 32;
 char g_log[kLogCapacity + 1];
 std::size_t g_log_size = 0;
@@ -81,7 +81,7 @@ int main() {
   timeout deadline{'t', false};
 
   // try_schedule reports a full scheduler; schedule() asserts instead. Both are
-  // available for every call -- see SCOPE.md section 9.
+  // available for every call: see SCOPE.md section 9.
   if (!tasks.try_schedule(&fast, &heartbeat::poll, 10)) {
     return 1;
   }

@@ -7,9 +7,9 @@
 //   handle_pool<T, N>  gives you a 4-byte handle {index, generation}.
 //
 // They look interchangeable until something is freed. A pointer into a recycled
-// slot is indistinguishable from a live one -- same address, same type, and the
-// pool will even tell you it owns it -- so a stale pointer quietly reads whatever
-// took its place. A handle carries a generation counter, so the pool can *detect*
+// slot is indistinguishable from a live one: same address, same type, and the
+// pool will even tell you it owns it. So a stale pointer quietly reads whatever
+// took its place. A handle carries a generation counter, so the pool can detect
 // the staleness and hand back nullptr instead.
 //
 // This example makes that difference happen, on purpose, and checks it. See
@@ -62,7 +62,7 @@ int demo_object_pool() {
     return 6;  // full: must refuse, never grow
   }
 
-  // destroy() answers "was that a live slot of mine" -- a plain bool question,
+  // destroy() answers "was that a live slot of mine": a plain bool question,
   // not a failure report, which is why it keeps its plain name.
   if (!pool.destroy(second)) {
     return 7;
@@ -101,7 +101,7 @@ int demo_handle_pool() {
     return 13;
   }
 
-  // THE POINT. The handle still exists in our hands, and resolving it now fails
+  // The point: the handle still exists in our hands, and resolving it now fails
   // cleanly rather than returning something plausible.
   if (pool.contains(session)) {
     return 14;
@@ -117,7 +117,7 @@ int demo_handle_pool() {
 
 /// Runs both pools through the same "free it, then reuse the slot" sequence and
 /// reports what a stale reference sees afterwards. No undefined behaviour: the
-/// recycled slot holds a live object in both cases -- that is exactly the problem.
+/// recycled slot holds a live object in both cases, and that is exactly the problem.
 int demo_stale_reference() {
   // --- pointers ---
   metl::object_pool<connection, 2> pointers;
@@ -133,8 +133,8 @@ int demo_stale_reference() {
     return 22;
   }
 
-  // The freed slot came back, so the old pointer now aliases a DIFFERENT
-  // connection -- and nothing in the API can tell you that.
+  // The freed slot came back, so the old pointer now aliases a different
+  // connection, and nothing in the API can tell you that.
   const bool pointer_is_indistinguishable =
       (stale_pointer == reused) && pointers.contains(stale_pointer) && stale_pointer->port == 9999;
   if (!pointer_is_indistinguishable) {
@@ -159,7 +159,7 @@ int demo_stale_reference() {
 
   // Same slot, but the generation moved on, so the old handle no longer resolves.
   if (stale_handle.index() != fresh_handle.index()) {
-    return 27;  // the slot really was reused -- otherwise this proves nothing
+    return 27;  // the slot really was reused; otherwise this proves nothing
   }
   if (stale_handle.generation() == fresh_handle.generation()) {
     return 28;

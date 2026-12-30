@@ -1,19 +1,19 @@
 // callbacks.cpp
 //
 // Four ways to hold a callable without `std::function`, and how to tell them
-// apart. All four are allocation-free; the difference is OWNERSHIP and SIZE.
+// apart. All four are allocation-free; the difference is ownership and size.
 //
-//   function_ref<Sig>          non-owning, 2 words. For a PARAMETER.
+//   function_ref<Sig>          non-owning, 2 words. For a parameter.
 //   delegate<Sig>              non-owning, 2 words. Binds a member function as a
 //                              template parameter: a call is one indirect jump,
 //                              and no pointer-to-member is stored.
-//   fixed_function<Sig, N>     OWNING, N bytes inline. For a member that must
+//   fixed_function<Sig, N>     owning, N bytes inline. For a member that must
 //                              outlive the caller's expression.
 //   event_dispatcher<Sig, N>   a fixed list of delegates, dispatched together.
 //
 // Plus scope_exit, which is not a callback holder but belongs in the same
 // conversation: it runs a cleanup when a scope ends, including an early return.
-// Its callable must be `noexcept` -- it runs during unwinding-free teardown in a
+// Its callable must be `noexcept`: it runs during unwinding-free teardown in a
 // library that has no exceptions, so a throwing cleanup has nowhere to go. That
 // is a static_assert, not a runtime surprise.
 //
@@ -41,13 +41,13 @@ namespace {
 int g_log = 0;
 
 // ---------------------------------------------------------------------------
-// function_ref: the right type for a PARAMETER
+// function_ref: the right type for a parameter
 // ---------------------------------------------------------------------------
 
 /// Takes any callable without a template, without allocating, and without
-/// copying it. `function_ref` does not own the callable, which is fine here --
+/// copying it. `function_ref` does not own the callable, which is fine here:
 /// it cannot outlive the call.
-/// @note It binds LVALUES only. `for_each_sample(v, [](int){...})` is a compile
+/// @note It binds lvalues only. `for_each_sample(v, [](int){...})` is a compile
 ///       error on purpose, because the temporary would dangle. Name it first.
 int sum_via(metl::span<const int> samples, metl::function_ref<int(int)> transform) {
   int total = 0;
@@ -102,7 +102,7 @@ int main() {
       return 1;
     }
 
-    // A named lambda. Naming it is what keeps it alive across the call -- an
+    // A named lambda. Naming it is what keeps it alive across the call: an
     // unnamed temporary is rejected at compile time rather than dangling.
     auto plus_ten = [](int value) { return value + 10; };
     if (sum_via(view, plus_ten) != 50) {
@@ -127,7 +127,7 @@ int main() {
 
     // bind<&T::method>(instance): the method is a template parameter, so the
     // delegate is just {object pointer, static thunk}. The instance must outlive
-    // the subscription -- non-owning, like everything else here.
+    // the subscription: it is non-owning, like everything else here.
     // subscribe asserts when the bus is full; try_subscribe (below) reports it.
     const auto unit_id =
         bus.subscribe(temperature_event::delegate_type::bind<thermostat, &thermostat::on_temperature>(unit));
@@ -147,7 +147,7 @@ int main() {
       return 7;
     }
 
-    // unsubscribe answers "was it subscribed" -- a question, not a failure.
+    // unsubscribe answers "was it subscribed": a question, not a failure.
     if (!bus.unsubscribe(audit_id)) {
       return 8;
     }
@@ -177,7 +177,7 @@ int main() {
   }
 
   // -------------------------------------------------------------------------
-  // fixed_function: the OWNING one
+  // fixed_function: the owning one
   // -------------------------------------------------------------------------
   {
     // Owns the callable in N bytes of inline storage, so it can be a member and
@@ -219,7 +219,7 @@ int main() {
       return 16;  // ran at scope end
     }
 
-    // release() cancels it -- the "commit" idiom: arm a rollback, then disarm it
+    // release() cancels it, the "commit" idiom: arm a rollback, then disarm it
     // once the operation has succeeded.
     int rolled_back = 0;
     {

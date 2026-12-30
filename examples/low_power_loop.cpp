@@ -5,7 +5,7 @@
 //
 // Four things go wrong in such a loop, and this one handles each:
 //
-//   - THE RACE. An interrupt brings work after the loop looked for it and before the
+//   - The race. An interrupt brings work after the loop looked for it and before the
 //     core sleeps. The work then waits until something else wakes the core. Here
 //     metl::wait_for_event() solves it: an interrupt that was taken sets the event
 //     register, and with that set WFE returns at once.

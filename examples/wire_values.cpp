@@ -1,19 +1,19 @@
 // wire_values.cpp
 //
-// Reading numbers back off a wire with metl::parse.hpp -- the mirror of
+// Reading numbers back off a wire with metl/parse.hpp, the mirror of
 // log_line.cpp, which writes them.
 //
 // The job: a telemetry line arrives as bytes, and the fields inside it have to
 // become integers of a declared width without trusting the sender. `strtol` would
 // do it, at the cost of a locale-aware conversion that reports failure through
-// `errno` and takes a NUL-terminated string it will happily run off the end of --
+// `errno` and takes a NUL-terminated string it will happily run off the end of,
 // and the bytes coming out of a UART are precisely the input that has no
 // terminator. So the parsers here take a `metl::span<const char>`: METL can bound
 // a span, and cannot bound a `const char*`.
 //
-// The hard case this example is built to reach is NOT "does 21 parse as 21". It
+// The hard case this example is built to reach is not "does 21 parse as 21". It
 // is the boundary: a field declared `std::uint8_t` that receives `256`, and a
-// field declared `std::int16_t` that receives `-32769`, must be REFUSED rather
+// field declared `std::int16_t` that receives `-32769`, must be refused rather
 // than wrapped. A parser that wraps turns a corrupt packet into a plausible
 // reading, which is the failure this whole library exists to make impossible.
 // Both cases run below and the program fails loudly if either stops being
@@ -21,7 +21,7 @@
 //
 // Floating point is not involved anywhere. `21.5` is read as an integer part and
 // a fraction digit and scaled to tenths, which is what the firmware wanted in the
-// first place -- see parse_tenths().
+// first place: see parse_tenths().
 //
 // Self-checking: every parse is compared against its expected value, every
 // rejection against its expected parse_error, and the program returns non-zero
@@ -178,7 +178,7 @@ int demo_fields() {
   return 0;
 }
 
-/// THE POINT OF THIS EXAMPLE. A value one past the declared width is refused,
+/// The point of this example: a value one past the declared width is refused,
 /// not truncated, and the refusal says which kind it was.
 int demo_boundaries() {
   const auto fits = metl::try_parse_uint<std::uint8_t>(WIRE("255"));
@@ -187,7 +187,7 @@ int demo_boundaries() {
   }
   const auto overflows = metl::try_parse_uint<std::uint8_t>(WIRE("256"));
   if (overflows) {
-    return 11;  // wrapped to 0 -- a corrupt packet became a plausible reading
+    return 11;  // wrapped to 0: a corrupt packet became a plausible reading
   }
   if (overflows.error() != metl::parse_error::out_of_range) {
     return 12;  // refused, but for the wrong stated reason

@@ -2,10 +2,10 @@
 //
 // Bounded, heap-free allocation for embedded / real-time code:
 //
-//   - metl::monotonic_buffer — bump-pointer allocator. Hand out memory in one
+//   - metl::monotonic_buffer: bump-pointer allocator. Hand out memory in one
 //     direction, then reset() the whole buffer at once. Ideal for a
 //     "per-frame" / "per-tick" scratch arena that is wiped each loop.
-//   - metl::arena_allocator  — bump allocator that also records destructors
+//   - metl::arena_allocator: bump allocator that also records destructors
 //     and supports LIFO mark()/rewind(), so you can unwind to a checkpoint and
 //     have non-trivial objects destroyed correctly.
 //
@@ -43,7 +43,7 @@ int demo_monotonic() {
 
   for (int tick = 0; tick < 3; ++tick) {
     // try_emplace<T> constructs in place and returns nullptr if it would not
-    // fit — the caller decides how to degrade (drop work, log, etc.).
+    // fit. The caller decides how to degrade (drop work, log, etc.).
     auto* samples = scratch.try_emplace<sample_block>();
     if (samples == nullptr) {
       return 1;
@@ -66,7 +66,7 @@ int demo_monotonic() {
       return 4;
     }
 
-    // Wipe the whole tick's scratch in O(1). monotonic_buffer does NOT run
+    // Wipe the whole tick's scratch in O(1). monotonic_buffer does not run
     // destructors, so only use it for trivially destructible scratch data.
     scratch.reset();
     if (scratch.used() != 0) {
