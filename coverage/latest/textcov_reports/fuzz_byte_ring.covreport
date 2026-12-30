@@ -1,22 +1,22 @@
 LLVMFuzzerTestOneInput:
-   96|    198|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-   97|    198|  metl_fuzz::byte_reader in(data, size);
-   98|    198|  ring_type ring;
-   99|    198|  model expected;
+   96|    199|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+   97|    199|  metl_fuzz::byte_reader in(data, size);
+   98|    199|  ring_type ring;
+   99|    199|  model expected;
   100|       |
-  101|  4.17k|  while (!in.empty()) {
+  101|  4.25k|  while (!in.empty()) {
   ------------------
-  |  Branch (101:10): [True: 3.97k, False: 198]
+  |  Branch (101:10): [True: 4.05k, False: 199]
   ------------------
-  102|  3.97k|    switch (in.byte() % 6u) {
-  103|    720|      case 0: {  // zero-copy write across the seam
+  102|  4.05k|    switch (in.byte() % 6u) {
+  103|    722|      case 0: {  // zero-copy write across the seam
   ------------------
-  |  Branch (103:7): [True: 720, False: 3.25k]
+  |  Branch (103:7): [True: 722, False: 3.33k]
   ------------------
-  104|    720|        const metl::span<std::byte> out = ring.writable_span();
-  105|    720|        if (out.size() > ring.writable_size()) {
+  104|    722|        const metl::span<std::byte> out = ring.writable_span();
+  105|    722|        if (out.size() > ring.writable_size()) {
   ------------------
-  |  Branch (105:13): [True: 0, False: 720]
+  |  Branch (105:13): [True: 0, False: 722]
   ------------------
   106|      0|          METL_FUZZ_TRAP();  // the span may be shorter than the free space, never longer
   ------------------
@@ -25,74 +25,74 @@ LLVMFuzzerTestOneInput:
   107|      0|        }
   108|       |        // Fill a bounded prefix and commit exactly that much -- committing more
   109|       |        // than the span held is a contract violation, not a bug to find.
-  110|    720|        std::size_t want = out.empty() ? 0 : (in.byte() % (out.size() + 1));
+  110|    722|        std::size_t want = out.empty() ? 0 : (in.byte() % (out.size() + 1));
   ------------------
-  |  Branch (110:28): [True: 195, False: 525]
+  |  Branch (110:28): [True: 196, False: 526]
   ------------------
   111|  4.22k|        for (std::size_t i = 0; i < want; ++i) {
   ------------------
-  |  Branch (111:33): [True: 3.50k, False: 720]
+  |  Branch (111:33): [True: 3.50k, False: 722]
   ------------------
   112|  3.50k|          const std::uint8_t value = in.byte();
   113|  3.50k|          out[i] = static_cast<std::byte>(value);
   114|  3.50k|          expected.push(value);
   115|  3.50k|        }
-  116|    720|        ring.commit_write(want);
-  117|    720|        break;
-  118|    720|      }
-  119|    799|      case 1: {  // copying write, refused rather than truncated when it will not fit
+  116|    722|        ring.commit_write(want);
+  117|    722|        break;
+  118|    722|      }
+  119|    863|      case 1: {  // copying write, refused rather than truncated when it will not fit
   ------------------
-  |  Branch (119:7): [True: 799, False: 3.17k]
+  |  Branch (119:7): [True: 863, False: 3.18k]
   ------------------
-  120|    799|        std::size_t len = 0;
-  121|    799|        const std::uint8_t* bytes = in.slice(&len);
-  122|    799|        if (len > kCapacity) {
+  120|    863|        std::size_t len = 0;
+  121|    863|        const std::uint8_t* bytes = in.slice(&len);
+  122|    863|        if (len > kCapacity) {
   ------------------
-  |  Branch (122:13): [True: 99, False: 700]
+  |  Branch (122:13): [True: 163, False: 700]
   ------------------
-  123|     99|          len = kCapacity;
-  124|     99|        }
-  125|    799|        std::byte staging[kCapacity];
-  126|  8.86k|        for (std::size_t i = 0; i < len; ++i) {
+  123|    163|          len = kCapacity;
+  124|    163|        }
+  125|    863|        std::byte staging[kCapacity];
+  126|  13.0k|        for (std::size_t i = 0; i < len; ++i) {
   ------------------
-  |  Branch (126:33): [True: 8.06k, False: 799]
+  |  Branch (126:33): [True: 12.1k, False: 863]
   ------------------
-  127|  8.06k|          staging[i] = static_cast<std::byte>(bytes[i]);
-  128|  8.06k|        }
-  129|    799|        const std::size_t before = ring.readable_size();
-  130|    799|        if (ring.try_write(metl::span<const std::byte>(staging, len))) {
+  127|  12.1k|          staging[i] = static_cast<std::byte>(bytes[i]);
+  128|  12.1k|        }
+  129|    863|        const std::size_t before = ring.readable_size();
+  130|    863|        if (ring.try_write(metl::span<const std::byte>(staging, len))) {
   ------------------
-  |  Branch (130:13): [True: 515, False: 284]
+  |  Branch (130:13): [True: 519, False: 344]
   ------------------
-  131|  2.62k|          for (std::size_t i = 0; i < len; ++i) {
+  131|  2.88k|          for (std::size_t i = 0; i < len; ++i) {
   ------------------
-  |  Branch (131:35): [True: 2.10k, False: 515]
+  |  Branch (131:35): [True: 2.36k, False: 519]
   ------------------
-  132|  2.10k|            expected.push(bytes[i]);
-  133|  2.10k|          }
-  134|    515|          if (ring.readable_size() != before + len) {
+  132|  2.36k|            expected.push(bytes[i]);
+  133|  2.36k|          }
+  134|    519|          if (ring.readable_size() != before + len) {
   ------------------
-  |  Branch (134:15): [True: 0, False: 515]
+  |  Branch (134:15): [True: 0, False: 519]
   ------------------
   135|      0|            METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   136|      0|          }
-  137|    515|        } else if (ring.readable_size() != before) {
+  137|    519|        } else if (ring.readable_size() != before) {
   ------------------
-  |  Branch (137:20): [True: 0, False: 284]
+  |  Branch (137:20): [True: 0, False: 344]
   ------------------
   138|      0|          METL_FUZZ_TRAP();  // a refused write must leave the ring untouched
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   139|      0|        }
-  140|    799|        break;
-  141|    799|      }
-  142|    799|      case 2: {  // zero-copy read, then release exactly what was inspected
+  140|    863|        break;
+  141|    863|      }
+  142|    863|      case 2: {  // zero-copy read, then release exactly what was inspected
   ------------------
-  |  Branch (142:7): [True: 755, False: 3.22k]
+  |  Branch (142:7): [True: 755, False: 3.29k]
   ------------------
   143|    755|        const metl::span<const std::byte> readable = ring.readable_span();
   144|    755|        const std::size_t take = readable.empty() ? 0 : (in.byte() % (readable.size() + 1));
@@ -124,7 +124,7 @@ LLVMFuzzerTestOneInput:
   155|    755|      }
   156|    556|      case 3: {  // copying read
   ------------------
-  |  Branch (156:7): [True: 556, False: 3.42k]
+  |  Branch (156:7): [True: 556, False: 3.49k]
   ------------------
   157|    556|        const std::size_t want = in.byte() % (kCapacity + 1);
   158|    556|        std::byte out[kCapacity];
@@ -156,45 +156,45 @@ LLVMFuzzerTestOneInput:
   169|    556|      }
   170|    556|      case 4: {  // drain everything -- `consume` is bounded by readable_size, not by the run
   ------------------
-  |  Branch (170:7): [True: 409, False: 3.56k]
+  |  Branch (170:7): [True: 413, False: 3.63k]
   ------------------
-  171|    409|        const std::size_t all = ring.readable_size();
-  172|  1.22k|        for (std::size_t i = 0; i < all; ++i) {
+  171|    413|        const std::size_t all = ring.readable_size();
+  172|  1.35k|        for (std::size_t i = 0; i < all; ++i) {
   ------------------
-  |  Branch (172:33): [True: 815, False: 409]
+  |  Branch (172:33): [True: 943, False: 413]
   ------------------
-  173|    815|          (void)expected.pop();
-  174|    815|        }
-  175|    409|        ring.consume(all);
-  176|    409|        if (!ring.empty() || ring.readable_size() != 0) {
+  173|    943|          (void)expected.pop();
+  174|    943|        }
+  175|    413|        ring.consume(all);
+  176|    413|        if (!ring.empty() || ring.readable_size() != 0) {
   ------------------
-  |  Branch (176:13): [True: 0, False: 409]
-  |  Branch (176:30): [True: 0, False: 409]
+  |  Branch (176:13): [True: 0, False: 413]
+  |  Branch (176:30): [True: 0, False: 413]
   ------------------
   177|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   178|      0|        }
-  179|    409|        break;
-  180|    409|      }
-  181|    738|      default: {  // query-only step, so the state machine can idle at any offset
+  179|    413|        break;
+  180|    413|      }
+  181|    743|      default: {  // query-only step, so the state machine can idle at any offset
   ------------------
-  |  Branch (181:7): [True: 738, False: 3.23k]
+  |  Branch (181:7): [True: 743, False: 3.30k]
   ------------------
-  182|    738|        if (ring.full() && ring.writable_size() != 0) {
+  182|    743|        if (ring.full() && ring.writable_size() != 0) {
   ------------------
-  |  Branch (182:13): [True: 198, False: 540]
-  |  Branch (182:28): [True: 0, False: 198]
+  |  Branch (182:13): [True: 203, False: 540]
+  |  Branch (182:28): [True: 0, False: 203]
   ------------------
   183|      0|          METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   184|      0|        }
-  185|    738|        if (ring.empty() && ring.readable_size() != 0) {
+  185|    743|        if (ring.empty() && ring.readable_size() != 0) {
   ------------------
-  |  Branch (185:13): [True: 330, False: 408]
+  |  Branch (185:13): [True: 330, False: 413]
   |  Branch (185:29): [True: 0, False: 330]
   ------------------
   186|      0|          METL_FUZZ_TRAP();
@@ -202,47 +202,47 @@ LLVMFuzzerTestOneInput:
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   187|      0|        }
-  188|    738|        break;
-  189|    738|      }
-  190|  3.97k|    }
-  191|  3.97k|    check_invariants(ring, expected);
-  192|  3.97k|  }
+  188|    743|        break;
+  189|    743|      }
+  190|  4.05k|    }
+  191|  4.05k|    check_invariants(ring, expected);
+  192|  4.05k|  }
   193|       |
-  194|    198|  return 0;
-  195|    198|}
+  194|    199|  return 0;
+  195|    199|}
 fuzz_byte_ring.cpp:_ZN12_GLOBAL__N_15model4pushEh:
-   48|  5.61k|  void push(std::uint8_t value) {
-   49|  5.61k|    if (size_ < kCapacity) {
+   48|  5.87k|  void push(std::uint8_t value) {
+   49|  5.87k|    if (size_ < kCapacity) {
   ------------------
-  |  Branch (49:9): [True: 5.61k, False: 0]
+  |  Branch (49:9): [True: 5.87k, False: 0]
   ------------------
-   50|  5.61k|      data_[(head_ + size_) % kCapacity] = value;
-   51|  5.61k|      ++size_;
-   52|  5.61k|    }
-   53|  5.61k|  }
+   50|  5.87k|      data_[(head_ + size_) % kCapacity] = value;
+   51|  5.87k|      ++size_;
+   52|  5.87k|    }
+   53|  5.87k|  }
 fuzz_byte_ring.cpp:_ZNK12_GLOBAL__N_15model4peekEm:
-   62|  63.1k|  std::uint8_t peek(std::size_t offset) const { return data_[(head_ + offset) % kCapacity]; }
+   62|  67.5k|  std::uint8_t peek(std::size_t offset) const { return data_[(head_ + offset) % kCapacity]; }
 fuzz_byte_ring.cpp:_ZN12_GLOBAL__N_15model3popEv:
-   55|  2.40k|  std::uint8_t pop() {
-   56|  2.40k|    const std::uint8_t value = data_[head_];
-   57|  2.40k|    head_ = (head_ + 1) % kCapacity;
-   58|  2.40k|    --size_;
-   59|  2.40k|    return value;
-   60|  2.40k|  }
+   55|  2.52k|  std::uint8_t pop() {
+   56|  2.52k|    const std::uint8_t value = data_[head_];
+   57|  2.52k|    head_ = (head_ + 1) % kCapacity;
+   58|  2.52k|    --size_;
+   59|  2.52k|    return value;
+   60|  2.52k|  }
 fuzz_byte_ring.cpp:_ZN12_GLOBAL__N_116check_invariantsERKN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EEERKNS_5modelE:
-   72|  3.97k|void check_invariants(const ring_type& ring, const model& expected) {
-   73|  3.97k|  if (ring.readable_size() != expected.size()) {
+   72|  4.05k|void check_invariants(const ring_type& ring, const model& expected) {
+   73|  4.05k|  if (ring.readable_size() != expected.size()) {
   ------------------
-  |  Branch (73:7): [True: 0, False: 3.97k]
+  |  Branch (73:7): [True: 0, False: 4.05k]
   ------------------
    74|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    75|      0|  }
-   76|  3.97k|  if (ring.readable_size() + ring.writable_size() != kCapacity) {
+   76|  4.05k|  if (ring.readable_size() + ring.writable_size() != kCapacity) {
   ------------------
-  |  Branch (76:7): [True: 0, False: 3.97k]
+  |  Branch (76:7): [True: 0, False: 4.05k]
   ------------------
    77|      0|    METL_FUZZ_TRAP();
   ------------------
@@ -252,10 +252,10 @@ fuzz_byte_ring.cpp:_ZN12_GLOBAL__N_116check_invariantsERKN4metl2v215h1_noexc0_ta
    79|       |  // The readable span is a contiguous run, so it can only be shorter than the
    80|       |  // readable size -- never longer, which would hand the consumer bytes the
    81|       |  // producer has not published.
-   82|  3.97k|  const metl::span<const std::byte> readable = ring.readable_span();
-   83|  3.97k|  if (readable.size() > ring.readable_size()) {
+   82|  4.05k|  const metl::span<const std::byte> readable = ring.readable_span();
+   83|  4.05k|  if (readable.size() > ring.readable_size()) {
   ------------------
-  |  Branch (83:7): [True: 0, False: 3.97k]
+  |  Branch (83:7): [True: 0, False: 4.05k]
   ------------------
    84|      0|    METL_FUZZ_TRAP();
   ------------------
@@ -263,79 +263,79 @@ fuzz_byte_ring.cpp:_ZN12_GLOBAL__N_116check_invariantsERKN4metl2v215h1_noexc0_ta
   ------------------
    85|      0|  }
    86|       |  // ...and the bytes it exposes must be the ones that went in, in order.
-   87|  66.2k|  for (std::size_t i = 0; i < readable.size(); ++i) {
+   87|  70.8k|  for (std::size_t i = 0; i < readable.size(); ++i) {
   ------------------
-  |  Branch (87:27): [True: 62.2k, False: 3.97k]
+  |  Branch (87:27): [True: 66.7k, False: 4.05k]
   ------------------
-   88|  62.2k|    if (static_cast<std::uint8_t>(readable[i]) != expected.peek(i)) {
+   88|  66.7k|    if (static_cast<std::uint8_t>(readable[i]) != expected.peek(i)) {
   ------------------
-  |  Branch (88:9): [True: 0, False: 62.2k]
+  |  Branch (88:9): [True: 0, False: 66.7k]
   ------------------
    89|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
    90|      0|    }
-   91|  62.2k|  }
-   92|  3.97k|}
+   91|  66.7k|  }
+   92|  4.05k|}
 fuzz_byte_ring.cpp:_ZNK12_GLOBAL__N_15model4sizeEv:
-   64|  3.97k|  std::size_t size() const { return size_; }
+   64|  4.05k|  std::size_t size() const { return size_; }
 
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    198|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    199|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZNK9metl_fuzz11byte_reader5emptyEv:
-   45|  4.17k|  bool empty() const noexcept { return remaining() == 0; }
+   45|  4.25k|  bool empty() const noexcept { return remaining() == 0; }
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  4.99k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  5.14k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 4.79k, False: 209]
+  |  Branch (44:51): [True: 4.93k, False: 210]
   ------------------
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|  9.92k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|  10.0k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 9.22k, False: 700]
+  |  Branch (48:41): [True: 9.36k, False: 699]
   ------------------
 _ZN9metl_fuzz11byte_reader5sliceEPm:
-   87|    799|  const std::uint8_t* slice(std::size_t* len) noexcept {
-   88|    799|    std::size_t want = byte();
-   89|    799|    if (want > remaining()) {
+   87|    863|  const std::uint8_t* slice(std::size_t* len) noexcept {
+   88|    863|    std::size_t want = byte();
+   89|    863|    if (want > remaining()) {
   ------------------
-  |  Branch (89:9): [True: 25, False: 774]
+  |  Branch (89:9): [True: 27, False: 836]
   ------------------
-   90|     25|      want = remaining();
-   91|     25|    }
-   92|    799|    const std::uint8_t* begin = data_ + pos_;
-   93|    799|    pos_ += want;
-   94|    799|    *len = want;
-   95|    799|    return begin;
-   96|    799|  }
+   90|     27|      want = remaining();
+   91|     27|    }
+   92|    863|    const std::uint8_t* begin = data_ + pos_;
+   93|    863|    pos_ += want;
+   94|    863|    *len = want;
+   95|    863|    return begin;
+   96|    863|  }
 
 _ZN4metl2v215h1_noexc0_tabi06detail22clamped_index_distanceEmmm:
-   29|  1.88k|                                             std::size_t capacity) noexcept {
-   30|  1.88k|  const std::size_t forward = tail - head;  // modular, so it survives index wrap
-   31|  1.88k|  if (forward > std::numeric_limits<std::size_t>::max() / 2) {
+   29|  1.89k|                                             std::size_t capacity) noexcept {
+   30|  1.89k|  const std::size_t forward = tail - head;  // modular, so it survives index wrap
+   31|  1.89k|  if (forward > std::numeric_limits<std::size_t>::max() / 2) {
   ------------------
-  |  Branch (31:7): [True: 0, False: 1.88k]
+  |  Branch (31:7): [True: 0, False: 1.89k]
   ------------------
    32|      0|    return 0;
    33|      0|  }
-   34|  1.88k|  return forward < capacity ? forward : capacity;
+   34|  1.89k|  return forward < capacity ? forward : capacity;
   ------------------
-  |  Branch (34:10): [True: 1.48k, False: 396]
+  |  Branch (34:10): [True: 1.49k, False: 406]
   ------------------
-   35|  1.88k|}
+   35|  1.89k|}
 
 _ZN4metl2v215h1_noexc0_tabi06detail11word_atomicImEC2Em:
-   77|    396|  constexpr explicit word_atomic(T value) noexcept : value_(value) {}
+   77|    398|  constexpr explicit word_atomic(T value) noexcept : value_(value) {}
 _ZNK4metl2v215h1_noexc0_tabi06detail11word_atomicImE4loadENSt3__112memory_orderE:
-   94|  66.4k|  T load(std::memory_order order) const noexcept { return value_.load(order); }
+   94|  67.7k|  T load(std::memory_order order) const noexcept { return value_.load(order); }
 _ZN4metl2v215h1_noexc0_tabi06detail11word_atomicImE5storeEmNSt3__112memory_orderE:
-   95|  2.95k|  void store(T value, std::memory_order order) noexcept { value_.store(value, order); }
+   95|  2.96k|  void store(T value, std::memory_order order) noexcept { value_.store(value, order); }
 
 _ZNK4metl2v215h1_noexc0_tabi04spanISt4byteLm18446744073709551615EE4sizeEv:
   347|  6.41k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v215h1_noexc0_tabi04spanISt4byteLm18446744073709551615EE5emptyEv:
-  353|    720|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
+  353|    722|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
 _ZNK4metl2v215h1_noexc0_tabi04spanISt4byteLm18446744073709551615EEixEm:
   339|  4.26k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
   340|  4.26k|    METL_ASSERT(index < size());
@@ -360,22 +360,22 @@ _ZNK4metl2v215h1_noexc0_tabi04spanISt4byteLm18446744073709551615EEixEm:
   341|  4.26k|    return storage_.data[index];
   342|  4.26k|  }
 _ZN4metl2v215h1_noexc0_tabi04spanIKSt4byteLm18446744073709551615EEC2ILm18446744073709551615ETnNSt3__19enable_ifIXeqT_L_ZNS1_14dynamic_extentEEEiE4typeELi0EEEPS4_m:
-  154|  5.53k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
+  154|  5.67k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
 _ZN4metl2v215h1_noexc0_tabi06detail12span_storageIKSt4byteLm18446744073709551615EEC2EPS5_m:
-  108|  5.53k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
+  108|  5.67k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 _ZNK4metl2v215h1_noexc0_tabi04spanIKSt4byteLm18446744073709551615EE5emptyEv:
   353|    755|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIKSt4byteLm18446744073709551615EE4sizeEv:
-  347|   139k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
+  347|   149k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIKSt4byteLm18446744073709551615EEixEm:
-  339|  65.2k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
-  340|  65.2k|    METL_ASSERT(index < size());
+  339|  69.9k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
+  340|  69.9k|    METL_ASSERT(index < size());
   ------------------
-  |  |  125|  65.2k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  125|  69.9k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  65.2k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  69.9k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 65.2k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 69.9k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  126|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -386,50 +386,50 @@ _ZNK4metl2v215h1_noexc0_tabi04spanIKSt4byteLm18446744073709551615EEixEm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  127|  65.2k|                               : static_cast<void>(0))
+  |  |  127|  69.9k|                               : static_cast<void>(0))
   ------------------
-  341|  65.2k|    return storage_.data[index];
-  342|  65.2k|  }
+  341|  69.9k|    return storage_.data[index];
+  342|  69.9k|  }
 _ZN4metl2v215h1_noexc0_tabi04spanISt4byteLm18446744073709551615EEC2ILm18446744073709551615ETnNSt3__19enable_ifIXeqT_L_ZNS1_14dynamic_extentEEEiE4typeELi0EEEPS3_m:
   154|  1.27k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
 _ZN4metl2v215h1_noexc0_tabi06detail12span_storageISt4byteLm18446744073709551615EEC2EPS4_m:
   108|  1.27k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 
 _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EEC2Ev:
-   97|    198|  constexpr spsc_byte_ring() noexcept : head_(0), tail_(0) {}
+   97|    199|  constexpr spsc_byte_ring() noexcept : head_(0), tail_(0) {}
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE13readable_sizeEv:
-  201|  14.6k|  METL_NODISCARD size_type readable_size() const noexcept {
-  202|  14.6k|    const size_type tail = tail_.load(std::memory_order_acquire);
-  203|  14.6k|    const size_type head = head_.load(std::memory_order_relaxed);
-  204|  14.6k|    return tail - head;
-  205|  14.6k|  }
+  201|  15.0k|  METL_NODISCARD size_type readable_size() const noexcept {
+  202|  15.0k|    const size_type tail = tail_.load(std::memory_order_acquire);
+  203|  15.0k|    const size_type head = head_.load(std::memory_order_relaxed);
+  204|  15.0k|    return tail - head;
+  205|  15.0k|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE13writable_sizeEv:
-  112|  4.89k|  METL_NODISCARD size_type writable_size() const noexcept {
-  113|  4.89k|    const size_type tail = tail_.load(std::memory_order_relaxed);
-  114|  4.89k|    const size_type head = head_.load(std::memory_order_acquire);
-  115|  4.89k|    return Capacity - (tail - head);
-  116|  4.89k|  }
+  112|  4.97k|  METL_NODISCARD size_type writable_size() const noexcept {
+  113|  4.97k|    const size_type tail = tail_.load(std::memory_order_relaxed);
+  114|  4.97k|    const size_type head = head_.load(std::memory_order_acquire);
+  115|  4.97k|    return Capacity - (tail - head);
+  116|  4.97k|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE13readable_spanEv:
-  211|  4.73k|  METL_NODISCARD span<const std::byte> readable_span() const noexcept {
-  212|  4.73k|    const size_type head = head_.load(std::memory_order_relaxed);
-  213|  4.73k|    return span<const std::byte>(storage_ + (head & (Capacity - 1)), readable_run());
-  214|  4.73k|  }
+  211|  4.80k|  METL_NODISCARD span<const std::byte> readable_span() const noexcept {
+  212|  4.80k|    const size_type head = head_.load(std::memory_order_relaxed);
+  213|  4.80k|    return span<const std::byte>(storage_ + (head & (Capacity - 1)), readable_run());
+  214|  4.80k|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE12readable_runEv:
-  293|  4.73k|  size_type readable_run() const noexcept {
-  294|  4.73k|    const size_type tail = tail_.load(std::memory_order_acquire);
-  295|  4.73k|    const size_type head = head_.load(std::memory_order_relaxed);
-  296|  4.73k|    const size_type available = tail - head;
-  297|  4.73k|    const size_type to_end = Capacity - (head & (Capacity - 1));
-  298|  4.73k|    return available < to_end ? available : to_end;
+  293|  4.80k|  size_type readable_run() const noexcept {
+  294|  4.80k|    const size_type tail = tail_.load(std::memory_order_acquire);
+  295|  4.80k|    const size_type head = head_.load(std::memory_order_relaxed);
+  296|  4.80k|    const size_type available = tail - head;
+  297|  4.80k|    const size_type to_end = Capacity - (head & (Capacity - 1));
+  298|  4.80k|    return available < to_end ? available : to_end;
   ------------------
-  |  Branch (298:12): [True: 3.29k, False: 1.43k]
+  |  Branch (298:12): [True: 3.30k, False: 1.50k]
   ------------------
-  299|  4.73k|  }
+  299|  4.80k|  }
 _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE13writable_spanEv:
-  130|    720|  METL_NODISCARD span<std::byte> writable_span() noexcept {
-  131|    720|    const size_type tail = tail_.load(std::memory_order_relaxed);
-  132|    720|    return span<std::byte>(storage_ + (tail & (Capacity - 1)), writable_run());
-  133|    720|  }
+  130|    722|  METL_NODISCARD span<std::byte> writable_span() noexcept {
+  131|    722|    const size_type tail = tail_.load(std::memory_order_relaxed);
+  132|    722|    return span<std::byte>(storage_ + (tail & (Capacity - 1)), writable_run());
+  133|    722|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE12writable_runEv:
   284|  1.44k|  size_type writable_run() const noexcept {
   285|  1.44k|    const size_type tail = tail_.load(std::memory_order_relaxed);
@@ -438,21 +438,21 @@ _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE12writable_runEv:
   288|  1.44k|    const size_type to_end = Capacity - (tail & (Capacity - 1));
   289|  1.44k|    return free_total < to_end ? free_total : to_end;
   ------------------
-  |  Branch (289:12): [True: 404, False: 1.03k]
+  |  Branch (289:12): [True: 406, False: 1.03k]
   ------------------
   290|  1.44k|  }
 _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE12commit_writeEm:
-  156|    720|  void commit_write(size_type count) noexcept {
+  156|    722|  void commit_write(size_type count) noexcept {
   157|       |    // Never stripped: a bad count publishes bytes that were never written, and
   158|       |    // every later span calculation is built on this index, so this must hold even
   159|       |    // at METL_HARDENING_NONE.
-  160|    720|    METL_HARDEN(count <= writable_run());
+  160|    722|    METL_HARDEN(count <= writable_run());
   ------------------
-  |  |  158|    720|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  158|    722|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|    720|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|    722|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 720]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 722]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  159|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -463,32 +463,32 @@ _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE12commit_writeEm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  160|    720|                               : static_cast<void>(0))
+  |  |  160|    722|                               : static_cast<void>(0))
   ------------------
-  161|    720|    const size_type tail = tail_.load(std::memory_order_relaxed);
+  161|    722|    const size_type tail = tail_.load(std::memory_order_relaxed);
   162|       |    // Release: everything the producer wrote into the span happens-before the
   163|       |    // consumer's acquire load of this index.
-  164|    720|    tail_.store(tail + count, std::memory_order_release);
-  165|    720|  }
+  164|    722|    tail_.store(tail + count, std::memory_order_release);
+  165|    722|  }
 _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE9try_writeENS1_4spanIKSt4byteLm18446744073709551615EEE:
-  171|    799|  METL_NODISCARD bool try_write(span<const std::byte> source) noexcept {
-  172|    799|    const size_type tail = tail_.load(std::memory_order_relaxed);
-  173|    799|    const size_type head = head_.load(std::memory_order_acquire);
-  174|    799|    if (source.size() > Capacity - (tail - head)) {
+  171|    863|  METL_NODISCARD bool try_write(span<const std::byte> source) noexcept {
+  172|    863|    const size_type tail = tail_.load(std::memory_order_relaxed);
+  173|    863|    const size_type head = head_.load(std::memory_order_acquire);
+  174|    863|    if (source.size() > Capacity - (tail - head)) {
   ------------------
-  |  Branch (174:9): [True: 284, False: 515]
+  |  Branch (174:9): [True: 344, False: 519]
   ------------------
-  175|    284|      return false;
-  176|    284|    }
-  177|  2.62k|    for (size_type i = 0; i < source.size(); ++i) {
+  175|    344|      return false;
+  176|    344|    }
+  177|  2.88k|    for (size_type i = 0; i < source.size(); ++i) {
   ------------------
-  |  Branch (177:27): [True: 2.10k, False: 515]
+  |  Branch (177:27): [True: 2.36k, False: 519]
   ------------------
-  178|  2.10k|      storage_[(tail + i) & (Capacity - 1)] = source[i];
-  179|  2.10k|    }
-  180|    515|    tail_.store(tail + source.size(), std::memory_order_release);
-  181|    515|    return true;
-  182|    799|  }
+  178|  2.36k|      storage_[(tail + i) & (Capacity - 1)] = source[i];
+  179|  2.36k|    }
+  180|    519|    tail_.store(tail + source.size(), std::memory_order_release);
+  181|    519|    return true;
+  182|    863|  }
 _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE7consumeEm:
   225|  1.16k|  void consume(size_type count) noexcept {
   226|  1.16k|    const size_type tail = tail_.load(std::memory_order_acquire);
@@ -535,13 +535,13 @@ _ZN4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE4readENS1_4spanISt4byteL
   245|    556|    return count;
   246|    556|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE5emptyEv:
-  262|  1.14k|  METL_NODISCARD bool empty() const noexcept { return size_approx() == 0; }
+  262|  1.15k|  METL_NODISCARD bool empty() const noexcept { return size_approx() == 0; }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE11size_approxEv:
-  253|  1.88k|  METL_NODISCARD size_type size_approx() const noexcept {
-  254|  1.88k|    const size_type head = head_.load(std::memory_order_relaxed);
-  255|  1.88k|    const size_type tail = tail_.load(std::memory_order_relaxed);
-  256|  1.88k|    return detail::clamped_index_distance(head, tail, Capacity);
-  257|  1.88k|  }
+  253|  1.89k|  METL_NODISCARD size_type size_approx() const noexcept {
+  254|  1.89k|    const size_type head = head_.load(std::memory_order_relaxed);
+  255|  1.89k|    const size_type tail = tail_.load(std::memory_order_relaxed);
+  256|  1.89k|    return detail::clamped_index_distance(head, tail, Capacity);
+  257|  1.89k|  }
 _ZNK4metl2v215h1_noexc0_tabi014spsc_byte_ringILm64ELm64EE4fullEv:
-  266|    738|  METL_NODISCARD bool full() const noexcept { return size_approx() == Capacity; }
+  266|    743|  METL_NODISCARD bool full() const noexcept { return size_approx() == Capacity; }
 

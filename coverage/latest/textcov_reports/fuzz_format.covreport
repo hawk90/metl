@@ -1,35 +1,35 @@
 LLVMFuzzerTestOneInput:
-  186|    206|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  187|    206|  metl_fuzz::byte_reader in(data, size);
+  186|    208|extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  187|    208|  metl_fuzz::byte_reader in(data, size);
   188|       |
-  189|  4.50k|  while (in.remaining() >= 10) {
+  189|  4.57k|  while (in.remaining() >= 10) {
   ------------------
-  |  Branch (189:10): [True: 4.30k, False: 206]
+  |  Branch (189:10): [True: 4.36k, False: 208]
   ------------------
   190|       |    // Biased SMALL on purpose: 0..23 covers every boundary a 64-bit value can
   191|       |    // hit, and the interesting cases are all at the bottom of that range. A
   192|       |    // uniform size over a wide range would spend the whole budget on buffers
   193|       |    // that trivially fit.
-  194|  4.30k|    const std::size_t width = in.byte() % 24u;
-  195|  4.30k|    scratch buffer(width);
+  194|  4.36k|    const std::size_t width = in.byte() % 24u;
+  195|  4.36k|    scratch buffer(width);
   196|       |
-  197|  4.30k|    const auto value = in.integer<std::uint64_t>();
-  198|  4.30k|    switch (in.byte() % 3u) {
-  199|  1.45k|      case 0:
+  197|  4.36k|    const auto value = in.integer<std::uint64_t>();
+  198|  4.36k|    switch (in.byte() % 3u) {
+  199|  1.52k|      case 0:
   ------------------
-  |  Branch (199:7): [True: 1.45k, False: 2.84k]
+  |  Branch (199:7): [True: 1.52k, False: 2.84k]
   ------------------
-  200|  1.45k|        check_unsigned(buffer, value);
-  201|  1.45k|        break;
+  200|  1.52k|        check_unsigned(buffer, value);
+  201|  1.52k|        break;
   202|  1.54k|      case 1:
   ------------------
-  |  Branch (202:7): [True: 1.54k, False: 2.76k]
+  |  Branch (202:7): [True: 1.54k, False: 2.82k]
   ------------------
   203|  1.54k|        check_signed(buffer, static_cast<std::int64_t>(value));
   204|  1.54k|        break;
   205|  1.30k|      default: {
   ------------------
-  |  Branch (205:7): [True: 1.30k, False: 2.99k]
+  |  Branch (205:7): [True: 1.30k, False: 3.06k]
   ------------------
   206|       |        // `digits` bounded to something a 64-bit value could plausibly want,
   207|       |        // including 0 ("as many as it needs") and widths too small to hold it.
@@ -41,62 +41,62 @@ LLVMFuzzerTestOneInput:
   210|  1.30k|        check_hex(buffer, value, digits, letters);
   211|  1.30k|        break;
   212|      0|      }
-  213|  4.30k|    }
-  214|  4.30k|  }
+  213|  4.36k|    }
+  214|  4.36k|  }
   215|       |
-  216|    206|  return 0;
-  217|    206|}
+  216|    208|  return 0;
+  217|    208|}
 fuzz_format.cpp:_ZN12_GLOBAL__N_17scratchC2Em:
-   52|  4.30k|  explicit scratch(std::size_t size) : size_(size), data_(size > 0 ? new char[size] : nullptr) { reset(); }
+   52|  4.36k|  explicit scratch(std::size_t size) : size_(size), data_(size > 0 ? new char[size] : nullptr) { reset(); }
   ------------------
-  |  Branch (52:59): [True: 3.17k, False: 1.12k]
+  |  Branch (52:59): [True: 3.24k, False: 1.12k]
   ------------------
 fuzz_format.cpp:_ZN12_GLOBAL__N_17scratch5resetEv:
-   58|  8.60k|  void reset() {
-   59|   117k|    for (std::size_t i = 0; i < size_; ++i) {
+   58|  8.73k|  void reset() {
+   59|   120k|    for (std::size_t i = 0; i < size_; ++i) {
   ------------------
-  |  Branch (59:29): [True: 108k, False: 8.60k]
+  |  Branch (59:29): [True: 111k, False: 8.73k]
   ------------------
-   60|   108k|      data_[i] = static_cast<char>(kCanary);
-   61|   108k|    }
-   62|  8.60k|  }
+   60|   111k|      data_[i] = static_cast<char>(kCanary);
+   61|   111k|    }
+   62|  8.73k|  }
 fuzz_format.cpp:_ZN12_GLOBAL__N_114check_unsignedERNS_7scratchEm:
-   93|  1.45k|void check_unsigned(scratch& buffer, std::uint64_t value) {
-   94|  1.45k|  buffer.reset();
-   95|  1.45k|  const metl::span<char> text = metl::try_format_uint(buffer.span(), value);
+   93|  1.52k|void check_unsigned(scratch& buffer, std::uint64_t value) {
+   94|  1.52k|  buffer.reset();
+   95|  1.52k|  const metl::span<char> text = metl::try_format_uint(buffer.span(), value);
    96|       |
-   97|  1.45k|  if (text.empty()) {
+   97|  1.52k|  if (text.empty()) {
   ------------------
-  |  Branch (97:7): [True: 894, False: 565]
+  |  Branch (97:7): [True: 895, False: 629]
   ------------------
    98|       |    // Property 2: refusal leaves the buffer exactly as it was.
-   99|    894|    if (!buffer.untouched()) {
+   99|    895|    if (!buffer.untouched()) {
   ------------------
-  |  Branch (99:9): [True: 0, False: 894]
+  |  Branch (99:9): [True: 0, False: 895]
   ------------------
   100|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   101|      0|    }
-  102|    894|    return;
-  103|    894|  }
+  102|    895|    return;
+  103|    895|  }
   104|       |
   105|       |  // Property 1/3: wrote inside the span, and only as far as it claimed.
-  106|    565|  if (text.size() > buffer.size() || text.data() != buffer.span().data()) {
+  106|    629|  if (text.size() > buffer.size() || text.data() != buffer.span().data()) {
   ------------------
-  |  Branch (106:7): [True: 0, False: 565]
-  |  Branch (106:7): [True: 0, False: 565]
-  |  Branch (106:38): [True: 0, False: 565]
+  |  Branch (106:7): [True: 0, False: 629]
+  |  Branch (106:7): [True: 0, False: 629]
+  |  Branch (106:38): [True: 0, False: 629]
   ------------------
   107|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   108|      0|  }
-  109|    565|  if (!buffer.clean_after(text.size())) {
+  109|    629|  if (!buffer.clean_after(text.size())) {
   ------------------
-  |  Branch (109:7): [True: 0, False: 565]
+  |  Branch (109:7): [True: 0, False: 629]
   ------------------
   110|      0|    METL_FUZZ_TRAP();
   ------------------
@@ -105,12 +105,12 @@ fuzz_format.cpp:_ZN12_GLOBAL__N_114check_unsignedERNS_7scratchEm:
   111|      0|  }
   112|       |
   113|       |  // Property 3: round trips.
-  114|    565|  const auto read = metl::try_parse_uint<std::uint64_t>(metl::span<const char>(text.data(), text.size()));
-  115|    565|  if (!read || read->value != value || !read->tail.empty()) {
+  114|    629|  const auto read = metl::try_parse_uint<std::uint64_t>(metl::span<const char>(text.data(), text.size()));
+  115|    629|  if (!read || read->value != value || !read->tail.empty()) {
   ------------------
-  |  Branch (115:7): [True: 0, False: 565]
-  |  Branch (115:16): [True: 0, False: 565]
-  |  Branch (115:40): [True: 0, False: 565]
+  |  Branch (115:7): [True: 0, False: 629]
+  |  Branch (115:16): [True: 0, False: 629]
+  |  Branch (115:40): [True: 0, False: 629]
   ------------------
   116|      0|    METL_FUZZ_TRAP();
   ------------------
@@ -119,21 +119,21 @@ fuzz_format.cpp:_ZN12_GLOBAL__N_114check_unsignedERNS_7scratchEm:
   117|      0|  }
   118|       |
   119|       |  // Property 4: the asserting form agrees, now that fitting is proven.
-  120|    565|  char mirror[24];
-  121|    565|  const metl::span<char> again = metl::format_uint(metl::span<char>(mirror, sizeof mirror), value);
-  122|    565|  if (again.size() != text.size() || std::memcmp(again.data(), text.data(), text.size()) != 0) {
+  120|    629|  char mirror[24];
+  121|    629|  const metl::span<char> again = metl::format_uint(metl::span<char>(mirror, sizeof mirror), value);
+  122|    629|  if (again.size() != text.size() || std::memcmp(again.data(), text.data(), text.size()) != 0) {
   ------------------
-  |  Branch (122:7): [True: 0, False: 565]
-  |  Branch (122:38): [True: 0, False: 565]
+  |  Branch (122:7): [True: 0, False: 629]
+  |  Branch (122:38): [True: 0, False: 629]
   ------------------
   123|      0|    METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   124|      0|  }
-  125|    565|}
+  125|    629|}
 fuzz_format.cpp:_ZN12_GLOBAL__N_17scratch4spanEv:
-   64|  6.35k|  metl::span<char> span() { return metl::span<char>(data_, size_); }
+   64|  6.48k|  metl::span<char> span() { return metl::span<char>(data_, size_); }
 fuzz_format.cpp:_ZNK12_GLOBAL__N_17scratch9untouchedEv:
    67|  2.25k|  bool untouched() const {
    68|  16.9k|    for (std::size_t i = 0; i < size_; ++i) {
@@ -150,22 +150,22 @@ fuzz_format.cpp:_ZNK12_GLOBAL__N_17scratch9untouchedEv:
    73|  2.25k|    return true;
    74|  2.25k|  }
 fuzz_format.cpp:_ZNK12_GLOBAL__N_17scratch4sizeEv:
-   86|  2.04k|  std::size_t size() const { return size_; }
+   86|  2.11k|  std::size_t size() const { return size_; }
 fuzz_format.cpp:_ZNK12_GLOBAL__N_17scratch11clean_afterEm:
-   77|  2.04k|  bool clean_after(std::size_t written) const {
-   78|  6.57k|    for (std::size_t i = written; i < size_; ++i) {
+   77|  2.11k|  bool clean_after(std::size_t written) const {
+   78|  6.76k|    for (std::size_t i = written; i < size_; ++i) {
   ------------------
-  |  Branch (78:35): [True: 4.52k, False: 2.04k]
+  |  Branch (78:35): [True: 4.64k, False: 2.11k]
   ------------------
-   79|  4.52k|      if (static_cast<std::uint8_t>(data_[i]) != kCanary) {
+   79|  4.64k|      if (static_cast<std::uint8_t>(data_[i]) != kCanary) {
   ------------------
-  |  Branch (79:11): [True: 0, False: 4.52k]
+  |  Branch (79:11): [True: 0, False: 4.64k]
   ------------------
    80|      0|        return false;
    81|      0|      }
-   82|  4.52k|    }
-   83|  2.04k|    return true;
-   84|  2.04k|  }
+   82|  4.64k|    }
+   83|  2.11k|    return true;
+   84|  2.11k|  }
 fuzz_format.cpp:_ZN12_GLOBAL__N_112check_signedERNS_7scratchEl:
   127|  1.54k|void check_signed(scratch& buffer, std::int64_t value) {
   128|  1.54k|  buffer.reset();
@@ -173,19 +173,19 @@ fuzz_format.cpp:_ZN12_GLOBAL__N_112check_signedERNS_7scratchEl:
   130|       |
   131|  1.54k|  if (text.empty()) {
   ------------------
-  |  Branch (131:7): [True: 578, False: 962]
+  |  Branch (131:7): [True: 579, False: 962]
   ------------------
-  132|    578|    if (!buffer.untouched()) {
+  132|    579|    if (!buffer.untouched()) {
   ------------------
-  |  Branch (132:9): [True: 0, False: 578]
+  |  Branch (132:9): [True: 0, False: 579]
   ------------------
   133|      0|      METL_FUZZ_TRAP();
   ------------------
   |  |   30|      0|#define METL_FUZZ_TRAP() __builtin_trap()
   ------------------
   134|      0|    }
-  135|    578|    return;
-  136|    578|  }
+  135|    579|    return;
+  136|    579|  }
   137|    962|  if (text.size() > buffer.size() || text.data() != buffer.span().data()) {
   ------------------
   |  Branch (137:7): [True: 0, False: 962]
@@ -300,40 +300,40 @@ fuzz_format.cpp:_ZN12_GLOBAL__N_19check_hexERNS_7scratchEmmN4metl2v215h1_noexc0_
   181|      0|  }
   182|    522|}
 fuzz_format.cpp:_ZN12_GLOBAL__N_17scratchD2Ev:
-   53|  4.30k|  ~scratch() { delete[] data_; }
+   53|  4.36k|  ~scratch() { delete[] data_; }
 
 _ZN9metl_fuzz11byte_readerC2EPKhm:
-   42|    206|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
+   42|    208|  byte_reader(const std::uint8_t* data, std::size_t size) noexcept : data_(data), size_(size), pos_(0) {}
 _ZNK9metl_fuzz11byte_reader9remainingEv:
-   44|  4.50k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
+   44|  4.57k|  std::size_t remaining() const noexcept { return pos_ < size_ ? size_ - pos_ : 0; }
   ------------------
-  |  Branch (44:51): [True: 4.31k, False: 193]
+  |  Branch (44:51): [True: 4.38k, False: 194]
   ------------------
 _ZN9metl_fuzz11byte_reader4byteEv:
-   48|  45.6k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
+   48|  46.2k|  std::uint8_t byte() noexcept { return pos_ < size_ ? data_[pos_++] : std::uint8_t{0}; }
   ------------------
-  |  Branch (48:41): [True: 45.5k, False: 108]
+  |  Branch (48:41): [True: 46.1k, False: 108]
   ------------------
 _ZN9metl_fuzz11byte_reader7integerImEET_v:
-   52|  4.30k|  UInt integer() noexcept {
-   53|  4.30k|    UInt value = 0;
-   54|  38.7k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
+   52|  4.36k|  UInt integer() noexcept {
+   53|  4.36k|    UInt value = 0;
+   54|  39.3k|    for (std::size_t i = 0; i < sizeof(UInt); ++i) {
   ------------------
-  |  Branch (54:29): [True: 34.4k, False: 4.30k]
+  |  Branch (54:29): [True: 34.9k, False: 4.36k]
   ------------------
-   55|  34.4k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
-   56|  34.4k|    }
-   57|  4.30k|    return value;
-   58|  4.30k|  }
+   55|  34.9k|      value = static_cast<UInt>(value | (static_cast<UInt>(byte()) << (8u * i)));
+   56|  34.9k|    }
+   57|  4.36k|    return value;
+   58|  4.36k|  }
 
 _ZN4metl2v215h1_noexc0_tabi06detail9addressofIKNS1_6parsedImEEEEPT_RS7_:
-   20|  2.17k|constexpr T* addressof(T& object) noexcept {
-   21|  2.17k|#if METL_HAS_BUILTIN(__builtin_addressof) || defined(__GNUC__) || defined(_MSC_VER)
-   22|  2.17k|  return __builtin_addressof(object);
+   20|  2.30k|constexpr T* addressof(T& object) noexcept {
+   21|  2.30k|#if METL_HAS_BUILTIN(__builtin_addressof) || defined(__GNUC__) || defined(_MSC_VER)
+   22|  2.30k|  return __builtin_addressof(object);
    23|       |#else
    24|       |  return reinterpret_cast<T*>(&const_cast<char&>(reinterpret_cast<const volatile char&>(object)));
    25|       |#endif
-   26|  2.17k|}
+   26|  2.30k|}
 _ZN4metl2v215h1_noexc0_tabi06detail9addressofIKNS1_6parsedIlEEEEPT_RS7_:
    20|  1.92k|constexpr T* addressof(T& object) noexcept {
    21|  1.92k|#if METL_HAS_BUILTIN(__builtin_addressof) || defined(__GNUC__) || defined(_MSC_VER)
@@ -344,26 +344,26 @@ _ZN4metl2v215h1_noexc0_tabi06detail9addressofIKNS1_6parsedIlEEEEPT_RS7_:
    26|  1.92k|}
 
 _ZN4metl2v215h1_noexc0_tabi08expectedINS1_6parsedImEENS1_11parse_errorEEC2IS4_TnNSt3__19enable_ifIXaa15converts_from_vIT_Esr3stdE16is_convertible_vISA_S4_EEiE4typeELi0EEEOSA_:
- 1020|  1.08k|  constexpr expected(U&& value) : members(detail::expected_state::value, in_place, std::forward<U>(value)) {}
+ 1020|  1.15k|  constexpr expected(U&& value) : members(detail::expected_state::value, in_place, std::forward<U>(value)) {}
 _ZN4metl2v215h1_noexc0_tabi06detail13expected_coreINS1_6parsedImEENS1_11parse_errorEEC2INS1_10in_place_tEJS5_EEENS2_14expected_stateET_DpOT0_:
-  305|  1.08k|      : storage_(tag, std::forward<Args>(args)...), state_(state) {}
+  305|  1.15k|      : storage_(tag, std::forward<Args>(args)...), state_(state) {}
 _ZN4metl2v215h1_noexc0_tabi06detail14expected_unionINS1_6parsedImEENS1_11parse_errorELb1EEC2IJS5_EEENS1_10in_place_tEDpOT_:
-  246|  1.08k|  constexpr explicit expected_union(in_place_t, Args&&... args) : value(std::forward<Args>(args)...) {}
+  246|  1.15k|  constexpr explicit expected_union(in_place_t, Args&&... args) : value(std::forward<Args>(args)...) {}
 _ZNK4metl2v215h1_noexc0_tabi08expectedINS1_6parsedImEENS1_11parse_errorEEcvbEv:
- 1122|  1.08k|  METL_NODISCARD constexpr explicit operator bool() const noexcept { return holds_value(); }
+ 1122|  1.15k|  METL_NODISCARD constexpr explicit operator bool() const noexcept { return holds_value(); }
 _ZNK4metl2v215h1_noexc0_tabi06detail13expected_coreINS1_6parsedImEENS1_11parse_errorEE11holds_valueEv:
-  385|  3.26k|  METL_NODISCARD constexpr bool holds_value() const noexcept {
-  386|  3.26k|    return state_ == detail::expected_state::value;
-  387|  3.26k|  }
+  385|  3.45k|  METL_NODISCARD constexpr bool holds_value() const noexcept {
+  386|  3.45k|    return state_ == detail::expected_state::value;
+  387|  3.45k|  }
 _ZNK4metl2v215h1_noexc0_tabi08expectedINS1_6parsedImEENS1_11parse_errorEEptEv:
- 1129|  2.17k|  METL_NODISCARD METL_DETAIL_CONSTEXPR20 const T* operator->() const noexcept {
- 1130|  2.17k|    METL_ASSERT(holds_value());
+ 1129|  2.30k|  METL_NODISCARD METL_DETAIL_CONSTEXPR20 const T* operator->() const noexcept {
+ 1130|  2.30k|    METL_ASSERT(holds_value());
   ------------------
-  |  |  125|  2.17k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  125|  2.30k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  2.17k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  2.30k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.17k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.30k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  126|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -374,14 +374,14 @@ _ZNK4metl2v215h1_noexc0_tabi08expectedINS1_6parsedImEENS1_11parse_errorEEptEv:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  127|  2.17k|                               : static_cast<void>(0))
+  |  |  127|  2.30k|                               : static_cast<void>(0))
   ------------------
- 1131|  2.17k|    return value_ptr();
- 1132|  2.17k|  }
+ 1131|  2.30k|    return value_ptr();
+ 1132|  2.30k|  }
 _ZNK4metl2v215h1_noexc0_tabi06detail13expected_coreINS1_6parsedImEENS1_11parse_errorEE9value_ptrEv:
-  370|  2.17k|  METL_DETAIL_CONSTEXPR20 const T* value_ptr() const noexcept {
-  371|  2.17k|    return std::launder(detail::addressof(storage_.value));
-  372|  2.17k|  }
+  370|  2.30k|  METL_DETAIL_CONSTEXPR20 const T* value_ptr() const noexcept {
+  371|  2.30k|    return std::launder(detail::addressof(storage_.value));
+  372|  2.30k|  }
 _ZN4metl2v215h1_noexc0_tabi08expectedINS1_6parsedIlEENS1_11parse_errorEEC2IS4_TnNSt3__19enable_ifIXaa15converts_from_vIT_Esr3stdE16is_convertible_vISA_S4_EEiE4typeELi0EEEOSA_:
  1020|    962|  constexpr expected(U&& value) : members(detail::expected_state::value, in_place, std::forward<U>(value)) {}
 _ZN4metl2v215h1_noexc0_tabi06detail13expected_coreINS1_6parsedIlEENS1_11parse_errorEEC2INS1_10in_place_tEJS5_EEENS2_14expected_stateET_DpOT0_:
@@ -423,61 +423,61 @@ _ZNK4metl2v215h1_noexc0_tabi06detail13expected_coreINS1_6parsedIlEENS1_11parse_e
   372|  1.92k|  }
 
 _ZN4metl2v215h1_noexc0_tabi015try_format_uintImEENS1_4spanIcLm18446744073709551615EEES4_T_:
-  136|  2.02k|METL_NODISCARD constexpr span<char> try_format_uint(span<char> out, T value) noexcept {
-  137|  2.02k|  static_assert(detail::is_plain_integer_v<T>,
-  138|  2.02k|                "try_format_uint takes an integer: bool and the character types are excluded "
-  139|  2.02k|                "because printing them as numbers is almost never what was meant");
-  140|  2.02k|  static_assert(std::is_unsigned_v<T>,
-  141|  2.02k|                "try_format_uint takes an UNSIGNED value; a negative signed value would convert "
-  142|  2.02k|                "to a huge positive one and print as such. Use try_format_int instead");
-  143|  2.02k|  static_assert(sizeof(T) <= sizeof(unsigned long long),
-  144|  2.02k|                "try_format_uint takes at most a 64-bit integer: the value is formatted through "
-  145|  2.02k|                "unsigned long long, and a wider one (__int128) would be truncated silently");
-  146|  2.02k|  const auto magnitude = static_cast<unsigned long long>(value);
-  147|  2.02k|  const std::size_t count = detail::decimal_digits(magnitude);
-  148|  2.02k|  if (count > out.size()) {
+  136|  2.15k|METL_NODISCARD constexpr span<char> try_format_uint(span<char> out, T value) noexcept {
+  137|  2.15k|  static_assert(detail::is_plain_integer_v<T>,
+  138|  2.15k|                "try_format_uint takes an integer: bool and the character types are excluded "
+  139|  2.15k|                "because printing them as numbers is almost never what was meant");
+  140|  2.15k|  static_assert(std::is_unsigned_v<T>,
+  141|  2.15k|                "try_format_uint takes an UNSIGNED value; a negative signed value would convert "
+  142|  2.15k|                "to a huge positive one and print as such. Use try_format_int instead");
+  143|  2.15k|  static_assert(sizeof(T) <= sizeof(unsigned long long),
+  144|  2.15k|                "try_format_uint takes at most a 64-bit integer: the value is formatted through "
+  145|  2.15k|                "unsigned long long, and a wider one (__int128) would be truncated silently");
+  146|  2.15k|  const auto magnitude = static_cast<unsigned long long>(value);
+  147|  2.15k|  const std::size_t count = detail::decimal_digits(magnitude);
+  148|  2.15k|  if (count > out.size()) {
   ------------------
-  |  Branch (148:7): [True: 894, False: 1.13k]
+  |  Branch (148:7): [True: 895, False: 1.25k]
   ------------------
-  149|    894|    return out.first(std::size_t{0});
-  150|    894|  }
-  151|  1.13k|  detail::write_decimal(out, count, magnitude);
-  152|  1.13k|  return out.first(count);
-  153|  2.02k|}
+  149|    895|    return out.first(std::size_t{0});
+  150|    895|  }
+  151|  1.25k|  detail::write_decimal(out, count, magnitude);
+  152|  1.25k|  return out.first(count);
+  153|  2.15k|}
 _ZN4metl2v215h1_noexc0_tabi06detail14decimal_digitsEy:
-   65|  4.52k|constexpr std::size_t decimal_digits(unsigned long long magnitude) noexcept {
-   66|  4.52k|  std::size_t digits = 1;
-   67|  70.9k|  while (magnitude >= 10ULL) {
+   65|  4.65k|constexpr std::size_t decimal_digits(unsigned long long magnitude) noexcept {
+   66|  4.65k|  std::size_t digits = 1;
+   67|  73.4k|  while (magnitude >= 10ULL) {
   ------------------
-  |  Branch (67:10): [True: 66.4k, False: 4.52k]
+  |  Branch (67:10): [True: 68.7k, False: 4.65k]
   ------------------
-   68|  66.4k|    magnitude /= 10ULL;
-   69|  66.4k|    ++digits;
-   70|  66.4k|  }
-   71|  4.52k|  return digits;
-   72|  4.52k|}
+   68|  68.7k|    magnitude /= 10ULL;
+   69|  68.7k|    ++digits;
+   70|  68.7k|  }
+   71|  4.65k|  return digits;
+   72|  4.65k|}
 _ZN4metl2v215h1_noexc0_tabi06detail13write_decimalENS1_4spanIcLm18446744073709551615EEEmy:
-   85|  3.05k|constexpr void write_decimal(span<char> out, std::size_t count, unsigned long long magnitude) noexcept {
-   86|  3.05k|  std::size_t index = count;
-   87|  55.7k|  while (index > 0) {
+   85|  3.18k|constexpr void write_decimal(span<char> out, std::size_t count, unsigned long long magnitude) noexcept {
+   86|  3.18k|  std::size_t index = count;
+   87|  58.3k|  while (index > 0) {
   ------------------
-  |  Branch (87:10): [True: 52.6k, False: 3.05k]
+  |  Branch (87:10): [True: 55.1k, False: 3.18k]
   ------------------
-   88|  52.6k|    --index;
-   89|  52.6k|    out[index] = static_cast<char>('0' + static_cast<char>(magnitude % 10ULL));
-   90|  52.6k|    magnitude /= 10ULL;
-   91|  52.6k|  }
-   92|  3.05k|}
+   88|  55.1k|    --index;
+   89|  55.1k|    out[index] = static_cast<char>('0' + static_cast<char>(magnitude % 10ULL));
+   90|  55.1k|    magnitude /= 10ULL;
+   91|  55.1k|  }
+   92|  3.18k|}
 _ZN4metl2v215h1_noexc0_tabi011format_uintImEENS1_4spanIcLm18446744073709551615EEES4_T_:
-  164|    565|METL_NODISCARD constexpr span<char> format_uint(span<char> out, T value) noexcept {
-  165|    565|  const span<char> text = try_format_uint(out, value);
-  166|    565|  METL_ASSERT(!text.empty());
+  164|    629|METL_NODISCARD constexpr span<char> format_uint(span<char> out, T value) noexcept {
+  165|    629|  const span<char> text = try_format_uint(out, value);
+  166|    629|  METL_ASSERT(!text.empty());
   ------------------
-  |  |  125|    565|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  125|    629|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|    565|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|    629|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 565]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 629]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  126|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -488,10 +488,10 @@ _ZN4metl2v215h1_noexc0_tabi011format_uintImEENS1_4spanIcLm18446744073709551615EE
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  127|    565|                               : static_cast<void>(0))
+  |  |  127|    629|                               : static_cast<void>(0))
   ------------------
-  167|    565|  return text;
-  168|    565|}
+  167|    629|  return text;
+  168|    629|}
 _ZN4metl2v215h1_noexc0_tabi014try_format_intIlEENS1_4spanIcLm18446744073709551615EEES4_T_:
   181|  2.50k|METL_NODISCARD constexpr span<char> try_format_int(span<char> out, T value) noexcept {
   182|  2.50k|  static_assert(detail::is_plain_integer_v<T>,
@@ -516,10 +516,10 @@ _ZN4metl2v215h1_noexc0_tabi014try_format_intIlEENS1_4spanIcLm1844674407370955161
   ------------------
   199|  2.50k|    if (count > out.size()) {
   ------------------
-  |  Branch (199:9): [True: 578, False: 1.92k]
+  |  Branch (199:9): [True: 579, False: 1.92k]
   ------------------
-  200|    578|      return out.first(std::size_t{0});
-  201|    578|    }
+  200|    579|      return out.first(std::size_t{0});
+  201|    579|    }
   202|  1.92k|    if (widened < 0) {
   ------------------
   |  Branch (202:9): [True: 1.00k, False: 924]
@@ -627,69 +627,69 @@ _ZN4metl2v215h1_noexc0_tabi06detail9write_hexENS1_4spanIcLm18446744073709551615E
   108|    522|}
 
 _ZN4metl2v215h1_noexc0_tabi014try_parse_uintImEENS1_8expectedINS1_6parsedIT_EENS1_11parse_errorEEENS1_4spanIKcLm18446744073709551615EEE:
-  261|    565|METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_uint(span<const char> text) noexcept {
-  262|    565|  static_assert(detail::is_plain_integer_v<T>,
-  263|    565|                "try_parse_uint produces an integer: bool and the character types are excluded "
-  264|    565|                "because reading them as numbers is almost never what was meant");
-  265|    565|  static_assert(std::is_unsigned_v<T>,
-  266|    565|                "try_parse_uint produces an UNSIGNED value and rejects a leading '-'. Use "
-  267|    565|                "try_parse_int for a field that may be negative");
+  261|    629|METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_uint(span<const char> text) noexcept {
+  262|    629|  static_assert(detail::is_plain_integer_v<T>,
+  263|    629|                "try_parse_uint produces an integer: bool and the character types are excluded "
+  264|    629|                "because reading them as numbers is almost never what was meant");
+  265|    629|  static_assert(std::is_unsigned_v<T>,
+  266|    629|                "try_parse_uint produces an UNSIGNED value and rejects a leading '-'. Use "
+  267|    629|                "try_parse_int for a field that may be negative");
   268|       |
-  269|    565|  if (text.empty()) {
+  269|    629|  if (text.empty()) {
   ------------------
-  |  Branch (269:7): [True: 0, False: 565]
+  |  Branch (269:7): [True: 0, False: 629]
   ------------------
   270|      0|    return unexpected<parse_error>(parse_error::empty);
   271|      0|  }
-  272|    565|  const auto run = detail::fold_decimal(text, detail::parse_limits<T>::head, detail::parse_limits<T>::tail);
-  273|    565|  if (run.consumed == 0) {
+  272|    629|  const auto run = detail::fold_decimal(text, detail::parse_limits<T>::head, detail::parse_limits<T>::tail);
+  273|    629|  if (run.consumed == 0) {
   ------------------
-  |  Branch (273:7): [True: 0, False: 565]
+  |  Branch (273:7): [True: 0, False: 629]
   ------------------
   274|      0|    return unexpected<parse_error>(parse_error::not_a_number);
   275|      0|  }
-  276|    565|  if (run.overflowed) {
+  276|    629|  if (run.overflowed) {
   ------------------
-  |  Branch (276:7): [True: 0, False: 565]
+  |  Branch (276:7): [True: 0, False: 629]
   ------------------
   277|      0|    return unexpected<parse_error>(parse_error::out_of_range);
   278|      0|  }
-  279|    565|  return parsed<T>{static_cast<T>(run.value), text.subspan(run.consumed)};
-  280|    565|}
+  279|    629|  return parsed<T>{static_cast<T>(run.value), text.subspan(run.consumed)};
+  280|    629|}
 _ZN4metl2v215h1_noexc0_tabi06detail12fold_decimalImEENS2_9digit_runIT_EENS1_4spanIKcLm18446744073709551615EEES5_S5_:
-  151|  1.52k|constexpr digit_run<Acc> fold_decimal(span<const char> text, Acc limit_head, Acc limit_tail) noexcept {
-  152|  1.52k|  Acc value = 0;
-  153|  1.52k|  std::size_t index = 0;
-  154|  1.52k|  bool overflowed = false;
+  151|  1.59k|constexpr digit_run<Acc> fold_decimal(span<const char> text, Acc limit_head, Acc limit_tail) noexcept {
+  152|  1.59k|  Acc value = 0;
+  153|  1.59k|  std::size_t index = 0;
+  154|  1.59k|  bool overflowed = false;
   155|       |
-  156|  27.8k|  while (index < text.size() && is_decimal_digit(text[index])) {
+  156|  29.1k|  while (index < text.size() && is_decimal_digit(text[index])) {
   ------------------
-  |  Branch (156:10): [True: 26.3k, False: 1.52k]
-  |  Branch (156:33): [True: 26.3k, False: 0]
+  |  Branch (156:10): [True: 27.5k, False: 1.59k]
+  |  Branch (156:33): [True: 27.5k, False: 0]
   ------------------
-  157|  26.3k|    const auto digit = static_cast<Acc>(text[index] - '0');
-  158|  26.3k|    if (value > limit_head || (value == limit_head && digit > limit_tail)) {
+  157|  27.5k|    const auto digit = static_cast<Acc>(text[index] - '0');
+  158|  27.5k|    if (value > limit_head || (value == limit_head && digit > limit_tail)) {
   ------------------
-  |  Branch (158:9): [True: 0, False: 26.3k]
-  |  Branch (158:32): [True: 275, False: 26.0k]
+  |  Branch (158:9): [True: 0, False: 27.5k]
+  |  Branch (158:32): [True: 275, False: 27.2k]
   |  Branch (158:55): [True: 0, False: 275]
   ------------------
   159|      0|      overflowed = true;
-  160|  26.3k|    } else {
-  161|  26.3k|      value = static_cast<Acc>(value * Acc{10} + digit);
-  162|  26.3k|    }
-  163|  26.3k|    ++index;
-  164|  26.3k|  }
-  165|  1.52k|  return digit_run<Acc>{value, index, overflowed};
-  166|  1.52k|}
+  160|  27.5k|    } else {
+  161|  27.5k|      value = static_cast<Acc>(value * Acc{10} + digit);
+  162|  27.5k|    }
+  163|  27.5k|    ++index;
+  164|  27.5k|  }
+  165|  1.59k|  return digit_run<Acc>{value, index, overflowed};
+  166|  1.59k|}
 _ZN4metl2v215h1_noexc0_tabi06detail16is_decimal_digitEc:
-   93|  26.3k|METL_NODISCARD constexpr bool is_decimal_digit(char character) noexcept {
-   94|  26.3k|  return character >= '0' && character <= '9';
+   93|  27.5k|METL_NODISCARD constexpr bool is_decimal_digit(char character) noexcept {
+   94|  27.5k|  return character >= '0' && character <= '9';
   ------------------
-  |  Branch (94:10): [True: 26.3k, False: 0]
-  |  Branch (94:30): [True: 26.3k, False: 0]
+  |  Branch (94:10): [True: 27.5k, False: 0]
+  |  Branch (94:30): [True: 27.5k, False: 0]
   ------------------
-   95|  26.3k|}
+   95|  27.5k|}
 _ZN4metl2v215h1_noexc0_tabi013try_parse_intIlEENS1_8expectedINS1_6parsedIT_EENS1_11parse_errorEEENS1_4spanIKcLm18446744073709551615EEE:
   356|    962|METL_NODISCARD constexpr expected<parsed<T>, parse_error> try_parse_int(span<const char> text) noexcept {
   357|    962|  static_assert(detail::is_plain_integer_v<T>,
@@ -842,14 +842,14 @@ _ZN4metl2v215h1_noexc0_tabi06detail15hex_digit_valueEc:
   111|  1.06k|}
 
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE5firstEm:
-  395|  5.83k|  METL_NODISCARD constexpr span<element_type, dynamic_extent> first(size_type count) const noexcept {
-  396|  5.83k|    METL_HARDEN(count <= size());
+  395|  5.96k|  METL_NODISCARD constexpr span<element_type, dynamic_extent> first(size_type count) const noexcept {
+  396|  5.96k|    METL_HARDEN(count <= size());
   ------------------
-  |  |  158|  5.83k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  158|  5.96k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  5.83k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  5.96k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 5.83k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 5.96k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  159|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -860,19 +860,19 @@ _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE5firstEm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  160|  5.83k|                               : static_cast<void>(0))
+  |  |  160|  5.96k|                               : static_cast<void>(0))
   ------------------
-  397|  5.83k|    return span<element_type, dynamic_extent>(storage_.data, count);
-  398|  5.83k|  }
+  397|  5.96k|    return span<element_type, dynamic_extent>(storage_.data, count);
+  398|  5.96k|  }
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EEixEm:
-  339|  61.9k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
-  340|  61.9k|    METL_ASSERT(index < size());
+  339|  64.4k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
+  340|  64.4k|    METL_ASSERT(index < size());
   ------------------
-  |  |  125|  61.9k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  125|  64.4k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  61.9k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  64.4k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 61.9k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 64.4k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  126|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -883,27 +883,27 @@ _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EEixEm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  127|  61.9k|                               : static_cast<void>(0))
+  |  |  127|  64.4k|                               : static_cast<void>(0))
   ------------------
-  341|  61.9k|    return storage_.data[index];
-  342|  61.9k|  }
+  341|  64.4k|    return storage_.data[index];
+  342|  64.4k|  }
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE5emptyEv:
-  353|  5.83k|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
+  353|  5.96k|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE4sizeEv:
-  347|  87.6k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
+  347|  90.7k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE4dataEv:
-  345|  9.20k|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
+  345|  9.52k|  METL_NODISCARD constexpr pointer data() const noexcept { return storage_.data; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EE4sizeEv:
-  347|   114k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
+  347|   118k|  METL_NODISCARD constexpr size_type size() const noexcept { return storage_.size; }
 _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EEixEm:
-  339|  70.2k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
-  340|  70.2k|    METL_ASSERT(index < size());
+  339|  72.7k|  METL_NODISCARD constexpr reference operator[](size_type index) const noexcept {
+  340|  72.7k|    METL_ASSERT(index < size());
   ------------------
-  |  |  125|  70.2k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  125|  72.7k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  70.2k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  72.7k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 70.2k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 72.7k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  126|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -914,42 +914,19 @@ _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EEixEm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  127|  70.2k|                               : static_cast<void>(0))
+  |  |  127|  72.7k|                               : static_cast<void>(0))
   ------------------
-  341|  70.2k|    return storage_.data[index];
-  342|  70.2k|  }
+  341|  72.7k|    return storage_.data[index];
+  342|  72.7k|  }
 _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EE7subspanEmm:
-  410|  2.54k|      size_type offset, size_type count = dynamic_extent) const noexcept {
-  411|  2.54k|    METL_HARDEN(offset <= size());
+  410|  2.61k|      size_type offset, size_type count = dynamic_extent) const noexcept {
+  411|  2.61k|    METL_HARDEN(offset <= size());
   ------------------
-  |  |  158|  2.54k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  158|  2.61k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
   |  |  ------------------
-  |  |  |  |   23|  2.54k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |   23|  2.61k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
   |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.54k]
-  |  |  |  |  ------------------
-  |  |  ------------------
-  |  |  159|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
-  |  |  ------------------
-  |  |  |  |  107|      0|#define METL_DETAIL_CHECK_EXPRESSION(expr) #expr
-  |  |  ------------------
-  |  |                                                    METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
-  |  |  ------------------
-  |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
-  |  |  ------------------
-  |  |  160|  2.54k|                               : static_cast<void>(0))
-  ------------------
-  412|  2.54k|    const size_type actual_count = (count == dynamic_extent) ? (size() - offset) : count;
-  ------------------
-  |  Branch (412:36): [True: 2.54k, False: 0]
-  ------------------
-  413|  2.54k|    METL_HARDEN(actual_count <= (size() - offset));
-  ------------------
-  |  |  158|  2.54k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
-  |  |  ------------------
-  |  |  |  |   23|  2.54k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
-  |  |  |  |  ------------------
-  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.54k]
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.61k]
   |  |  |  |  ------------------
   |  |  ------------------
   |  |  159|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
@@ -960,20 +937,43 @@ _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EE7subspanEmm:
   |  |  ------------------
   |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
   |  |  ------------------
-  |  |  160|  2.54k|                               : static_cast<void>(0))
+  |  |  160|  2.61k|                               : static_cast<void>(0))
   ------------------
-  414|  2.54k|    return span<element_type, dynamic_extent>(storage_.data + offset, actual_count);
-  415|  2.54k|  }
+  412|  2.61k|    const size_type actual_count = (count == dynamic_extent) ? (size() - offset) : count;
+  ------------------
+  |  Branch (412:36): [True: 2.61k, False: 0]
+  ------------------
+  413|  2.61k|    METL_HARDEN(actual_count <= (size() - offset));
+  ------------------
+  |  |  158|  2.61k|  (METL_PREDICT_FALSE(!(expr)) ? ::metl::detail::assertion_failed(                                         \
+  |  |  ------------------
+  |  |  |  |   23|  2.61k|#define METL_PREDICT_FALSE(expr) (__builtin_expect(static_cast<bool>(expr), false))
+  |  |  |  |  ------------------
+  |  |  |  |  |  Branch (23:34): [True: 0, False: 2.61k]
+  |  |  |  |  ------------------
+  |  |  ------------------
+  |  |  159|      0|                                     METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
+  |  |  ------------------
+  |  |  |  |  107|      0|#define METL_DETAIL_CHECK_EXPRESSION(expr) #expr
+  |  |  ------------------
+  |  |                                                    METL_DETAIL_CHECK_EXPRESSION(expr), METL_DETAIL_CHECK_FILE, __LINE__) \
+  |  |  ------------------
+  |  |  |  |  108|       |#define METL_DETAIL_CHECK_FILE __FILE__
+  |  |  ------------------
+  |  |  160|  2.61k|                               : static_cast<void>(0))
+  ------------------
+  414|  2.61k|    return span<element_type, dynamic_extent>(storage_.data + offset, actual_count);
+  415|  2.61k|  }
 _ZN4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EEC2ILm18446744073709551615ETnNSt3__19enable_ifIXeqT_L_ZNS1_14dynamic_extentEEEiE4typeELi0EEEPS3_m:
-  154|  4.59k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
+  154|  4.72k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
 _ZN4metl2v215h1_noexc0_tabi06detail12span_storageIKcLm18446744073709551615EEC2EPS4_m:
-  108|  4.59k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
+  108|  4.72k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 _ZNK4metl2v215h1_noexc0_tabi04spanIKcLm18446744073709551615EE5emptyEv:
-  353|  4.09k|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
+  353|  4.22k|  METL_NODISCARD constexpr bool empty() const noexcept { return storage_.size == 0; }
 _ZN4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EEC2ILm18446744073709551615ETnNSt3__19enable_ifIXeqT_L_ZNS1_14dynamic_extentEEEiE4typeELi0EEEPcm:
-  154|  14.7k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
+  154|  15.0k|  constexpr span(pointer ptr, size_type count) noexcept : storage_(ptr, count) {}
 _ZN4metl2v215h1_noexc0_tabi06detail12span_storageIcLm18446744073709551615EEC2EPcm:
-  108|  14.7k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
+  108|  15.0k|  constexpr span_storage(T* ptr, std::size_t count) noexcept : data(ptr), size(count) {}
 _ZNK4metl2v215h1_noexc0_tabi04spanIcLm18446744073709551615EE7subspanEmm:
   410|  1.00k|      size_type offset, size_type count = dynamic_extent) const noexcept {
   411|  1.00k|    METL_HARDEN(offset <= size());
