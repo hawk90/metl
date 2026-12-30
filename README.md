@@ -40,7 +40,7 @@
 - **No heap, no exceptions, no RTTI** — capacity is a template argument, and CI audits the symbol table of the linked image
 - **"Full" is a result, not a crash** — every operation that can run out of room has a `try_` form that reports it and changes nothing
 - **Safe between an ISR and the main loop** — lock-free queues, and interrupt masking that nests correctly
-- **Tested on the target's instruction set** — the test suite runs under emulation on Cortex-M3, M4 and M7, not only on a PC
+- **Tested on the target's instruction set** — the test suite runs under emulation on Cortex-M0, M3, M4 and M7, not only on a PC
 - **Checked by default** — a broken precondition stops the program instead of corrupting memory; the level is one build setting
 - **C++17, header-only** — GCC 9, Clang 11, MSVC 19.29 or newer; C++20, 23 and 26 are tested too
 
@@ -208,7 +208,7 @@ ctest --test-dir build -R metl_example --output-on-failure
 | Target | What CI does |
 |:--|:--|
 | **Cortex-M3, M4, M7** | runs the test suite under QEMU |
-| **Cortex-M0** | runs an ARMv6-M build of the suite on an M3 model |
+| **Cortex-M0** | runs the test suite under QEMU (micro:bit); types that need compare-and-swap must not compile |
 | **Zephyr** | runs the sample on `qemu_cortex_m3` |
 | **ESP32, ESP32-C3** | builds the ESP-IDF sample |
 | **Linux, macOS, Windows** | runs the test suite |
